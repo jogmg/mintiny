@@ -1,0 +1,536 @@
+# 09 — Implementation Plan
+
+> Bootstrap commands, concrete work breakdown, environment variables, test strategy, and the first ten pull requests.
+
+Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
+
+---
+
+## 1. Prerequisites
+
+| Tool | Version | Purpose |
+| --- | --- | --- |
+| Node.js | 22 LTS | All apps |
+| pnpm | 9+ | Workspaces |
+| Docker Desktop | Latest | Redis, Anvil, local services |
+| Foundry (`anvil`, `forge`) | Latest | Fork tests |
+| MongoDB | 7 (managed cloud instance; supply `MONGODB_URI`) | Database |
+| Redis | 7 (via Docker) | Queues/cache |
+| Instabox CLI | Latest | Public host for the current phase |
+| Discord application | — | Bot token + gateway |
+| Telegram bot | — | Token from @BotFather |
+| OpenSea API key | Optional | Higher rate limits |
+
+MongoDB is not run locally. Use a managed cloud instance such as Atlas and supply its connection string as `MONGODB_URI`; Atlas provides the replica set that transactions require. MongoDB is never exposed publicly.
+
+---
+
+## 2. Bootstrap
+
+```bash
+# 1. Create the workspace from repo root
+mkdir mintiny && cd mintiny
+git init
+pnpm init
+
+# 2. Workspace files
+#    pnpm-workspace.yaml, turbo.json, .npmrc, .nvmrc, tsconfig.base.json
+
+# 3. Apps and packages
+pnpm create next-app@latest apps/web --ts --tailwind --eslint --app --src-dir --import-alias "@/*"
+pnpm dlx @nestjs/cli new apps/api --package-manager pnpm --skip-git
+pnpm dlx create-turbo@latest # or hand-write turbo.json
+mkdir -p apps/worker apps/discord apps/telegram packages/{core,adapters,chains,db,vault,events,channel-kit,ui,config}
+
+# 4. Core dependencies
+pnpm add -w -D typescript tsx vitest @types/node eslint prettier
+pnpm --filter @mintiny/api add @nestjs/config @nestjs/jwt @nestjs/websockets @nestjs/platform-ws zod pino nestjs-pino
+pnpm --filter @mintiny/api add @nestjs/mongoose
+pnpm --filter @mintiny/db add mongoose
+pnpm --filter @mintiny/db add migrate-mongo
+pnpm --filter @mintiny/chains add viem
+pnpm --filter @mintiny/core add zod viem
+pnpm --filter @mintiny/worker add bullmq ioredis
+pnpm --filter @mintiny/web add wagmi viem @tanstack/react-query @tanstack/react-query-devtools
+pnpm --filter @mintiny/discord add discord.js
+pnpm --filter @mintiny/telegram add grammy
+
+# 5. Local infrastructure (Redis + optional Anvil)
+docker compose -f infra/docker/docker-compose.yml up -d
+
+# 6. Point MONGODB_URI at your cloud MongoDB, then run indexes and seed
+pnpm --filter @mintiny/db migrate up
+pnpm --filter @mintiny/db seed
+
+# 7. Run everything
+pnpm dev   # turbo: web + api + worker + bots
+```
+
+Public deployment is separate; see [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
+
+### 2.1 Suggested `package.json` scripts
+
+```json
+{
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "db:migrate": "pnpm --filter @mintiny/db migrate up",
+    "db:status": "pnpm --filter @mintiny/db migrate status",
+    "db:seed": "pnpm --filter @mintiny/db seed",
+    "format": "prettier --write ."
+  }
+}
+```
+
+`packages/db/package.json` provides `"migrate": "migrate-mongo"` and `"seed": "tsx src/seed.ts"` so the root aliases above work. `migrate-mongo-config.js` reads the same `MONGODB_URI` and `MONGODB_DB` as the app.
+
+### 2.2 `infra/docker/docker-compose.yml`
+
+```yaml
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    volumes: ["redisdata:/data"]
+
+  # Optional fork node; enable with `--profile fork`.
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:latest
+    profiles: ["fork"]
+    entrypoint: ["anvil", "--host", "0.0.0.0", "--fork-url", "${FORK_RPC_URL}"]
+    ports: ["8545:8545"]
+
+volumes:
+  redisdata:
+```
+
+Local `.env`:
+
+```bash
+# Paste the connection string for your cloud MongoDB (Atlas or similar).
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+MONGODB_DB=mintiny
+# Optional: resolvers for mongodb+srv SRV/TXT lookups when system DNS can't answer them.
+DNS_SERVERS=1.1.1.1,8.8.8.8
+REDIS_URL=redis://localhost:6379
+```
+
+Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that includes the API/worker hosts. The database is entirely external to the Compose stack.
+
+`migrate-mongo-config.js` reads `MONGODB_URI` and `MONGODB_DB`; migrations live in `packages/db/migrations` and create indexes, TTLs, and backfills. `syncIndexes()` is development-only.
+
+---
+
+## 3. Package responsibilities
+
+| Package | Contents | Depends on |
+| --- | --- | --- |
+| `core` | Domain types, parsers, job state machine, quote/orchestration use-cases, error taxonomy, time utils | `chains`, `events` |
+| `adapters` | `opensea`, `seadrop`, `scatter`, `manifold`, `zora`, `generic`, shared ABIs | `core`, `chains` |
+| `chains` | Registry, viem clients, RPC pool/health, gas oracle, nonce manager, simulation helpers | — |
+| `db` | Mongoose models, indexes, `migrate-mongo` migrations, repositories, seed | — |
+| `vault` | KMS providers, envelope encryption, import/export tokens, rotation | — |
+| `events` | Event schemas (zod), publisher/subscriber, job event mapping | `db` |
+| `channel-kit` | Shared intents, formatters, flow state, secure-link helpers | `core` |
+| `ui` | Buttons, cards, modal primitives, tokens, icons | — |
+| `config` | Env schema, constants, feature flags | — |
+
+**Rule:** no package imports from `apps/*`. `core` must not import `adapters` directly; adapters are injected through a registry interface to keep the core testable.
+
+---
+
+## 4. Work breakdown structure
+
+### 4.1 Foundations
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| F-01 | Monorepo + CI | root configs, `.github/workflows/ci.yml` | CI runs lint/typecheck/test on PR |
+| F-02 | Env schema | `packages/config/src/env.ts` | Boot fails fast on missing/invalid env |
+| F-03 | DB models v1 | `packages/db/src/models`, `packages/db/migrations` | Migration creates indexes/TTLs; seed works |
+| F-04 | Redis + BullMQ wiring | `packages/events`, `apps/worker` | A test job round-trips |
+| F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs |
+| F-06 | Web shell | `apps/web` | Layout, theme, landing page |
+| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout |
+| F-08 | Chain registry | `packages/chains/src/registry.ts` | 10 chains with RPC + health check |
+| F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker |
+| F-10 | Public origin | `infra/caddy`, `infra/docker/docker-compose.prod.yml`, env | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode |
+
+### 4.2 Imports + parser
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| P-01 | Input parser | `packages/core/src/parse.ts` | Table-driven tests for every input shape |
+| P-02 | Quantity/chain tail parsing | `parse.ts` | Order-independent; asset tokenId not quantity |
+| P-03 | Time parser | `packages/core/src/time.ts` | ISO/unix/relative/HH:MM with timezone tests |
+| P-04 | Error taxonomy | `packages/core/src/errors.ts` | Codes + user messages + retryability |
+
+### 4.3 Resolver
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache |
+| R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply |
+| R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels |
+| R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` |
+| R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price |
+| R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback |
+| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card |
+
+### 4.4 Eligibility
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached |
+| E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts` | Cache, refresh, prewarm |
+| E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples |
+| E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list |
+| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results |
+| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons |
+
+### 4.5 Mint engine
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` |
+| M-02 | Seadrop builders | `adapters/src/seadrop/build.ts` | Public + allowlist; active check |
+| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback |
+| M-04 | Generic builder | `adapters/src/generic/build.ts` | Args synthesis, value |
+| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path |
+| M-06 | Simulation + gas | `packages/core/src/pipeline.ts`, `chains/src/gas.ts` | Revert blocks send; presets |
+| M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests |
+| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test |
+| M-09 | Quote endpoint | `apps/api/src/mints/quote` | Single-use, 60 s TTL |
+| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links |
+| M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state |
+
+### 4.6 Jobs/scheduler
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| J-01 | Job state machine | `core/src/jobs/state.ts` | Allowed transitions tested |
+| J-02 | Job repo + events | `packages/db`, `events` | Atomic create + event append |
+| J-03 | Delayed enqueue + sweeper | `apps/worker/src/scheduler` | Restart-safe test |
+| J-04 | At-mode | `worker/src/jobs/at.ts` | Prewarm, hot path, fire |
+| J-05 | Open-mode | `worker/src/jobs/open.ts` | Window, poll, probe, fan out |
+| J-06 | Cancel/retry | API + worker | Cancel pre-fire = 0 tx |
+| J-07 | Job UI | `apps/web/src/app/app/jobs` | Timeline + attempts + live |
+| J-08 | WebSocket | `apps/api/src/ws` | Resume via Last-Event-ID |
+| J-09 | Notifications | `worker/src/notify` | Idempotent delivery |
+
+### 4.7 Bots
+
+| ID | Task | Files | Done when |
+| --- | --- | --- | --- |
+| B-01 | Channel kit intents | `packages/channel-kit` | Shared flow functions tested |
+| B-02 | Discord gateway + command registration | `apps/discord` | Slash commands live over gateway; webhook verifier ready but disabled |
+| B-03 | Discord commands | `apps/discord/src/commands` | Parity table §4.2 |
+| B-04 | Discord components/modals | `apps/discord/src/ui` | Confirm + schedule modals |
+| B-05 | Telegram bot | `apps/telegram` | Long polling by default; webhook adapter tested |
+| B-06 | Telegram commands/keyboards | `apps/telegram/src/commands` | Parity table §4.3 |
+| B-07 | Link codes + secure wallet links | API + bots | End-to-end linking |
+| B-08 | Key-paste protection | both bots | Delete + warn, never echo |
+
+### 4.8 Hardening
+
+| ID | Task | Done when |
+| --- | --- | --- |
+| H-01 | Rate limits + quotas | API + worker enforce; tests |
+| H-02 | Authz/IDOR audit | Tests for cross-user access |
+| H-03 | SSRF allowlist | Tests for internal IPs/redirects |
+| H-04 | Load test | 500 jobs, 50-wallet bulk, targets met |
+| H-05 | Accessibility | axe clean; keyboard pass |
+| H-06 | Runbooks + alerts | Stuck job, RPC, KMS, OpenSea |
+| H-07 | Legal pages | Terms, privacy, risk |
+| H-08 | Beta cohort | 20–50 users, feedback triaged |
+| H-09 | Host-loss drill | Stop worker before a due job; verify `HOST_OFFLINE`, no tx, notification; restart recovers queued work |
+
+---
+
+## 5. Environment variables
+
+```bash
+# ── Core ─────────────────────────────────────────────
+NODE_ENV=development
+PUBLIC_ORIGIN=http://localhost:3000
+APP_URL=http://localhost:3000
+API_URL=http://localhost:4000
+LOG_LEVEL=debug
+TRUST_PROXY=0
+
+# ── Database / queue ─────────────────────────────────
+# Cloud MongoDB connection string (Atlas or any managed replica set).
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+MONGODB_DB=mintiny
+# Optional: resolvers for mongodb+srv SRV/TXT lookups when system DNS can't answer them.
+DNS_SERVERS=1.1.1.1,8.8.8.8
+REDIS_URL=redis://localhost:6379
+
+# ── Auth ─────────────────────────────────────────────
+JWT_SECRET=change-me-32-bytes-min
+JWT_REFRESH_SECRET=change-me-too
+SIWE_DOMAIN=localhost:3000
+SIWE_URI=http://localhost:3000
+CORS_ORIGIN=http://localhost:3000
+COOKIE_SECURE=false
+ACCESS_TOKEN_TTL=15m
+REFRESH_TOKEN_TTL=30d
+
+# ── Encryption ───────────────────────────────────────
+KMS_PROVIDER=local            # local | aws | gcp
+KMS_KEY_ID=                   # for aws/gcp
+MASTER_KEY=                   # 32-byte base64 for local only
+DECRYPT_WINDOW_MS=120000
+
+# ── Chains (override defaults) ───────────────────────
+RPC_ETHEREUM=
+RPC_BASE=
+RPC_POLYGON=
+RPC_ARBITRUM=
+RPC_OPTIMISM=
+RPC_ZORA=
+RPC_BSC=
+RPC_AVALANCHE=
+RPC_BERA=
+RPC_INK=
+RPC_ARC=
+RPC_TIMEOUT_MS=15000
+
+# ── Platforms ────────────────────────────────────────
+OPENSEA_API_KEY=
+OPENSEA_API_URL=https://api.opensea.io/api/v2
+OS_HASH_MINT_MODULE=
+OS_HASH_MINT_TIMELINE=
+OS_HASH_DROP_ELIGIBILITY=
+OS_HASH_MINT_QUERY=
+SCATTER_API_URL=https://scatter.art/api
+IPFS_GATEWAYS=https://ipfs.io/ipfs/,https://cloudflare-ipfs.com/ipfs/
+
+# ── Bots ─────────────────────────────────────────────
+DISCORD_TOKEN=
+DISCORD_CLIENT_ID=
+DISCORD_PUBLIC_KEY=            # only for HTTP interactions / future webhook
+DISCORD_GUILD_ID=             # dev only
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=      # only for webhook mode
+TELEGRAM_WEBHOOK_URL=         # empty = long-poll
+
+# ── Limits ───────────────────────────────────────────
+MAX_WALLETS_FREE=1
+MAX_WALLETS_STARTER=10
+MAX_WALLETS_PRO=50
+MAX_WALLETS_SCALE=200
+BULK_CHECK_LIMIT=50
+MINT_CONCURRENCY=5
+MAX_ACTIVE_JOBS_FREE=5
+WATCH_WINDOW_SEC=600
+SCHEDULE_HORIZON_DAYS=30
+SCHEDULER_HOST_MODE=best_effort   # always_on | best_effort
+
+# ── Observability ────────────────────────────────────
+SENTRY_DSN=
+OTEL_EXPORTER_OTLP_ENDPOINT=
+METRICS_ENABLED=true
+
+# ── Feature flags ────────────────────────────────────
+FEATURE_OPENSEA_ADAPTER=true
+FEATURE_SCATTER_ADAPTER=true
+FEATURE_MULTI_WALLET=true
+FEATURE_POWER_MODE=false
+```
+
+Rules:
+- `.env.example` is committed; `.env` is gitignored.
+- Production secrets come from the platform secret manager, never `.env` files in images.
+- Boot validates with zod and refuses insecure defaults in production (e.g., `MASTER_KEY` missing, weak JWT secret).
+- `NEXT_PUBLIC_*` vars are limited to non-secret values (API URL, chain IDs, WalletConnect project ID).
+- Local development may use two ports (web `3000`, API `4000`) with CORS. Production must use one public origin.
+
+### 5.1 Instabox production values
+
+`instabox port publish mintiny 8080` prints the origin. Use it everywhere:
+
+```bash
+PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
+APP_URL=https://8080-<machine-id>.instabox.tech
+API_URL=https://8080-<machine-id>.instabox.tech/api
+SIWE_DOMAIN=8080-<machine-id>.instabox.tech
+SIWE_URI=https://8080-<machine-id>.instabox.tech
+CORS_ORIGIN=https://8080-<machine-id>.instabox.tech
+COOKIE_SECURE=true
+TRUST_PROXY=1
+NEXT_PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
+NEXT_PUBLIC_API_URL=https://8080-<machine-id>.instabox.tech/api
+NEXT_PUBLIC_WS_URL=wss://8080-<machine-id>.instabox.tech/ws
+```
+
+Caddy strips `/api`, so the versioned public base is `${API_URL}/v1`. Full setup and caveats: [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
+
+---
+
+## 6. Test strategy
+
+### 6.1 Test pyramid
+
+| Level | Scope | Tool | Target |
+| --- | --- | --- | --- |
+| Unit | Parsers, protection, state machine, gas math, error mapping | Vitest | 90%+ on `core` and `chains` |
+| Adapter fixtures | Recorded API payloads → normalized output | Vitest + snapshots | Every adapter, happy + failure |
+| Contract integration | Seadrop/generic/ERC-20 against Anvil fork | Vitest + viem | Public, allowlist, approval, revert |
+| API | Auth, validation, authz, idempotency, rate limits | Supertest | All endpoints |
+| Bot | Intent parsing, renderers, ack timing, key refusal | Vitest + mock transport | Both bots |
+| E2E | Onboarding → resolve → quote → mint → receipt | Playwright + Anvil | One per adapter |
+| Load | 500 concurrent jobs; 50-wallet checks | k6 | Targets in PRD §5 |
+| Security | IDOR, SSRF, webhook forgery, secret leakage | Manual + scripts | No findings |
+
+### 6.2 Fixtures
+
+- Save real API responses (OpenSea timeline, Scatter lists) with PII removed.
+- Maintain fork block numbers per chain in a fixture manifest for reproducibility.
+- Generate a merkle tree fixture with a known wallet/proof.
+- Include one malicious metadata fixture (HTML/JS in name/description) to verify escaping.
+
+### 6.3 Determinism
+
+- Inject `clock`, `sleep`, `random`, and `idGenerator` into scheduler and retry code.
+- Never depend on wall-clock in unit tests.
+- Freeze block numbers for fork tests.
+
+### 6.4 CI pipeline
+
+```
+PR:
+  lint → typecheck → unit tests → mongoose model check → build
+  integration (Anvil) on a subset (Seadrop public + generic)
+  secret scan (gitleaks) → dependency audit
+
+main:
+  all of the above
+  e2e (Playwright) against docker-compose
+  docker build + image scan (trivy)
+  deploy to staging
+  smoke tests (health, resolve a known collection)
+
+nightly:
+  full fork integration across chains
+  load test (reduced)
+  dependency freshness report
+```
+
+### 6.5 Test data and privacy
+
+- Never use real user keys or mainnet wallets in tests.
+- Use throwaway Anvil accounts and testnet faucets.
+- Recorded fixtures must not contain cookies, JWTs, or API keys.
+
+---
+
+## 7. Coding conventions
+
+- TypeScript strict; no `any` in `core`/`adapters` (use `unknown` + zod at boundaries).
+- Prefer `bigint` for on-chain values; serialize as strings at API boundaries.
+- All external inputs validated with zod.
+- Pure functions in `core`; side effects in adapters/workers.
+- No business logic in React components or bot handlers.
+- Name events in past tense (`mint.sent`, `job.terminal`); name commands in imperative (`createJob`).
+- Every error carries a stable code and a user-facing message.
+- Commit style: Conventional Commits; PRs squash-merge.
+- Feature flags for anything risky (`FEATURE_*`).
+
+---
+
+## 8. First ten pull requests
+
+| # | PR | Scope | Review focus |
+| --- | --- | --- | --- |
+| 1 | `chore: monorepo scaffold` | pnpm, turbo, tsconfig, eslint, CI | Build reproducibility |
+| 2 | `feat(db): initial models + index migrations` | Mongoose models, `migrate-mongo`, seed | Indexes, decimal strings, TTLs, no FK/cascade assumptions |
+| 3 | `feat(api): health, errors, logging, env` | Nest bootstrap, zod env, Pino | Fail-fast config, no secret logging |
+| 4 | `feat(auth): SIWE end-to-end` | Nonce, verify, JWT, refresh, sessions | Domain/nonce/expiry validation |
+| 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases |
+| 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures |
+| 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode |
+| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile |
+| 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit |
+| 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation |
+
+After PR 10, the team can demo: sign in → resolve → see stages → get a quote. Scheduling and mint execution follow in the next block.
+
+---
+
+## 9. Demo script (end of Phase 3)
+
+1. Open the web app, sign in with a wallet.
+2. Generate a vault wallet; show the address and balance.
+3. Paste a Seadrop collection URL; show name, supply, stages, socials.
+4. Run eligibility for the vault wallet; show "not eligible for allowlist, public opens at …".
+5. Mint 1 on a testnet; show quote (price + gas + total), simulation pass, receipt with explorer link.
+6. Paste a second collection with a merkle allowlist; show an eligible wallet and a non-eligible one.
+7. Force a revert (closed stage) and show the blocked simulation.
+8. Export the vault key; derive the same address in an external wallet.
+
+This demo exercises the riskiest assumptions before scheduling and bots are built.
+
+---
+
+## 10. Launch operations
+
+### 10.1 Environments
+
+| Env | Purpose | Data |
+| --- | --- | --- |
+| `local` | Development | Cloud MongoDB via `MONGODB_URI` / local Redis / optional Anvil |
+| `staging` | Pre-prod, testnet + small mainnet | Instabox machine + separate Atlas database + disposable Redis |
+| `production` | Beta | Paid always-on Instabox machine or always-on host + Atlas + managed Redis |
+
+The Free plan allows one machine. Do not run staging and production simultaneously on it; use separate Atlas databases and a paid plan when both environments must be live.
+
+### 10.2 Deploy process
+
+1. Merge to `main` → CI green → build images.
+2. Deploy API and web behind Caddy on the single public origin.
+3. Deploy workers one at a time; wait for queue drain between batches.
+4. Run smoke tests: health, resolve, quote (no send), SIWE cookie, WebSocket, bot command.
+5. Watch dashboards for 15 minutes; roll back on error-rate or latency regression.
+
+Current no-domain deployment uses `instabox port publish mintiny 8080`; full commands and limits are in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
+
+### 10.3 Database migrations
+
+- Forward-only `migrate-mongo`; expand → backfill → switch reads → contract for destructive changes.
+- Create indexes and TTLs through migrations, not `syncIndexes()` in production.
+- Long backfills run as background jobs, not in deploy.
+- Always test against a production snapshot in staging.
+- MongoDB transactions require a replica set; use a managed MongoDB such as Atlas, which provides one.
+
+### 10.4 Backups
+
+- Use an Atlas tier with continuous backups/point-in-time restore where available; on M0, schedule `mongodump` to off-machine object storage.
+- Store backups encrypted and test a restore monthly.
+- Redis is disposable; no backup required.
+- KMS keys are backed by the provider; document recovery and key rotation.
+- The Instabox machine's `/data` is not a backup. Machine snapshots do not replace database backups.
+
+### 10.5 Support
+
+- `/help` links to docs and support.
+- In-app "Report a problem" attaches job ID and request ID (no secrets).
+- Status page for adapter/platform incidents.
+
+---
+
+## 11. Immediate next steps
+
+1. Confirm the repository location (`mintiny/`), the Mintiny name, and publish an Instabox port so `PUBLIC_ORIGIN` is known. No custom domain is required.
+2. Decide v1 custody default (recommendation: vault for scheduling, external for mint-now).
+3. Provision an Atlas `MONGODB_URI`, OpenSea API key, Discord app, and Telegram bot.
+4. Execute PRs 1–4 (foundations + auth) in the first week.
+5. Build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
+6. Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.
+7. Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker.

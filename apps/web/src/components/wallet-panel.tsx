@@ -1,0 +1,232 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { SiweMessage } from 'siwe';
+import {
+  useAccount,
+  useChainId,
+  useConnect,
+  useDisconnect,
+  useSignMessage,
+} from 'wagmi';
+import { apiFetch } from '@/lib/api';
+
+interface NonceResponse {
+  nonce: string;
+  domain: string;
+  uri: string;
+  issuedAt: string;
+  statement: string;
+}
+
+interface WalletSummary {
+  id: string;
+  address: string;
+  label?: string;
+  custody?: string;
+}
+
+interface MeResponse {
+  user: { id: string; displayName?: string; plan?: string };
+  wallets: WalletSummary[];
+  identities: unknown[];
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+export function WalletPanel() {
+  const [mounted, setMounted] = useState(false);
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'signing'>('idle');
+  const [error, setError] = useState<string | null>(null);
+
+  const { address, isConnected, chain } = useAccount();
+  const chainId = useChainId();
+  const { connectors, connect, isPending: connecting, error: connectError } = useConnect();
+  const { disconnect } = useDisconnect();
+  const { signMessageAsync, isPending: signing } = useSignMessage();
+
+  const loadMe = useCallback(async () => {
+    setStatus('loading');
+    try {
+      const response = await apiFetch<MeResponse>('/v1/auth/me');
+      setMe(response);
+      setError(null);
+    } catch {
+      setMe(null);
+    } finally {
+      setStatus('idle');
+    }
+  }, []);
+
+  useEffect(() => {
+    setMounted(true);
+    void loadMe();
+  }, [loadMe]);
+
+  async function signIn() {
+    if (!address) return;
+    setStatus('signing');
+    setError(null);
+
+    try {
+      const nonce = await apiFetch<NonceResponse>('/v1/auth/nonce', {
+        method: 'POST',
+        body: JSON.stringify({ address }),
+      });
+
+      const message = new SiweMessage({
+        domain: nonce.domain,
+        address,
+        statement: nonce.statement,
+        uri: nonce.uri,
+        version: '1',
+        chainId,
+        nonce: nonce.nonce,
+        issuedAt: nonce.issuedAt,
+      });
+
+      const prepared = message.prepareMessage();
+      const signature = await signMessageAsync({ message: prepared });
+
+      await apiFetch('/v1/auth/verify', {
+        method: 'POST',
+        body: JSON.stringify({ message: prepared, signature }),
+      });
+
+      await loadMe();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Sign-in failed';
+      setError(message);
+      setStatus('idle');
+    }
+  }
+
+  async function signOut() {
+    try {
+      await apiFetch('/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // Clearing local state still signs this browser out.
+    } finally {
+      setMe(null);
+      disconnect();
+    }
+  }
+
+  if (!mounted) {
+    return (
+      <div className="card p-6">
+        <div className="bg-surface-muted h-5 w-32 animate-pulse rounded" />
+        <div className="bg-surface-muted mt-4 h-10 w-full animate-pulse rounded-lg" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="card p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-muted text-xs font-semibold tracking-[0.16em] uppercase">Wallet</p>
+          <h2 className="mt-1 text-xl font-semibold">
+            {me ? 'Signed in' : isConnected ? 'Ready to sign in' : 'Connect a wallet'}
+          </h2>
+        </div>
+        <span
+          className={`mt-1 h-2.5 w-2.5 rounded-full ${
+            me ? 'bg-success' : isConnected ? 'bg-warning' : 'bg-muted'
+          }`}
+          aria-hidden="true"
+        />
+      </div>
+
+      {!isConnected ? (
+        <div className="mt-5 space-y-4">
+          <p className="text-muted text-sm">
+            Use an injected wallet such as MetaMask, Rabby, or a browser wallet. Mintiny never asks
+            for a seed phrase or private key.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary w-full"
+            disabled={connecting || connectors.length === 0}
+            onClick={() => {
+              const connector = connectors[0];
+              if (connector) connect({ connector });
+            }}
+          >
+            {connecting ? 'Connecting…' : 'Connect injected wallet'}
+          </button>
+          {connectError ? (
+            <p className="text-danger text-sm">{connectError.message}</p>
+          ) : null}
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4">
+          <div className="bg-surface-muted flex items-center justify-between gap-3 rounded-xl px-4 py-3">
+            <div>
+              <p className="font-mono text-sm">{address ? shortAddress(address) : 'Unknown'}</p>
+              <p className="text-muted mt-0.5 text-xs">{chain?.name ?? 'Unknown network'}</p>
+            </div>
+            <button type="button" className="btn btn-ghost text-xs" onClick={() => disconnect()}>
+              Disconnect
+            </button>
+          </div>
+
+          {me ? (
+            <div className="space-y-3">
+              <div className="border-line rounded-xl border border-dashed px-4 py-3">
+                <p className="text-muted text-xs">Mintiny account</p>
+                <p className="mt-1 text-sm font-medium">
+                  {me.user.displayName ?? shortAddress(me.wallets[0]?.address ?? '')}
+                </p>
+                <p className="text-muted mt-1 text-xs">
+                  {me.wallets.length} wallet{me.wallets.length === 1 ? '' : 's'} ·{' '}
+                  {me.user.plan ?? 'free'} plan
+                </p>
+              </div>
+
+              <ul className="space-y-2">
+                {me.wallets.map((wallet) => (
+                  <li
+                    key={wallet.id}
+                    className="border-line flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
+                  >
+                    <span className="font-mono text-xs">{shortAddress(wallet.address)}</span>
+                    <span className="text-muted text-xs">{wallet.label ?? wallet.custody ?? 'wallet'}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <button type="button" className="btn btn-secondary w-full" onClick={signOut}>
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-muted text-sm">
+                Sign a short message to prove you control this wallet. The signature cannot move
+                funds.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary w-full"
+                disabled={status === 'signing' || signing}
+                onClick={signIn}
+              >
+                {status === 'signing' || signing ? 'Waiting for signature…' : 'Sign in with Ethereum'}
+              </button>
+            </div>
+          )}
+
+          {error ? <p className="text-danger text-sm">{error}</p> : null}
+        </div>
+      )}
+
+      <p className="text-muted border-line mt-5 border-t pt-4 text-xs">
+        Session cookies are HttpOnly and host-only. In production they are Secure and SameSite=Lax.
+      </p>
+    </div>
+  );
+}

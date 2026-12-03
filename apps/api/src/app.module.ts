@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto';
+import { Module, RequestMethod } from '@nestjs/common';
+import { LoggerModule } from 'nestjs-pino';
+import { AuthModule } from './auth/auth.module';
+import { env } from './config/env';
+import { EnvModule } from './config/env.module';
+import { DatabaseModule } from './database/database.module';
+import { HealthModule } from './health/health.module';
+import { RedisModule } from './redis/redis.module';
+
+@Module({
+  imports: [
+    EnvModule,
+    LoggerModule.forRoot({
+      // Named wildcard avoids Nest's legacy `/v1/*` -> `/v1/{*path}` conversion warning.
+      forRoutes: [{ path: '{*path}', method: RequestMethod.ALL }],
+      pinoHttp: {
+        level: env.LOG_LEVEL,
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'res.headers["set-cookie"]',
+          ],
+          censor: '[redacted]',
+        },
+        genReqId: (request, response) => {
+          const incoming = request.headers['x-request-id'];
+          const id =
+            typeof incoming === 'string' && incoming.length > 0 ? incoming : `req_${randomUUID()}`;
+          response.setHeader('x-request-id', id);
+          return id;
+        },
+        autoLogging: {
+          ignore: (request) => request.url === '/health',
+        },
+      },
+    }),
+    DatabaseModule,
+    RedisModule,
+    AuthModule,
+    HealthModule,
+  ],
+})
+export class AppModule {}

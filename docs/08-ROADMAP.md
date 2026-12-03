@@ -1,0 +1,323 @@
+# 08 — Roadmap
+
+> A realistic path from repository to public beta, with exit criteria that prevent wishful "done".
+
+---
+
+## 1. Delivery strategy
+
+- **Vertical slices, not layers.** Each phase ships something a user can touch.
+- **One platform deep before many platforms wide.** OpenSea Drops + Seadrop + generic contracts first; Scatter and others follow.
+- **Testnet/fork first, mainnet with small amounts.** No phase exits without a real transaction on a test network and a fork.
+- **Bot parity follows, not leads.** Web + API define the contract; bots are thin clients.
+
+**Assumed team:** 2 engineers (1 full-stack/web3, 1 backend/infra), 1 part-time designer, 1 part-time QA/community. A solo builder should multiply durations by ~1.8.
+
+**Total to public beta:** 10–12 weeks with the assumed team.
+
+---
+
+## 2. Phase plan
+
+### Phase 0 — Foundations (Week 1)
+
+**Deliverables**
+- Monorepo scaffold (pnpm + Turborepo), TypeScript strict, ESLint/Prettier, CI.
+- `packages/config` env schema; `.env.example`; `PUBLIC_ORIGIN`-derived URL helpers.
+- MongoDB 7 (cloud via `MONGODB_URI`) + Mongoose models/index migrations; Redis; Docker Compose for local Redis and Anvil.
+- API skeleton with `/health`, error envelope, request IDs, Pino logging.
+- Next.js app shell + design tokens (light/dark).
+- SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
+- Chain registry (10 chains) with RPC health checks.
+- Sentry + OpenTelemetry wiring.
+- Instabox machine + one published port + Caddy single-origin routing (web, `/api`, `/ws`).
+
+**Exit criteria**
+- `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack.
+- A wallet can sign in and see its address in the app.
+- CI runs lint, typecheck, unit tests, and migration/index check on every PR.
+- `/health` reports DB, Redis, and RPC status.
+- The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
+
+---
+
+### Phase 1 — Resolution and drop detail (Weeks 2–3)
+
+**Deliverables**
+- Input parser (all URL shapes + contract) with unit tests.
+- OpenSea REST v2 metadata + HTML fallback.
+- `SeadropAdapter.fetchDrop` (public drop, allowlist root, mechanisms, supply).
+- `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode).
+- `GenericAdapter.fetchDrop` (mint function + price probes).
+- Normalized `Collection`/`Drop`/`Stage`; caching (MongoDB + Redis).
+- Web drop page with stages, supply, socials, deployer, countdown, share card.
+- `POST /collections/resolve` fast path + async fallback.
+- Adapter health checks and feature flags.
+
+**Exit criteria**
+- 20 real OpenSea/Seadrop collections resolve with correct chain, contract, and stages.
+- Cached resolve p95 < 800 ms; uncached p95 < 4 s.
+- A degraded OpenSea API produces a labelled fallback, not a blank page.
+- Share card has OG metadata and renders without auth.
+
+---
+
+### Phase 2 — Eligibility (Week 4)
+
+**Deliverables**
+- Merkle allowlist resolver (root, event, IPFS fetch, proof) with cache.
+- OpenSea SIWE session service (nonce → sign → verify → refresh, pre-warm API).
+- Authenticated eligibility resolver; terminal error mapping.
+- Scatter eligible lists (adapter + display).
+- Eligibility UI: per wallet, per stage, reasons, confidence.
+- Bulk eligibility endpoint + progress events (50 wallets).
+- Token-gated stages marked unverified with explanation.
+
+**Exit criteria**
+- A known allowlisted wallet shows eligible with the correct price and max.
+- A non-allowlisted wallet shows a clear reason and the public fallback (if any).
+- OpenSea signed/GTD eligibility matches the OpenSea UI on 5 sampled drops.
+- Bulk check of 20 wallets completes in < 20 s p95 with per-wallet results.
+
+---
+
+### Phase 3 — Mint engine and mint-now (Weeks 5–6)
+
+**Deliverables**
+- `PreparedMint` builders for Seadrop public/allowlist, OpenSea Drop, generic, Scatter.
+- Simulation gate + error decoding (`explainError` per adapter).
+- Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings.
+- Price protection (auto, max-unit, max-total, free, off).
+- Quote endpoint + single-use quotes.
+- Vault wallet generate/import/export (KMS envelope encryption).
+- Mint-now execution with per-wallet fan-out and receipts.
+- Web confirm flow, wallet selection, quote summary, receipt page.
+- Mainnet smoke tests with small amounts on 3 chains.
+
+**Exit criteria**
+- End-to-end mint succeeds for: Seadrop public, Seadrop allowlist, OpenSea public, generic ERC-721 — on a testnet and at least one mainnet small mint.
+- A forced revert never broadcasts a transaction.
+- Price cap aborts before send; the user sees old/new price.
+- KMS integration test proves a DB dump alone cannot decrypt a key.
+- Exported key derives the same address.
+
+---
+
+### Phase 4 — Durable scheduling (Weeks 6–7)
+
+**Deliverables**
+- Job schema, state machine, event log, transitions.
+- BullMQ delayed jobs + MongoDB sweeper + leader lock.
+- `at` mode: prewarm at T-60s, hot path at T-2s.
+- `open` mode: window resolution, coarse wait, simulation polling 400 ms, probe-then-fan-out.
+- Preflight (balance, gas, stage, eligibility) and job creation UX.
+- Job list/detail UI with live WebSocket updates.
+- Cancellation before firing; retry for retry-safe failures.
+- Notification service (in-app + email stub).
+
+**Exit criteria**
+- Restarting API/worker/Redis does not lose a due job.
+- 100 jobs scheduled across 10 minutes all fire within ±2 s of target (testnet) on an always-on worker.
+- Open-mode job mints within 2 s of the contract becoming callable.
+- Cancellation before `firing` results in zero transactions.
+- Price protection re-checks at T-30s and at build.
+
+> Scheduling is only as reliable as the host. The free Instabox plan pauses on idle and caps each run, so long-lead jobs are best effort there. Real scheduling requires a paid always-on machine or a separate always-on worker. See [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md#8-instabox-lifecycle-the-scheduling-caveat).
+
+---
+
+### Phase 5 — Discord bot (Weeks 7–8)
+
+**Deliverables**
+- discord.js app with slash command registration, gateway connection by default.
+- Account linking (`/link`) and secure wallet import/export links.
+- `/drop`, `/wallet`, `/mint`, `/schedule`, `/watch`, `/jobs`, `/job`, `/balance`, `/settings`, `/help`.
+- Embeds, buttons, select menus, modals, ephemeral responses.
+- Deferred acknowledgements, edit throttling, terminal receipts.
+- Job event subscription and DM notifications.
+- Key-paste detection and message deletion.
+
+**Exit criteria**
+- A brand-new Discord user links, creates a wallet, and schedules a mint without leaving Discord (except the secure link).
+- Every command responds within 3 s (deferred where needed).
+- Progress edits do not exceed 1/sec and never duplicate messages.
+- A private key pasted in chat is deleted and never echoed.
+
+---
+
+### Phase 6 — Telegram bot (Weeks 8–9)
+
+**Deliverables**
+- grammY bot with long polling as the default; webhook adapter ready for a stable domain.
+- Command parity with Discord, inline keyboards, deep-link onboarding.
+- Bare-link auto-detection (`/drop` equivalent).
+- Edit-in-place progress + DM receipts.
+- Webhook secret verification path tested but disabled until a stable host exists.
+
+**Exit criteria**
+- Feature parity matrix from `02-PRD.md` §8 is green for Telegram.
+- A drop link sent as a bare message renders the drop card.
+- Notifications survive a bot restart (queued, not lost).
+
+---
+
+### Phase 7 — Hardening and beta (Weeks 9–11)
+
+**Deliverables**
+- Multi-wallet UI polish, plan quotas, rate limits, abuse controls.
+- Instabox production deployment: single-origin Caddy, secure cookies, WalletConnect origin, bot modes.
+- Observability dashboards, alerts, runbooks.
+- Security review: authz, IDOR, SSRF, webhook verification, key handling.
+- Load tests (500 concurrent jobs, 50-wallet bulk checks).
+- Error-copy pass, accessibility audit, mobile pass.
+- Legal pages (terms, privacy, risk disclosure), status page, support channel.
+- On-call rotation and incident drills.
+- Closed beta with 20–50 users; feedback loop.
+
+**Exit criteria**
+- Beta release checklist (below) complete.
+- 7 consecutive days with > 97% job success on beta traffic from an always-on production worker.
+- No P0/P1 security findings open.
+- Rollback and incident runbooks tested.
+
+---
+
+### Phase 8 — Post-beta (Weeks 12+)
+
+Prioritized by demand:
+
+1. **More launchpads:** Mintify, Rarible, Hyperlaunch/Drip, Blever, LiquidFi, Poply.
+2. **Wallet groups + disperse/collect + portfolio.**
+3. **Latency:** RPC racing, pre-signed transactions, private mempool (Flashbots), flip-state triggers.
+4. **Billing:** plans, quotas, Stripe/USDC, invoices.
+5. **Teams:** shared workspaces, roles, audit exports.
+6. **API + webhooks:** public keys, scoped access, HMAC events.
+7. **Self-host distribution:** Docker images, Helm chart, docs.
+8. **i18n:** Spanish, Portuguese, Indonesian, Vietnamese.
+9. **Non-EVM research:** Solana first, then Sui/Aptos.
+
+---
+
+## 3. Timeline (Gantt-style)
+
+```
+Week   1  2  3  4  5  6  7  8  9 10 11 12
+P0     ██
+P1        ██████
+P2              ████
+P3                 ██████
+P4                    ████
+P5                       ████
+P6                          ████
+P7                             ██████
+Beta                                ██
+P8                                    ██→
+```
+
+Parallelizable from Phase 3 onward: a second engineer can start bot scaffolding against the API contract while the engine is finished.
+
+---
+
+## 4. Work breakdown by area
+
+| Area | Key tasks |
+| --- | --- |
+| **Platform adapters** | parse, resolve, metadata, stages, eligibility, build, error decode, health check, fixtures |
+| **Chain layer** | registry, RPC pool, gas oracle, nonce manager, simulation, receipts, explorer links |
+| **Vault** | KMS providers, envelope encryption, import/export, rotation, burn-after-mint, audit |
+| **Jobs** | schema, state machine, BullMQ, sweeper, hot path, cancellation, retry, events |
+| **API** | auth, collections, wallets, quotes, mints, jobs, notifications, rate limits, OpenAPI |
+| **Web** | design system, onboarding, dashboard, drop page, schedule sheet, jobs, wallets, settings, share cards |
+| **Discord** | registration, linking, commands, components, modals, rendering, notifications |
+| **Telegram** | webhook, commands, keyboards, deep links, rendering, notifications |
+| **Infra** | Docker, CI/CD, migrations, secrets, observability, backups, runbooks |
+| **Quality** | unit/integration/e2e/load, security review, accessibility, copy review |
+
+---
+
+## 5. Risks and mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| OpenSea GraphQL changes break drops | High | High | Config hashes, health checks, degraded mode, on-chain fallback, alerting |
+| Platform ToS or anti-bot action | Medium | High | Disclose risk, rate-limit, no captcha bypass, support direct-contract path |
+| Key compromise | Low | Critical | Envelope encryption, KMS, decrypt window, audit, incident drills |
+| Scheduler misses the open | Medium | High | Durable jobs, sweeper, prewarm, hot path, watch window, clock monitoring |
+| Instabox Free pauses the machine | High | High | Paid always-on plan, separate always-on worker, or explicitly label scheduling best effort |
+| Published hostname changes on machine recreation | Medium | Medium | All URLs derive from `PUBLIC_ORIGIN`; rebuild web, update WalletConnect/bot config, re-auth |
+| RPC latency/outage at mint time | Medium | High | RPC pool, failover, health scores, per-chain tuning |
+| Revert gas burn | Medium | Medium | Mandatory simulation, price protection, preflight |
+| Scope creep across launchpads | High | Medium | Fixed v1 adapter list; demand-based post-beta |
+| Solo-team underestimation | High | Medium | Phase exit criteria; cut P2 features rather than quality |
+| Regulatory/legal exposure | Low–Medium | High | Legal review, disclaimers, geo controls, no profit promises |
+| Support burden from beginners | Medium | Medium | Guided flows, explainable errors, docs, in-app help |
+
+---
+
+## 6. Beta launch checklist
+
+**Product**
+- [ ] Onboarding works on mobile and desktop.
+- [ ] Every error state has a next action.
+- [ ] Timezones render correctly for 5 sample zones.
+- [ ] Share cards render on X/Discord/Telegram.
+- [ ] Empty, loading, and degraded states reviewed.
+
+**Engineering**
+- [ ] Migrations/index changes run forward and are tested on a database snapshot.
+- [ ] Jobs survive a rolling deploy and a Redis restart.
+- [ ] Free-plan scheduling limits are visible in the UI, or the production worker is always on.
+- [ ] Rate limits and quotas enforced in API and worker.
+- [ ] WebSocket reconnect resumes missed job events.
+- [ ] Sentry noise < 50 events/day; alerts routed.
+
+**Security**
+- [ ] External security review or structured self-review completed.
+- [ ] Key export, import, and burn-after-mint tested.
+- [ ] Webhook signature rejection tested.
+- [ ] Dependency audit and SBOM generated.
+- [ ] Incident runbooks and on-call rotation live.
+
+**Operations**
+- [ ] Status page + support channel live.
+- [ ] MongoDB backups and restore drill verified.
+- [ ] Dashboards: job success, latency, queue depth, RPC health.
+- [ ] Cost model reviewed (RPC, KMS, hosting, chat APIs).
+
+**Legal**
+- [ ] Terms, privacy, risk disclosure published.
+- [ ] Data deletion and export flows work.
+- [ ] Mintiny name and trademark check started; no production host is hardcoded.
+
+---
+
+## 7. Definition of done (per feature)
+
+A feature is done when:
+
+1. It works on web and the surfaces claimed in the parity matrix.
+2. It has unit tests for logic and an integration test for the happy path.
+3. It emits the expected events and appears in the job timeline.
+4. It handles its top three failure modes with human-readable copy.
+5. It is observable (logs + at least one metric).
+6. It is documented in the relevant doc and changelog.
+7. It passes accessibility and mobile checks (UI features).
+8. It has a rollback plan (feature flag or migration strategy).
+
+---
+
+## 8. Post-launch metrics review cadence
+
+- **Daily:** job success rate, failures by code, support tickets.
+- **Weekly:** funnel conversion, retention, adapter health, latency percentiles.
+- **Monthly:** cost per mint, plan conversion (when live), roadmap reprioritization.
+
+---
+
+## 9. What we will not do in the first year
+
+- Custody user trading funds or operate a marketplace.
+- Promise or optimize for profit; we optimize for successful mints.
+- Build custom launchpad support without demonstrated demand.
+- Support non-EVM chains before EVM depth is proven.
+- Add a mobile native app before the responsive web + bots are excellent.

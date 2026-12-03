@@ -1,0 +1,36 @@
+{
+  auto_https off
+  admin off
+}
+
+:8080 {
+  encode zstd gzip
+
+  # REST: public /api/v1/* -> Nest /v1/*
+  handle_path /api/* {
+    reverse_proxy api:4000 {
+      header_up X-Forwarded-Proto https
+    }
+  }
+
+  # WebSocket: keep /ws
+  handle /ws* {
+    reverse_proxy api:4000 {
+      header_up X-Forwarded-Proto https
+    }
+  }
+
+  # Only needed once bot webhooks are enabled.
+  handle /webhooks/* {
+    reverse_proxy api:4000 {
+      header_up X-Forwarded-Proto https
+    }
+  }
+
+  # Everything else is the Next.js app.
+  handle {
+    reverse_proxy web:3000 {
+      header_up X-Forwarded-Proto https
+    }
+  }
+}
