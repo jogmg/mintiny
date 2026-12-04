@@ -12,7 +12,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: the Instabox deployment. |
+| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: provision the Instabox machine, publish the port, add the production `.env`/`INSTABOX_API_KEY`, and run the first deploy. |
 | **Phase 1 — Resolution & drop detail** | ⬜ Not started | **Next up.** `packages/adapters` is a placeholder and there is no resolve endpoint or drop page yet. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
@@ -22,7 +22,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). The only Phase 0 leftover is the Instabox deployment.
+**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). The only Phase 0 leftover is provisioning the Instabox machine and running the first automated deploy.
 
 ---
 
@@ -52,7 +52,8 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
 - [x] Chain registry (10 chains) with RPC health checks.
 - [x] Sentry + OpenTelemetry wiring.
-- [ ] Instabox machine + one published port + Caddy single-origin routing (web, `/api`, `/ws`). Config exists in `infra/`; not yet deployed.
+- [x] Instabox deploy pipeline: unified multi-target Dockerfile, production Compose with healthchecks, Caddy single-origin routing, `infra/scripts/deploy.sh`, and a GitHub Actions `deploy` workflow that runs after CI on `main`. See [`11-CI-CD.md`](11-CI-CD.md).
+- [ ] Provision the Instabox machine, publish port `8080`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy.
 
 **Exit criteria**
 - [x] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(Verified: web on :3000, API on :4000, worker running, bots idling without tokens.)*
@@ -62,8 +63,9 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [ ] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
 
 **Remaining to close Phase 0**
-1. Publish an Instabox port, set the production env values, deploy Caddy single-origin routing, and verify `/`, `/api/v1/...`, `/ws`, and secure cookies.
-2. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
+1. Provision the Instabox machine, publish port `8080`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
+2. Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies.
+3. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
 
 ---
 

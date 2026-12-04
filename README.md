@@ -2,7 +2,7 @@
 
 > Multi-surface NFT minting platform — web app, Discord bot, and Telegram bot sharing one mint engine and one job queue.
 
-**Status:** `v0.1 — Phase 0 (core complete)`. The monorepo, shared packages, API, web shell, worker, and bot scaffolds are in place; SIWE sign-in, health reporting, cloud MongoDB migrations/seed, the worker queue round-trip, and a full `pnpm dev` run are verified. Remaining Phase 0 work is the Instabox deployment. **Next: Phase 1 — resolution and drop detail.** See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance).
+**Status:** `v0.1 — Phase 0 (core complete)`. The monorepo, shared packages, API, web shell, worker, bot scaffolds, SIWE sign-in, health reporting, cloud MongoDB migrations/seed, the worker queue round-trip, a full `pnpm dev` run, and the automated Instabox deploy pipeline are in place. Remaining Phase 0 work is provisioning the Instabox machine and running the first deploy. **Next: Phase 1 — resolution and drop detail.** See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/11-CI-CD.md`](docs/11-CI-CD.md).
 
 ---
 
@@ -72,7 +72,7 @@ All three surfaces read and write the **same account, the same wallets, and the 
 
 Detailed design: [`docs/03-ARCHITECTURE.md`](docs/03-ARCHITECTURE.md).
 
-**Current hosting:** one Instabox machine with one published HTTPS port and a Caddy reverse proxy. Web, API, and WebSocket share one origin; MongoDB is a cloud instance supplied by `MONGODB_URI`; Discord uses the gateway and Telegram uses long polling, so no custom domain or inbound webhook is required. See [`docs/10-HOSTING-AND-URLS.md`](docs/10-HOSTING-AND-URLS.md).
+**Current hosting:** one Instabox machine with one published HTTPS port and a Caddy reverse proxy. Web, API, and WebSocket share one origin; MongoDB is a cloud instance supplied by `MONGODB_URI`; Discord uses the gateway and Telegram uses long polling, so no custom domain or inbound webhook is required. Every push to `main` deploys automatically after CI passes; the one-time setup is in [`docs/11-CI-CD.md`](docs/11-CI-CD.md). See also [`docs/10-HOSTING-AND-URLS.md`](docs/10-HOSTING-AND-URLS.md).
 
 ---
 
@@ -112,6 +112,7 @@ pnpm dev
 | [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md) | Phased delivery plan, estimates, risks, launch checklist, post-launch backlog. |
 | [`docs/09-IMPLEMENTATION-PLAN.md`](docs/09-IMPLEMENTATION-PLAN.md) | Concrete bootstrap steps, work breakdown, env vars, test strategy, first PRs. |
 | [`docs/10-HOSTING-AND-URLS.md`](docs/10-HOSTING-AND-URLS.md) | Running without a custom domain: Instabox public ports, single-origin reverse proxy, env-driven URLs, platform caveats. |
+| [`docs/11-CI-CD.md`](docs/11-CI-CD.md) | Push-to-deploy pipeline: Instabox machine/secret setup, deploy script, health checks, rollback, and Free-plan caveats. |
 
 ---
 
@@ -119,7 +120,7 @@ pnpm dev
 
 1. **Product** — `00-OVERVIEW` → `01-REFERENCE-ANALYSIS` → `02-PRD`
 2. **Engineering** — `03-ARCHITECTURE` → `04-MINT-ENGINE` → `05-WALLETS-AND-SECURITY` → `06-DATA-MODEL-AND-API`
-3. **Execution** — `07-UX-FLOWS` → `08-ROADMAP` → `09-IMPLEMENTATION-PLAN` → `10-HOSTING-AND-URLS`
+3. **Execution** — `07-UX-FLOWS` → `08-ROADMAP` → `09-IMPLEMENTATION-PLAN` → `10-HOSTING-AND-URLS` → `11-CI-CD`
 
 ---
 

@@ -4,7 +4,7 @@
 
 This document is the deployment contract for the current phase. It covers the Instabox machine, the single-origin reverse proxy, every URL-bearing environment variable, auth/cookie implications, bot connection modes, and the free-plan limits that affect scheduled mints.
 
-Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md) · [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md)
+Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md) · [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md) · [`11-CI-CD.md`](11-CI-CD.md)
 
 ---
 
@@ -92,6 +92,8 @@ https://8080-<machine-id>.instabox.tech/
 
 Copy that hostname. It becomes `PUBLIC_ORIGIN` and `SIWE_DOMAIN` in the next step. If you unpublish and republish, the URL is normally retained; if the machine is deleted and recreated, the hostname changes.
 
+The GitHub Actions pipeline can bootstrap the checkout on the machine and deploy every push to `main`. The one-time machine, secret, and `.env` setup is in [`11-CI-CD.md`](11-CI-CD.md).
+
 ### 3.2 Configure the environment
 
 Create `/data/mintiny/.env` on the machine. Never commit it.
@@ -147,75 +149,30 @@ Rules:
 
 ### 3.3 Start the stack
 
-The production stack is expected to be a small Compose file. Only Caddy publishes a port.
+The production stack is [`infra/docker/docker-compose.prod.yml`](../infra/docker/docker-compose.prod.yml). Only Caddy publishes a port. All five application services build from the unified [`infra/docker/Dockerfile`](../infra/docker/Dockerfile) and share the same install/build layers:
 
-```yaml
-# infra/docker/docker-compose.prod.yml (shape, not final)
-services:
-  caddy:
-    image: caddy:2-alpine
-    ports:
-      - "8080:8080"
-    volumes:
-      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-    depends_on:
-      - web
-      - api
+| Service | Docker target | Notes |
+| --- | --- | --- |
+| `web` | `web` | Next.js on `:3000`; `NEXT_PUBLIC_*` build args. |
+| `api` | `api` | NestJS on `:4000`; `/health` healthcheck. |
+| `worker` | `worker` | BullMQ workers. |
+| `discord` | `discord` | Gateway bot; idles without a token. |
+| `telegram` | `telegram` | Long-polling bot; idles without a token. |
+| `redis` | image | Internal only; AOF persistence and a healthcheck. |
+| `caddy` | image | Public `:8080`; routes `/`, `/api`, `/ws`. |
 
-  web:
-    build:
-      context: ../..
-      dockerfile: apps/web/Dockerfile
-    env_file: ../../.env
+MongoDB is intentionally absent from every Compose file: all environments use an external cloud MongoDB supplied through `MONGODB_URI`. The development Compose file in [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md#22-infradockerdocker-composeyml) runs only Redis and an optional Anvil.
 
-  api:
-    build:
-      context: ../..
-      dockerfile: apps/api/Dockerfile
-    env_file: ../../.env
+`restart: unless-stopped` is set on every long-running service so a Docker or process restart recovers the stack. That does **not** make the free-plan machine always on.
 
-  worker:
-    build:
-      context: ../..
-      dockerfile: apps/worker/Dockerfile
-    env_file: ../../.env
-    depends_on:
-      - redis
-
-  discord:
-    build:
-      context: ../..
-      dockerfile: apps/discord/Dockerfile
-    env_file: ../../.env
-
-  telegram:
-    build:
-      context: ../..
-      dockerfile: apps/telegram/Dockerfile
-    env_file: ../../.env
-
-  redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redisdata:/data
-
-volumes:
-  redisdata:
-```
-
-MongoDB is intentionally absent from every Compose file: all environments use an external cloud MongoDB supplied through `MONGODB_URI`. The Compose file in [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md#22-infradockerdocker-composeyml) runs only Redis and an optional Anvil.
-
-Set `restart: unless-stopped` on `caddy`, `web`, `api`, `worker`, `discord`, and `telegram` so a Docker or process restart recovers the stack. That does **not** make the free-plan machine always on.
-
-Start it:
+The supported way to start or update the stack is the deploy script, which validates `.env`, builds sequentially, starts the stack, and waits for health:
 
 ```bash
 cd /data/mintiny
-docker compose -f infra/docker/docker-compose.prod.yml up -d --build
-docker compose -f infra/docker/docker-compose.prod.yml ps
-curl -fsS https://8080-<machine-id>.instabox.tech/api/health
+DEPLOY_REF=origin/main bash infra/scripts/deploy.sh
 ```
+
+On a normal push to `main`, GitHub Actions runs the same script automatically after CI passes. See [`11-CI-CD.md`](11-CI-CD.md) for the one-time machine/secret setup, manual deploys, and rollbacks.
 
 ### 3.4 Verify before inviting users
 
@@ -562,6 +519,8 @@ No application code should change in this migration. If it does, a hostname was 
 - [ ] Instabox machine created; repository on `/data`.
 - [ ] Port `8080` published; `PUBLIC_ORIGIN` recorded.
 - [ ] `.env` on the machine, mode `600`, secrets not committed.
+- [ ] `INSTABOX_API_KEY` GitHub secret set; `INSTABOX_MACHINE` variable set if the machine is not named `mintiny`.
+- [ ] The `deploy` workflow has run successfully on `main` and a rollback to an older SHA has been tested.
 - [ ] `MONGODB_URI` points at Atlas or another reachable MongoDB; `MONGODB_DB=mintiny`; network access list includes the host.
 - [ ] Redis is internal; no public port.
 - [ ] Caddy routes `/api`, `/ws`, optional `/webhooks`, and `/`.

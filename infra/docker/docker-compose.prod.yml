@@ -1,62 +1,125 @@
+name: mintiny
+
+# Every application service is built from the same multi-target Dockerfile, so
+# the dependency install and monorepo build are shared across services.
+x-app-build: &app-build
+  context: ../..
+  dockerfile: infra/docker/Dockerfile
+  args:
+    NEXT_PUBLIC_ORIGIN: ${NEXT_PUBLIC_ORIGIN:-}
+    NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - '8080:8080'
     volumes:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
-      - web
-      - api
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    logging: *default-logging
 
   web:
     build:
-      context: ../..
-      dockerfile: apps/web/Dockerfile
-      args:
-        NEXT_PUBLIC_ORIGIN: ${NEXT_PUBLIC_ORIGIN:-}
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
-        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-}
+      <<: *app-build
+      target: web
     restart: unless-stopped
     env_file: ../../.env
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
 
   api:
     build:
-      context: ../..
-      dockerfile: apps/api/Dockerfile
-    restart: unless-stopped
-    env_file: ../../.env
-
-  worker:
-    build:
-      context: ../..
-      dockerfile: apps/worker/Dockerfile
+      <<: *app-build
+      target: api
     restart: unless-stopped
     env_file: ../../.env
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging: *default-logging
+
+  worker:
+    build:
+      <<: *app-build
+      target: worker
+    restart: unless-stopped
+    env_file: ../../.env
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: *default-logging
 
   discord:
     build:
-      context: ../..
-      dockerfile: apps/discord/Dockerfile
+      <<: *app-build
+      target: discord
     restart: unless-stopped
     env_file: ../../.env
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: *default-logging
 
   telegram:
     build:
-      context: ../..
-      dockerfile: apps/telegram/Dockerfile
+      <<: *app-build
+      target: telegram
     restart: unless-stopped
     env_file: ../../.env
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ['redis-server', '--appendonly', 'yes']
     volumes:
       - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging: *default-logging
 
 volumes:
   redisdata:

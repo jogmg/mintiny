@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots), except the Instabox deployment (F-10). The next phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance).
+> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. The next product phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -164,7 +164,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
 | F-08 | Chain registry | `packages/chains/src/registry.ts` | 10 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
 | F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
-| F-10 | Public origin | `infra/caddy`, `infra/docker/docker-compose.prod.yml`, env | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ◐ Partial (config present; Instabox deployment pending) |
+| F-10 | Public origin | `infra/caddy`, `infra/docker/Dockerfile`, `infra/docker/docker-compose.prod.yml`, `infra/scripts/deploy.sh`, `.github/workflows/deploy.yml` | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ◐ Partial (build, Compose, deploy script, and workflow present; machine provisioning + first deploy pending) |
 
 ### 4.2 Imports + parser
 
@@ -408,17 +408,28 @@ Caddy strips `/api`, so the versioned public base is `${API_URL}/v1`. Full setup
 
 ### 6.4 CI pipeline
 
+Implemented today:
+
+```
+PR and main:
+  lint → typecheck → unit tests → build        (.github/workflows/ci.yml)
+
+main after CI success:
+  deploy workflow → wake Instabox machine → git checkout the CI commit
+  → docker compose build (sequential, shared layers) → up -d
+  → wait for /api/health → prune               (.github/workflows/deploy.yml + infra/scripts/deploy.sh)
+```
+
+Planned additions:
+
 ```
 PR:
-  lint → typecheck → unit tests → mongoose model check → build
   integration (Anvil) on a subset (Seadrop public + generic)
   secret scan (gitleaks) → dependency audit
+  docker build + image scan (trivy)
 
 main:
-  all of the above
   e2e (Playwright) against docker-compose
-  docker build + image scan (trivy)
-  deploy to staging
   smoke tests (health, resolve a known collection)
 
 nightly:
@@ -426,6 +437,8 @@ nightly:
   load test (reduced)
   dependency freshness report
 ```
+
+Database migrations remain a deliberate, separate step; they are not run by CI or the deploy workflow.
 
 ### 6.5 Test data and privacy
 
@@ -499,13 +512,14 @@ The Free plan allows one machine. Do not run staging and production simultaneous
 
 ### 10.2 Deploy process
 
-1. Merge to `main` → CI green → build images.
-2. Deploy API and web behind Caddy on the single public origin.
-3. Deploy workers one at a time; wait for queue drain between batches.
-4. Run smoke tests: health, resolve, quote (no send), SIWE cookie, WebSocket, bot command.
-5. Watch dashboards for 15 minutes; roll back on error-rate or latency regression.
+1. Merge to `main`. CI runs lint, typecheck, tests, and build.
+2. On CI success, `.github/workflows/deploy.yml` wakes the Instabox machine and runs `infra/scripts/deploy.sh` for the exact CI commit.
+3. `deploy.sh` checks out the commit, builds the five service targets sequentially from the shared Docker layers, and runs `docker compose up -d --remove-orphans`.
+4. The script waits for `/api/health` through Caddy. On failure it prints container status and logs and exits non-zero, so the GitHub run fails.
+5. Run post-deploy smoke tests manually when the change touches auth, routing, or the mint path: health, resolve, quote (no send), SIWE cookie, WebSocket, bot command.
+6. Watch dashboards for 15 minutes; roll back by re-running the deploy with the previous commit SHA.
 
-Current no-domain deployment uses `instabox port publish mintiny 8080`; full commands and limits are in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
+Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-CI-CD.md). Current no-domain hosting uses `instabox port publish mintiny 8080`; limits are in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
 
 ### 10.3 Database migrations
 
@@ -533,7 +547,7 @@ Current no-domain deployment uses `instabox port publish mintiny 8080`; full com
 
 ## 11. Immediate next steps
 
-1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** publish an Instabox port so `PUBLIC_ORIGIN` is known. No custom domain is required.
+1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** create the Instabox machine, publish port `8080` so `PUBLIC_ORIGIN` is known, create `/data/mintiny/.env`, add `INSTABOX_API_KEY`, and run the first deploy. The workflow and scripts are ready; see [`11-CI-CD.md`](11-CI-CD.md). No custom domain is required.
 2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
 3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). **Still to do:** OpenSea API key, Discord app, Telegram bot.
 4. ✅ Execute PRs 1–4 (foundations + auth).

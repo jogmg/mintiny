@@ -3,6 +3,9 @@ node_modules
 **/dist
 **/.next
 **/coverage
+**/*.tsbuildinfo
+.turbo
+**/.turbo
 .git
 .github
 .env

@@ -1,0 +1,88 @@
+name: deploy
+
+# Deploy only after the `ci` workflow succeeds on main. A manual run is also
+# available from the Actions tab.
+on:
+  workflow_run:
+    workflows: ['ci']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Instabox
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Check Instabox credentials
+        id: credentials
+        env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+        run: |
+          if [ -z "$INSTABOX_API_KEY" ]; then
+            echo "::notice::INSTABOX_API_KEY is not set; skipping deployment. Add the repository secret to enable automatic deploys."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Instabox CLI
+        if: steps.credentials.outputs.configured == 'true'
+        run: npm install --global instabox@latest
+
+      - name: Resolve commit
+        id: ref
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        if: steps.credentials.outputs.configured == 'true'
+        env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+          MACHINE: ${{ vars.INSTABOX_MACHINE || 'mintiny' }}
+          DEPLOY_DIR: ${{ vars.INSTABOX_DEPLOY_DIR || '/data/mintiny' }}
+          DEPLOY_REF: ${{ steps.ref.outputs.sha }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+
+          echo "Deploying $DEPLOY_REF to $MACHINE:$DEPLOY_DIR"
+
+          # Free-plan machines pause after 30 idle minutes. `wake` resumes a
+          # self-paused machine; `start` handles a machine that was stopped.
+          if ! instabox wake "$MACHINE"; then
+            instabox start "$MACHINE"
+          fi
+
+          # The deploy can take longer than `exec`'s 600s ceiling, so run it as
+          # a background job and follow the logs until it exits.
+          remote_cmd="set -euo pipefail
+          mkdir -p '$DEPLOY_DIR'
+          if [ ! -d '$DEPLOY_DIR/.git' ]; then
+            git clone '$REPO_URL' '$DEPLOY_DIR'
+          fi
+          cd '$DEPLOY_DIR'
+          git fetch --prune origin
+          git checkout --force --detach '$DEPLOY_REF'
+          DEPLOY_DIR='$DEPLOY_DIR' DEPLOY_REF='$DEPLOY_REF' bash infra/scripts/deploy.sh"
+
+          instabox exec --background --json "$MACHINE" -- bash -lc "$remote_cmd" > job.json
+          cat job.json
+
+          job_id="$(node -e "const j = require('./job.json'); if (!j.jobId) { console.error('missing jobId'); process.exit(1); } process.stdout.write(String(j.jobId));")"
+          instabox jobs logs "$MACHINE" "$job_id" -f
