@@ -13,7 +13,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | Phase | Status | Notes |
 | --- | --- | --- |
 | **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: provision the Instabox machine, publish the port, add the production `.env`/`INSTABOX_API_KEY`, and run the first deploy. |
-| **Phase 1 — Resolution & drop detail** | ⬜ Not started | **Next up.** `packages/adapters` is a placeholder and there is no resolve endpoint or drop page yet. |
+| **Phase 1 — Resolution & drop detail** | ◐ **In progress** | Input parser (`packages/core/src/parse.ts`) and time parser (`packages/core/src/time.ts`) are implemented with table-driven tests. Next: OpenSea/Seadrop/generic adapters, the resolve endpoint + cache, and the drop page. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
@@ -72,7 +72,8 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 ### Phase 1 — Resolution and drop detail (Weeks 2–3)
 
 **Deliverables**
-- Input parser (all URL shapes + contract) with unit tests.
+- [x] Input parser (all URL shapes + contract) with unit tests. *(`parseTarget` handles OpenSea collection/asset/item URLs, Scatter, Zora, Manifold, raw contracts, order-independent chain/quantity tails, and chain aliases.)*
+- [x] Time parser (ISO, Unix seconds/ms, relative, `HH:MM` with IANA time zones) with unit tests. *(`parseTime` + `parseDuration` in `packages/core/src/time.ts`.)*
 - OpenSea REST v2 metadata + HTML fallback.
 - `SeadropAdapter.fetchDrop` (public drop, allowlist root, mechanisms, supply).
 - `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode).

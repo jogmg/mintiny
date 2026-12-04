@@ -8,6 +8,10 @@ export const ERROR_CODES = {
   INTERNAL_ERROR: { httpStatus: 500, retryable: true },
   DEPENDENCY_UNAVAILABLE: { httpStatus: 503, retryable: true },
 
+  PARSE_ERROR: { httpStatus: 400, retryable: false },
+  RESOLVE_FAILED: { httpStatus: 422, retryable: false },
+  UNSUPPORTED_PLATFORM: { httpStatus: 422, retryable: false },
+
   SIWE_NONCE_INVALID: { httpStatus: 401, retryable: false },
   SIWE_DOMAIN_MISMATCH: { httpStatus: 401, retryable: false },
   SIWE_URI_MISMATCH: { httpStatus: 401, retryable: false },

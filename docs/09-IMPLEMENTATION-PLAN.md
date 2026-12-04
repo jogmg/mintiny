@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. The next product phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-05):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. **Phase 1 is in progress:** the input parser (P-01/P-02) and time parser (P-03) are implemented with tests; next are the Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -170,9 +170,9 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| P-01 | Input parser | `packages/core/src/parse.ts` | Table-driven tests for every input shape | ⬜ Planned (Phase 1) |
-| P-02 | Quantity/chain tail parsing | `parse.ts` | Order-independent; asset tokenId not quantity | ⬜ Planned (Phase 1) |
-| P-03 | Time parser | `packages/core/src/time.ts` | ISO/unix/relative/HH:MM with timezone tests | ⬜ Planned (Phase 1) |
+| P-01 | Input parser | `packages/core/src/parse.ts` | Table-driven tests for every input shape | ✅ Done (`parseTarget`; OpenSea/Scatter/Zora/Manifold/raw contract) |
+| P-02 | Quantity/chain tail parsing | `parse.ts` | Order-independent; asset tokenId not quantity | ✅ Done (order-independent tails; asset `/N` stays a tokenId) |
+| P-03 | Time parser | `packages/core/src/time.ts` | ISO/unix/relative/HH:MM with timezone tests | ✅ Done (`parseTime` + `parseDuration`; IANA time zones) |
 | P-04 | Error taxonomy | `packages/core/src/errors.ts` | Codes + user messages + retryability | ✅ Done |
 
 ### 4.3 Resolver

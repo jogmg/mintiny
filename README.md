@@ -2,7 +2,7 @@
 
 > Multi-surface NFT minting platform — web app, Discord bot, and Telegram bot sharing one mint engine and one job queue.
 
-**Status:** `v0.1 — Phase 0 (core complete)`. The monorepo, shared packages, API, web shell, worker, bot scaffolds, SIWE sign-in, health reporting, cloud MongoDB migrations/seed, the worker queue round-trip, a full `pnpm dev` run, and the automated Instabox deploy pipeline are in place. Remaining Phase 0 work is provisioning the Instabox machine and running the first deploy. **Next: Phase 1 — resolution and drop detail.** See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/11-CI-CD.md`](docs/11-CI-CD.md).
+**Status:** `v0.2 — Phase 1 in progress`. The monorepo, shared packages, API, web shell, worker, bot scaffolds, SIWE sign-in, health reporting, cloud MongoDB migrations/seed, the worker queue round-trip, a full `pnpm dev` run, and the automated Instabox deploy pipeline are in place. Remaining Phase 0 work is provisioning the Instabox machine and running the first deploy. Phase 1 has started with the input parser (OpenSea/Scatter/Zora/Manifold/raw contract, chain/quantity tails) and the time parser (ISO, Unix, relative, `HH:MM` with time zones). **Next: platform adapters, resolve endpoint, and the drop page.** See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/11-CI-CD.md`](docs/11-CI-CD.md).
 
 ---
 
