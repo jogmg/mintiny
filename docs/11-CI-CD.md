@@ -153,8 +153,9 @@ curl -I https://8080-<machine-id>.instabox.tech/
 3. Checks for `INSTABOX_API_KEY`. If missing, emits an `::notice::` and stops without failing.
 4. Installs the Instabox CLI.
 5. Resolves the commit to deploy: `workflow_run.head_sha` for automatic runs, `github.sha` for manual runs.
-6. Wakes the machine (`wake`, falling back to `start`).
-7. Starts `deploy.sh` as an Instabox background job, then follows `instabox jobs logs -f` so the GitHub log contains the full build and exits with the job's status.
+6. Brings the machine up: `wake` for a self-paused machine, `resume` for one paused by hand, and `start` for a stopped one, then verifies with a cheap `exec`. A max-run cooldown makes these fail with `409 machine_cooldown`; the deploy then stops with that error instead of starting a job.
+7. Bootstraps the checkout if needed. It clones with `--no-checkout` into a temporary directory and moves `.git` into `DEPLOY_DIR`, so an existing `.env` does not block the clone.
+8. Starts `deploy.sh` as an Instabox background job, then follows `instabox jobs logs -f` so the GitHub log contains the full build and exits with the job's status.
 
 The background job matters: `instabox exec` has a default 60-second and maximum 600-second timeout, while a cold image build can take longer. `jobs logs -f` has no such limit.
 
@@ -217,7 +218,7 @@ Take a backup first. See [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md#9-sec
 
 The deploy pipeline does not change the Instabox Free lifecycle limits:
 
-- The machine pauses after 30 idle minutes. The deploy workflow calls `wake` first, which adds up to ~45 seconds to a deploy.
+- The machine pauses after 30 idle minutes. The deploy workflow brings it back before deploying, which adds up to ~45 seconds to a deploy.
 - A max-run pause enters a cooldown that `wake` cannot bypass. A deploy can fail with `409 machine_cooldown`; wait for `cooldownUntil`.
 - The first build on a cold machine is slow. Later builds reuse layers and are much faster.
 - A scheduled mint still does not fire while the machine is paused or in cooldown. Deployment reliability is not scheduling reliability. See [`10-HOSTING-AND-URLS.md` §8](10-HOSTING-AND-URLS.md#8-instabox-lifecycle-the-scheduling-caveat).
@@ -234,7 +235,7 @@ The deploy pipeline does not change the Instabox Free lifecycle limits:
 | `KEY is missing or empty in /data/mintiny/.env` | Incomplete env | Fill the key and re-run. |
 | `COOKIE_SECURE must be true` | Local `.env` copied to production | Set `COOKIE_SECURE=true`. |
 | `PUBLIC_ORIGIN must use https://` | Localhost value left in production | Use the published Instabox origin. |
-| `git clone` fails because the directory is not empty | `.env` was created before cloning | Clone into the directory first, or move `.env` aside, clone, then restore it. |
+| `git clone` fails because the directory is not empty | An older workflow cloned straight into a directory that already had `.env` | The workflow now clones into a temporary directory and moves `.git` in, so this no longer blocks it. |
 | Build runs out of memory | Compose built services in parallel | The script already builds sequentially; do not run two deploys at once. |
 | `health check did not pass` | API cannot reach MongoDB/Redis, or Caddy is down | Read the dumped logs; check `MONGODB_URI`, the Atlas access list, and `docker compose ps`. |
 | `409 machine_cooldown` | Free-plan max-run cooldown | Wait for `cooldownUntil`, or use a paid plan. |

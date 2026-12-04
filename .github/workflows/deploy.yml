@@ -63,18 +63,31 @@ jobs:
 
           echo "Deploying $DEPLOY_REF to $MACHINE:$DEPLOY_DIR"
 
-          # Free-plan machines pause after 30 idle minutes. `wake` resumes a
-          # self-paused machine; `start` handles a machine that was stopped.
-          if ! instabox wake "$MACHINE"; then
-            instabox start "$MACHINE"
-          fi
+          # Free-plan machines pause themselves after 30 idle minutes, and a
+          # machine can also be paused or stopped by hand. Try each recovery
+          # path, then verify with a cheap exec (which itself wakes a machine
+          # that paused in between). A max-run cooldown makes all of them fail
+          # with `409 machine_cooldown`; the final exec surfaces that.
+          instabox wake "$MACHINE" || true
+          instabox resume "$MACHINE" || true
+          instabox start "$MACHINE" || true
+          instabox exec "$MACHINE" -- true
 
           # The deploy can take longer than `exec`'s 600s ceiling, so run it as
           # a background job and follow the logs until it exits.
+          #
+          # Clone with --no-checkout into a temporary directory and move only
+          # `.git` into place, so a pre-created `.env` does not make the clone
+          # fail with "destination path already exists and is not an empty
+          # directory". The deploy script checks out the requested commit.
           remote_cmd="set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
           mkdir -p '$DEPLOY_DIR'
           if [ ! -d '$DEPLOY_DIR/.git' ]; then
-            git clone '$REPO_URL' '$DEPLOY_DIR'
+            rm -rf '$DEPLOY_DIR.clone'
+            git clone --no-checkout '$REPO_URL' '$DEPLOY_DIR.clone'
+            mv '$DEPLOY_DIR.clone/.git' '$DEPLOY_DIR/.git'
+            rm -rf '$DEPLOY_DIR.clone'
           fi
           cd '$DEPLOY_DIR'
           git fetch --prune origin
