@@ -2,8 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { SiweMessage } from 'siwe';
-import { useAccount, useChainId, useConnect, useDisconnect, useSignMessage } from 'wagmi';
+import {
+  ConnectorAlreadyConnectedError,
+  useAccount,
+  useChainId,
+  useConnect,
+  useDisconnect,
+  useSignMessage,
+} from 'wagmi';
 import { apiFetch } from '@/lib/api';
+import { wagmiConfig } from '@/lib/wagmi';
 
 interface NonceResponse {
   nonce: string;
@@ -45,7 +53,7 @@ export function WalletPanel() {
 
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
-  const { connectors, connect, isPending: connecting, error: connectError } = useConnect();
+  const { connectors, connectAsync, isPending: connecting, error: connectError } = useConnect();
   const { disconnectAsync, isPending: disconnecting } = useDisconnect();
   const { signMessageAsync, isPending: signing } = useSignMessage();
 
@@ -70,6 +78,48 @@ export function WalletPanel() {
     setMounted(true);
     void loadMe();
   }, [loadMe]);
+
+  async function hardDisconnect() {
+    try {
+      await disconnectAsync();
+    } catch {
+      // Some wallets refuse to revoke permissions. Force wagmi back to a clean
+      // state so the next connect does not fail with "Connector already connected".
+      wagmiConfig.setState((state) => ({
+        ...state,
+        connections: new Map(),
+        current: null,
+        status: 'disconnected',
+      }));
+    }
+  }
+
+  async function handleConnect() {
+    const connector = connectors[0];
+    if (!connector) return;
+    setError(null);
+
+    try {
+      await connectAsync({ connector });
+    } catch (cause) {
+      const alreadyConnected =
+        cause instanceof ConnectorAlreadyConnectedError ||
+        (cause instanceof Error && /already connected/i.test(cause.message));
+
+      if (!alreadyConnected) {
+        setError(errorMessage(cause));
+        return;
+      }
+
+      // Stale wagmi state: reset the connection, then retry once.
+      await hardDisconnect();
+      try {
+        await connectAsync({ connector });
+      } catch (retryCause) {
+        setError(errorMessage(retryCause));
+      }
+    }
+  }
 
   async function signIn() {
     if (!address) return;
@@ -118,11 +168,7 @@ export function WalletPanel() {
     } finally {
       setMe(null);
       setError(null);
-      try {
-        await disconnectAsync();
-      } catch {
-        // Some wallets do not implement revoke; wagmi still clears local state.
-      }
+      await hardDisconnect();
     }
   }
 
@@ -170,10 +216,7 @@ export function WalletPanel() {
             type="button"
             className="btn btn-primary w-full"
             disabled={connecting || connectors.length === 0}
-            onClick={() => {
-              const connector = connectors[0];
-              if (connector) connect({ connector });
-            }}
+            onClick={() => void handleConnect()}
           >
             {connecting ? 'Connecting…' : 'Connect injected wallet'}
           </button>
