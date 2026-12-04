@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Inject,
-  Post,
-  Req,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
 import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
 import type { Request, Response } from 'express';
@@ -84,10 +75,7 @@ export class AuthController {
 
   @Post('logout')
   @UseGuards(AuthGuard)
-  async logout(
-    @CurrentUser() user: AuthUser,
-    @Res({ passthrough: true }) response: Response,
-  ) {
+  async logout(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) response: Response) {
     await this.auth.logout(user.sessionId);
     clearAuthCookies(response, this.env);
     return { ok: true };
@@ -96,6 +84,6 @@ export class AuthController {
   @Get('me')
   @UseGuards(AuthGuard)
   me(@CurrentUser() user: AuthUser) {
-    return this.auth.me(user.userId);
+    return this.auth.me(user.userId, user.address);
   }
 }

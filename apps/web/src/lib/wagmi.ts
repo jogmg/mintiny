@@ -4,6 +4,7 @@ import { arbitrum, base, mainnet, optimism, polygon } from 'wagmi/chains';
 export const wagmiConfig = createConfig({
   chains: [mainnet, base, polygon, arbitrum, optimism],
   connectors: [injected()],
+  ssr: true,
   transports: {
     [mainnet.id]: http(),
     [base.id]: http(),

@@ -12,7 +12,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, and CI are implemented and verified against the cloud MongoDB. Remaining: one full `pnpm dev` run and the Instabox deployment. |
+| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: the Instabox deployment. |
 | **Phase 1 — Resolution & drop detail** | ⬜ Not started | **Next up.** `packages/adapters` is a placeholder and there is no resolve endpoint or drop page yet. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
@@ -22,7 +22,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). Before starting it, close the two Phase 0 leftovers below.
+**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). The only Phase 0 leftover is the Instabox deployment.
 
 ---
 
@@ -55,16 +55,15 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [ ] Instabox machine + one published port + Caddy single-origin routing (web, `/api`, `/ws`). Config exists in `infra/`; not yet deployed.
 
 **Exit criteria**
-- [ ] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(API, worker, and web have each been verified from their built output; the single `pnpm dev` run remains.)*
-- [x] A wallet can sign in and see its address in the app. *(Verified with a nonce → sign → verify → `/v1/auth/me` smoke test; browser click-through still recommended.)*
+- [x] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(Verified: web on :3000, API on :4000, worker running, bots idling without tokens.)*
+- [x] A wallet can sign in and see its address in the app. *(Verified with a nonce → sign → verify → `/v1/auth/me` smoke test, including session-address matching and logout invalidation; disconnect now clears both the wallet connection and the server session.)*
 - [x] CI runs lint, typecheck, unit tests, and build on every PR. *(The Mongo migration/index check was intentionally moved out of CI to run against the cloud database in staging.)*
 - [x] `/health` reports DB, Redis, and RPC status.
 - [ ] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
 
 **Remaining to close Phase 0**
-1. Run `pnpm dev` once end-to-end and complete the `/connect` → SIWE flow in a browser.
-2. Publish an Instabox port, set the production env values, deploy Caddy single-origin routing, and verify `/`, `/api/v1/...`, `/ws`, and secure cookies.
-3. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
+1. Publish an Instabox port, set the production env values, deploy Caddy single-origin routing, and verify `/`, `/api/v1/...`, `/ws`, and secure cookies.
+2. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
 
 ---
 

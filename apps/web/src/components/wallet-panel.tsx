@@ -2,13 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { SiweMessage } from 'siwe';
-import {
-  useAccount,
-  useChainId,
-  useConnect,
-  useDisconnect,
-  useSignMessage,
-} from 'wagmi';
+import { useAccount, useChainId, useConnect, useDisconnect, useSignMessage } from 'wagmi';
 import { apiFetch } from '@/lib/api';
 
 interface NonceResponse {
@@ -30,10 +24,17 @@ interface MeResponse {
   user: { id: string; displayName?: string; plan?: string };
   wallets: WalletSummary[];
   identities: unknown[];
+  session?: { address: string };
 }
 
 function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function errorMessage(cause: unknown): string {
+  if (!(cause instanceof Error)) return 'Something went wrong';
+  const code = (cause as Error & { code?: string }).code;
+  return code ? `${cause.message} (${code})` : cause.message;
 }
 
 export function WalletPanel() {
@@ -45,8 +46,12 @@ export function WalletPanel() {
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
   const { connectors, connect, isPending: connecting, error: connectError } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { disconnectAsync, isPending: disconnecting } = useDisconnect();
   const { signMessageAsync, isPending: signing } = useSignMessage();
+
+  const sessionAddress = me?.session?.address?.toLowerCase() ?? null;
+  const connectedAddress = address?.toLowerCase() ?? null;
+  const matchesSession = Boolean(me && sessionAddress && sessionAddress === connectedAddress);
 
   const loadMe = useCallback(async () => {
     setStatus('loading');
@@ -98,20 +103,26 @@ export function WalletPanel() {
 
       await loadMe();
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Sign-in failed';
-      setError(message);
+      setError(errorMessage(cause));
       setStatus('idle');
     }
   }
 
   async function signOut() {
     try {
-      await apiFetch('/v1/auth/logout', { method: 'POST' });
+      if (me) {
+        await apiFetch('/v1/auth/logout', { method: 'POST' });
+      }
     } catch {
       // Clearing local state still signs this browser out.
     } finally {
       setMe(null);
-      disconnect();
+      setError(null);
+      try {
+        await disconnectAsync();
+      } catch {
+        // Some wallets do not implement revoke; wagmi still clears local state.
+      }
     }
   }
 
@@ -124,18 +135,26 @@ export function WalletPanel() {
     );
   }
 
+  const busy = status === 'signing' || signing || disconnecting;
+
   return (
     <div className="card p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-muted text-xs font-semibold tracking-[0.16em] uppercase">Wallet</p>
           <h2 className="mt-1 text-xl font-semibold">
-            {me ? 'Signed in' : isConnected ? 'Ready to sign in' : 'Connect a wallet'}
+            {matchesSession
+              ? 'Signed in'
+              : isConnected
+                ? me
+                  ? 'Switch account'
+                  : 'Ready to sign in'
+                : 'Connect a wallet'}
           </h2>
         </div>
         <span
           className={`mt-1 h-2.5 w-2.5 rounded-full ${
-            me ? 'bg-success' : isConnected ? 'bg-warning' : 'bg-muted'
+            matchesSession ? 'bg-success' : isConnected ? 'bg-warning' : 'bg-muted'
           }`}
           aria-hidden="true"
         />
@@ -158,9 +177,7 @@ export function WalletPanel() {
           >
             {connecting ? 'Connecting…' : 'Connect injected wallet'}
           </button>
-          {connectError ? (
-            <p className="text-danger text-sm">{connectError.message}</p>
-          ) : null}
+          {connectError ? <p className="text-danger text-sm">{connectError.message}</p> : null}
         </div>
       ) : (
         <div className="mt-5 space-y-4">
@@ -169,12 +186,17 @@ export function WalletPanel() {
               <p className="font-mono text-sm">{address ? shortAddress(address) : 'Unknown'}</p>
               <p className="text-muted mt-0.5 text-xs">{chain?.name ?? 'Unknown network'}</p>
             </div>
-            <button type="button" className="btn btn-ghost text-xs" onClick={() => disconnect()}>
-              Disconnect
+            <button
+              type="button"
+              className="btn btn-ghost text-xs"
+              disabled={busy}
+              onClick={() => void signOut()}
+            >
+              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
             </button>
           </div>
 
-          {me ? (
+          {matchesSession && me ? (
             <div className="space-y-3">
               <div className="border-line rounded-xl border border-dashed px-4 py-3">
                 <p className="text-muted text-xs">Mintiny account</p>
@@ -194,28 +216,49 @@ export function WalletPanel() {
                     className="border-line flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
                   >
                     <span className="font-mono text-xs">{shortAddress(wallet.address)}</span>
-                    <span className="text-muted text-xs">{wallet.label ?? wallet.custody ?? 'wallet'}</span>
+                    <span className="text-muted text-xs">
+                      {wallet.label ?? wallet.custody ?? 'wallet'}
+                    </span>
                   </li>
                 ))}
               </ul>
 
-              <button type="button" className="btn btn-secondary w-full" onClick={signOut}>
+              <button
+                type="button"
+                className="btn btn-secondary w-full"
+                disabled={busy}
+                onClick={() => void signOut()}
+              >
                 Sign out
               </button>
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-muted text-sm">
-                Sign a short message to prove you control this wallet. The signature cannot move
-                funds.
-              </p>
+              {me && sessionAddress ? (
+                <p className="text-muted text-sm">
+                  You are signed in as{' '}
+                  <span className="text-ink font-mono">{shortAddress(sessionAddress)}</span>. Sign
+                  in with{' '}
+                  <span className="text-ink font-mono">{shortAddress(connectedAddress ?? '')}</span>{' '}
+                  to switch accounts.
+                </p>
+              ) : (
+                <p className="text-muted text-sm">
+                  Sign a short message to prove you control this wallet. The signature cannot move
+                  funds.
+                </p>
+              )}
               <button
                 type="button"
                 className="btn btn-primary w-full"
-                disabled={status === 'signing' || signing}
-                onClick={signIn}
+                disabled={busy || status === 'loading'}
+                onClick={() => void signIn()}
               >
-                {status === 'signing' || signing ? 'Waiting for signature…' : 'Sign in with Ethereum'}
+                {status === 'signing' || signing
+                  ? 'Waiting for signature…'
+                  : status === 'loading'
+                    ? 'Checking session…'
+                    : 'Sign in with Ethereum'}
               </button>
             </div>
           )}

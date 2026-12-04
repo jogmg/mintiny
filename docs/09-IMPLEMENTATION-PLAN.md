@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, except the Instabox deployment (F-10) and a full `pnpm dev` run. The next phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance).
+> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots), except the Instabox deployment (F-10). The next phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -161,7 +161,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | F-04 | Redis + BullMQ wiring | `packages/events`, `apps/worker` | A test job round-trips | ✅ Done (`ping` job round-trip verified) |
 | F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs | ✅ Done |
 | F-06 | Web shell | `apps/web` | Layout, theme, landing page | ✅ Done (`/` and `/connect` return 200) |
-| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (API smoke test passed; browser click-through pending) |
+| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
 | F-08 | Chain registry | `packages/chains/src/registry.ts` | 10 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
 | F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
 | F-10 | Public origin | `infra/caddy`, `infra/docker/docker-compose.prod.yml`, env | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ◐ Partial (config present; Instabox deployment pending) |

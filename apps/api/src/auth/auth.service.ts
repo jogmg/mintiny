@@ -141,10 +141,7 @@ export class AuthService {
     }
 
     if (!this.tokens.safeEqual(session.refreshHash, this.tokens.hash(refreshToken))) {
-      await Session.updateMany(
-        { family: session.family },
-        { $set: { revokedAt: new Date() } },
-      );
+      await Session.updateMany({ family: session.family }, { $set: { revokedAt: new Date() } });
       throw new AppError('UNAUTHORIZED', 'Refresh token reuse detected; sign in again');
     }
 
@@ -177,7 +174,7 @@ export class AuthService {
     await Session.updateOne({ _id: sessionId }, { $set: { revokedAt: new Date() } });
   }
 
-  async me(userId: string): Promise<unknown> {
+  async me(userId: string, address: string): Promise<unknown> {
     const [user, wallets, identities] = await Promise.all([
       User.findById(userId),
       Wallet.find({ userId }).sort({ createdAt: 1 }),
@@ -192,6 +189,7 @@ export class AuthService {
       user: user.toJSON(),
       wallets: wallets.map((wallet) => wallet.toJSON()),
       identities: identities.map((identity) => identity.toJSON()),
+      session: { address },
     };
   }
 
