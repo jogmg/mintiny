@@ -4,6 +4,28 @@
 
 ---
 
+## 0. Status at a glance
+
+_Last updated: 2026-12-04._
+
+Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
+
+| Phase | Status | Notes |
+| --- | --- | --- |
+| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, and CI are implemented and verified against the cloud MongoDB. Remaining: one full `pnpm dev` run and the Instabox deployment. |
+| **Phase 1 — Resolution & drop detail** | ⬜ Not started | **Next up.** `packages/adapters` is a placeholder and there is no resolve endpoint or drop page yet. |
+| **Phase 2 — Eligibility** | ⬜ Not started | |
+| **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
+| **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
+| **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
+| **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
+| **Phase 7 — Hardening & beta** | ⬜ Not started | |
+| **Phase 8 — Post-beta** | ⬜ Not started | |
+
+**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). Before starting it, close the two Phase 0 leftovers below.
+
+---
+
 ## 1. Delivery strategy
 
 - **Vertical slices, not layers.** Each phase ships something a user can touch.
@@ -22,22 +44,27 @@
 ### Phase 0 — Foundations (Week 1)
 
 **Deliverables**
-- Monorepo scaffold (pnpm + Turborepo), TypeScript strict, ESLint/Prettier, CI.
-- `packages/config` env schema; `.env.example`; `PUBLIC_ORIGIN`-derived URL helpers.
-- MongoDB 7 (cloud via `MONGODB_URI`) + Mongoose models/index migrations; Redis; Docker Compose for local Redis and Anvil.
-- API skeleton with `/health`, error envelope, request IDs, Pino logging.
-- Next.js app shell + design tokens (light/dark).
-- SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
-- Chain registry (10 chains) with RPC health checks.
-- Sentry + OpenTelemetry wiring.
-- Instabox machine + one published port + Caddy single-origin routing (web, `/api`, `/ws`).
+- [x] Monorepo scaffold (pnpm + Turborepo), TypeScript strict, ESLint/Prettier, CI.
+- [x] `packages/config` env schema; `.env.example`; `PUBLIC_ORIGIN`-derived URL helpers.
+- [x] MongoDB 7 (cloud via `MONGODB_URI`) + Mongoose models/index migrations; Redis; Docker Compose for local Redis and Anvil.
+- [x] API skeleton with `/health`, error envelope, request IDs, Pino logging.
+- [x] Next.js app shell + design tokens (light/dark).
+- [x] SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
+- [x] Chain registry (10 chains) with RPC health checks.
+- [x] Sentry + OpenTelemetry wiring.
+- [ ] Instabox machine + one published port + Caddy single-origin routing (web, `/api`, `/ws`). Config exists in `infra/`; not yet deployed.
 
 **Exit criteria**
-- `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack.
-- A wallet can sign in and see its address in the app.
-- CI runs lint, typecheck, unit tests, and migration/index check on every PR.
-- `/health` reports DB, Redis, and RPC status.
-- The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
+- [ ] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(API, worker, and web have each been verified from their built output; the single `pnpm dev` run remains.)*
+- [x] A wallet can sign in and see its address in the app. *(Verified with a nonce → sign → verify → `/v1/auth/me` smoke test; browser click-through still recommended.)*
+- [x] CI runs lint, typecheck, unit tests, and build on every PR. *(The Mongo migration/index check was intentionally moved out of CI to run against the cloud database in staging.)*
+- [x] `/health` reports DB, Redis, and RPC status.
+- [ ] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
+
+**Remaining to close Phase 0**
+1. Run `pnpm dev` once end-to-end and complete the `/connect` → SIWE flow in a browser.
+2. Publish an Instabox port, set the production env values, deploy Caddy single-origin routing, and verify `/`, `/api/v1/...`, `/ws`, and secure cookies.
+3. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
 
 ---
 

@@ -4,6 +4,10 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
+> **Status (2026-12-04):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, except the Instabox deployment (F-10) and a full `pnpm dev` run. The next phase is **Phase 1 — Resolution and drop detail**: parser (P-01…P-03), Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance).
+>
+> Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
+
 ---
 
 ## 1. Prerequisites
@@ -149,107 +153,107 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 ### 4.1 Foundations
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| F-01 | Monorepo + CI | root configs, `.github/workflows/ci.yml` | CI runs lint/typecheck/test on PR |
-| F-02 | Env schema | `packages/config/src/env.ts` | Boot fails fast on missing/invalid env |
-| F-03 | DB models v1 | `packages/db/src/models`, `packages/db/migrations` | Migration creates indexes/TTLs; seed works |
-| F-04 | Redis + BullMQ wiring | `packages/events`, `apps/worker` | A test job round-trips |
-| F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs |
-| F-06 | Web shell | `apps/web` | Layout, theme, landing page |
-| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout |
-| F-08 | Chain registry | `packages/chains/src/registry.ts` | 10 chains with RPC + health check |
-| F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker |
-| F-10 | Public origin | `infra/caddy`, `infra/docker/docker-compose.prod.yml`, env | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| F-01 | Monorepo + CI | root configs, `.github/workflows/ci.yml` | CI runs lint/typecheck/test on PR | ✅ Done (migration check moved to staging by design) |
+| F-02 | Env schema | `packages/config/src/env.ts` | Boot fails fast on missing/invalid env | ✅ Done |
+| F-03 | DB models v1 | `packages/db/src/models`, `packages/db/migrations` | Migration creates indexes/TTLs; seed works | ✅ Done (applied to cloud DB; seed verified) |
+| F-04 | Redis + BullMQ wiring | `packages/events`, `apps/worker` | A test job round-trips | ✅ Done (`ping` job round-trip verified) |
+| F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs | ✅ Done |
+| F-06 | Web shell | `apps/web` | Layout, theme, landing page | ✅ Done (`/` and `/connect` return 200) |
+| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (API smoke test passed; browser click-through pending) |
+| F-08 | Chain registry | `packages/chains/src/registry.ts` | 10 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
+| F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
+| F-10 | Public origin | `infra/caddy`, `infra/docker/docker-compose.prod.yml`, env | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ◐ Partial (config present; Instabox deployment pending) |
 
 ### 4.2 Imports + parser
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| P-01 | Input parser | `packages/core/src/parse.ts` | Table-driven tests for every input shape |
-| P-02 | Quantity/chain tail parsing | `parse.ts` | Order-independent; asset tokenId not quantity |
-| P-03 | Time parser | `packages/core/src/time.ts` | ISO/unix/relative/HH:MM with timezone tests |
-| P-04 | Error taxonomy | `packages/core/src/errors.ts` | Codes + user messages + retryability |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| P-01 | Input parser | `packages/core/src/parse.ts` | Table-driven tests for every input shape | ⬜ Planned (Phase 1) |
+| P-02 | Quantity/chain tail parsing | `parse.ts` | Order-independent; asset tokenId not quantity | ⬜ Planned (Phase 1) |
+| P-03 | Time parser | `packages/core/src/time.ts` | ISO/unix/relative/HH:MM with timezone tests | ⬜ Planned (Phase 1) |
+| P-04 | Error taxonomy | `packages/core/src/errors.ts` | Codes + user messages + retryability | ✅ Done |
 
 ### 4.3 Resolver
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache |
-| R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply |
-| R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels |
-| R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` |
-| R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price |
-| R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback |
-| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache | ⬜ Planned (Phase 1) |
+| R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply | ⬜ Planned (Phase 1) |
+| R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels | ⬜ Planned (Phase 1) |
+| R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` | ⬜ Planned (Phase 1) |
+| R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price | ⬜ Planned (Phase 1) |
+| R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback | ⬜ Planned (Phase 1) |
+| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card | ⬜ Planned (Phase 1) |
 
 ### 4.4 Eligibility
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached |
-| E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts` | Cache, refresh, prewarm |
-| E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples |
-| E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list |
-| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results |
-| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached | ⬜ Planned (Phase 2) |
+| E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts` | Cache, refresh, prewarm | ⬜ Planned (Phase 2) |
+| E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples | ⬜ Planned (Phase 2) |
+| E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list | ⬜ Planned (Phase 2) |
+| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ⬜ Planned (Phase 2) |
+| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ⬜ Planned (Phase 2) |
 
 ### 4.5 Mint engine
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` |
-| M-02 | Seadrop builders | `adapters/src/seadrop/build.ts` | Public + allowlist; active check |
-| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback |
-| M-04 | Generic builder | `adapters/src/generic/build.ts` | Args synthesis, value |
-| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path |
-| M-06 | Simulation + gas | `packages/core/src/pipeline.ts`, `chains/src/gas.ts` | Revert blocks send; presets |
-| M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests |
-| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test |
-| M-09 | Quote endpoint | `apps/api/src/mints/quote` | Single-use, 60 s TTL |
-| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links |
-| M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` | ⬜ Planned (Phase 3) |
+| M-02 | Seadrop builders | `adapters/src/seadrop/build.ts` | Public + allowlist; active check | ⬜ Planned (Phase 3) |
+| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Planned (Phase 3) |
+| M-04 | Generic builder | `adapters/src/generic/build.ts` | Args synthesis, value | ⬜ Planned (Phase 3) |
+| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Planned (Phase 3) |
+| M-06 | Simulation + gas | `packages/core/src/pipeline.ts`, `chains/src/gas.ts` | Revert blocks send; presets | ⬜ Planned (Phase 3) |
+| M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ⬜ Planned (Phase 3) |
+| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + tests done; import/export, KMS providers, rotation pending) |
+| M-09 | Quote endpoint | `apps/api/src/mints/quote` | Single-use, 60 s TTL | ⬜ Planned (Phase 3) |
+| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ⬜ Planned (Phase 3) |
+| M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ⬜ Planned (Phase 3) |
 
 ### 4.6 Jobs/scheduler
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| J-01 | Job state machine | `core/src/jobs/state.ts` | Allowed transitions tested |
-| J-02 | Job repo + events | `packages/db`, `events` | Atomic create + event append |
-| J-03 | Delayed enqueue + sweeper | `apps/worker/src/scheduler` | Restart-safe test |
-| J-04 | At-mode | `worker/src/jobs/at.ts` | Prewarm, hot path, fire |
-| J-05 | Open-mode | `worker/src/jobs/open.ts` | Window, poll, probe, fan out |
-| J-06 | Cancel/retry | API + worker | Cancel pre-fire = 0 tx |
-| J-07 | Job UI | `apps/web/src/app/app/jobs` | Timeline + attempts + live |
-| J-08 | WebSocket | `apps/api/src/ws` | Resume via Last-Event-ID |
-| J-09 | Notifications | `worker/src/notify` | Idempotent delivery |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| J-01 | Job state machine | `core/src/jobs/state.ts` | Allowed transitions tested | ✅ Done |
+| J-02 | Job repo + events | `packages/db`, `events` | Atomic create + event append | ⬜ Planned (Phase 4) |
+| J-03 | Delayed enqueue + sweeper | `apps/worker/src/scheduler` | Restart-safe test | ⬜ Planned (Phase 4) |
+| J-04 | At-mode | `worker/src/jobs/at.ts` | Prewarm, hot path, fire | ⬜ Planned (Phase 4) |
+| J-05 | Open-mode | `worker/src/jobs/open.ts` | Window, poll, probe, fan out | ⬜ Planned (Phase 4) |
+| J-06 | Cancel/retry | API + worker | Cancel pre-fire = 0 tx | ⬜ Planned (Phase 4) |
+| J-07 | Job UI | `apps/web/src/app/app/jobs` | Timeline + attempts + live | ⬜ Planned (Phase 4) |
+| J-08 | WebSocket | `apps/api/src/ws` | Resume via Last-Event-ID | ⬜ Planned (Phase 4) |
+| J-09 | Notifications | `worker/src/notify` | Idempotent delivery | ⬜ Planned (Phase 4) |
 
 ### 4.7 Bots
 
-| ID | Task | Files | Done when |
-| --- | --- | --- | --- |
-| B-01 | Channel kit intents | `packages/channel-kit` | Shared flow functions tested |
-| B-02 | Discord gateway + command registration | `apps/discord` | Slash commands live over gateway; webhook verifier ready but disabled |
-| B-03 | Discord commands | `apps/discord/src/commands` | Parity table §4.2 |
-| B-04 | Discord components/modals | `apps/discord/src/ui` | Confirm + schedule modals |
-| B-05 | Telegram bot | `apps/telegram` | Long polling by default; webhook adapter tested |
-| B-06 | Telegram commands/keyboards | `apps/telegram/src/commands` | Parity table §4.3 |
-| B-07 | Link codes + secure wallet links | API + bots | End-to-end linking |
-| B-08 | Key-paste protection | both bots | Delete + warn, never echo |
+| ID | Task | Files | Done when | Status |
+| --- | --- | --- | --- | --- |
+| B-01 | Channel kit intents | `packages/channel-kit` | Shared flow functions tested | ⬜ Planned (Phase 5–6) |
+| B-02 | Discord gateway + command registration | `apps/discord` | Slash commands live over gateway; webhook verifier ready but disabled | ◐ Scaffold only (idle without a token) |
+| B-03 | Discord commands | `apps/discord/src/commands` | Parity table §4.2 | ⬜ Planned (Phase 5) |
+| B-04 | Discord components/modals | `apps/discord/src/ui` | Confirm + schedule modals | ⬜ Planned (Phase 5) |
+| B-05 | Telegram bot | `apps/telegram` | Long polling by default; webhook adapter tested | ◐ Scaffold only (idle without a token) |
+| B-06 | Telegram commands/keyboards | `apps/telegram/src/commands` | Parity table §4.3 | ⬜ Planned (Phase 6) |
+| B-07 | Link codes + secure wallet links | API + bots | End-to-end linking | ⬜ Planned (Phase 5–6) |
+| B-08 | Key-paste protection | both bots | Delete + warn, never echo | ⬜ Planned (Phase 5–6) |
 
 ### 4.8 Hardening
 
-| ID | Task | Done when |
-| --- | --- | --- |
-| H-01 | Rate limits + quotas | API + worker enforce; tests |
-| H-02 | Authz/IDOR audit | Tests for cross-user access |
-| H-03 | SSRF allowlist | Tests for internal IPs/redirects |
-| H-04 | Load test | 500 jobs, 50-wallet bulk, targets met |
-| H-05 | Accessibility | axe clean; keyboard pass |
-| H-06 | Runbooks + alerts | Stuck job, RPC, KMS, OpenSea |
-| H-07 | Legal pages | Terms, privacy, risk |
-| H-08 | Beta cohort | 20–50 users, feedback triaged |
-| H-09 | Host-loss drill | Stop worker before a due job; verify `HOST_OFFLINE`, no tx, notification; restart recovers queued work |
+| ID | Task | Done when | Status |
+| --- | --- | --- | --- |
+| H-01 | Rate limits + quotas | API + worker enforce; tests | ⬜ Planned (Phase 7) |
+| H-02 | Authz/IDOR audit | Tests for cross-user access | ⬜ Planned (Phase 7) |
+| H-03 | SSRF allowlist | Tests for internal IPs/redirects | ⬜ Planned (Phase 7) |
+| H-04 | Load test | 500 jobs, 50-wallet bulk, targets met | ⬜ Planned (Phase 7) |
+| H-05 | Accessibility | axe clean; keyboard pass | ⬜ Planned (Phase 7) |
+| H-06 | Runbooks + alerts | Stuck job, RPC, KMS, OpenSea | ⬜ Planned (Phase 7) |
+| H-07 | Legal pages | Terms, privacy, risk | ⬜ Planned (Phase 7) |
+| H-08 | Beta cohort | 20–50 users, feedback triaged | ⬜ Planned (Phase 7) |
+| H-09 | Host-loss drill | Stop worker before a due job; verify `HOST_OFFLINE`, no tx, notification; restart recovers queued work | ⬜ Planned (Phase 4/7) |
 
 ---
 
@@ -447,20 +451,22 @@ nightly:
 
 ## 8. First ten pull requests
 
-| # | PR | Scope | Review focus |
-| --- | --- | --- | --- |
-| 1 | `chore: monorepo scaffold` | pnpm, turbo, tsconfig, eslint, CI | Build reproducibility |
-| 2 | `feat(db): initial models + index migrations` | Mongoose models, `migrate-mongo`, seed | Indexes, decimal strings, TTLs, no FK/cascade assumptions |
-| 3 | `feat(api): health, errors, logging, env` | Nest bootstrap, zod env, Pino | Fail-fast config, no secret logging |
-| 4 | `feat(auth): SIWE end-to-end` | Nonce, verify, JWT, refresh, sessions | Domain/nonce/expiry validation |
-| 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases |
-| 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures |
-| 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode |
-| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile |
-| 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit |
-| 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation |
+| # | PR | Scope | Review focus | Status |
+| --- | --- | --- | --- | --- |
+| 1 | `chore: monorepo scaffold` | pnpm, turbo, tsconfig, eslint, CI | Build reproducibility | ✅ Done |
+| 2 | `feat(db): initial models + index migrations` | Mongoose models, `migrate-mongo`, seed | Indexes, decimal strings, TTLs, no FK/cascade assumptions | ✅ Done |
+| 3 | `feat(api): health, errors, logging, env` | Nest bootstrap, zod env, Pino | Fail-fast config, no secret logging | ✅ Done |
+| 4 | `feat(auth): SIWE end-to-end` | Nonce, verify, JWT, refresh, sessions | Domain/nonce/expiry validation | ✅ Done |
+| 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases | ◐ Partial (error taxonomy done; parser/time pending) |
+| 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures | ⬜ Next (Phase 1) |
+| 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode | ⬜ Next (Phase 1) |
+| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ⬜ Next (Phase 1) |
+| 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit | ◐ Partial (local AES-256-GCM done; AWS/import/export pending) |
+| 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation | ⬜ Planned (Phase 3) |
 
 After PR 10, the team can demo: sign in → resolve → see stages → get a quote. Scheduling and mint execution follow in the next block.
+
+**PRs 1–4 are complete.** The next block is PRs 5–8 (Phase 1): parser/time, Seadrop + generic reads, resolve endpoint + cache, and the drop page.
 
 ---
 
@@ -527,10 +533,10 @@ Current no-domain deployment uses `instabox port publish mintiny 8080`; full com
 
 ## 11. Immediate next steps
 
-1. Confirm the repository location (`mintiny/`), the Mintiny name, and publish an Instabox port so `PUBLIC_ORIGIN` is known. No custom domain is required.
-2. Decide v1 custody default (recommendation: vault for scheduling, external for mint-now).
-3. Provision an Atlas `MONGODB_URI`, OpenSea API key, Discord app, and Telegram bot.
-4. Execute PRs 1–4 (foundations + auth) in the first week.
-5. Build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
-6. Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.
-7. Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker.
+1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** publish an Instabox port so `PUBLIC_ORIGIN` is known. No custom domain is required.
+2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
+3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). **Still to do:** OpenSea API key, Discord app, Telegram bot.
+4. ✅ Execute PRs 1–4 (foundations + auth).
+5. ⬜ **Next:** build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
+6. ⬜ Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.
+7. ⬜ Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker.
