@@ -79,6 +79,7 @@ export interface DropDoc {
   collectionId: string;
   platform: string;
   platformRef?: string;
+  capability: 'verified' | 'best-effort' | 'experimental';
   fetchedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -90,6 +91,11 @@ const DropSchema = new Schema<DropDoc>(
     collectionId: { type: String, required: true },
     platform: { type: String, required: true },
     platformRef: String,
+    capability: {
+      type: String,
+      enum: ['verified', 'best-effort', 'experimental'],
+      default: 'best-effort',
+    },
     fetchedAt: { type: Date, default: Date.now },
   },
   { ...baseSchemaOptions, collection: 'drops' },

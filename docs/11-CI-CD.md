@@ -86,6 +86,8 @@ NEXT_PUBLIC_ORIGIN NEXT_PUBLIC_API_URL NEXT_PUBLIC_WS_URL
 
 It also requires `NODE_ENV=production`, `COOKIE_SECURE=true`, and an `https://` `PUBLIC_ORIGIN`.
 
+`API_INTERNAL_URL` is not part of `.env`. Compose sets it to `http://api:4000` for the web service so server-rendered pages call the API over the private network.
+
 Never commit this file. It is already in `.gitignore` and `.dockerignore`.
 
 ### 2.4 Check Docker on the machine

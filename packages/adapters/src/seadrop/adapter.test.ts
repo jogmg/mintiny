@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import type { AdapterContext, ChainReader } from '../types';
+import { SeadropAdapter } from './adapter';
+import { ZERO_MERKLE_ROOT } from './abi';
+
+const CONTRACT = '0x0000000000000000000000000000000000000001' as const;
+const OWNER = '0x00000000000000000000000000000000000000aa' as const;
+const SIGNER = '0x00000000000000000000000000000000000000bb' as const;
+const TOKEN_GATED = '0x00000000000000000000000000000000000000cc' as const;
+
+function makeContext(
+  overrides: {
+    root?: string;
+    signers?: string[];
+    tokenGated?: string[];
+  } = {},
+): AdapterContext {
+  const reader: ChainReader = {
+    async readContract({ functionName }) {
+      switch (functionName) {
+        case 'getMintStats':
+          return [0n, 100n, 10000n];
+        case 'getPublicDrop':
+          return [300000000000000n, 1000, 2000, 20, 0, false];
+        case 'getAllowListMerkleRoot':
+          return overrides.root ?? ZERO_MERKLE_ROOT;
+        case 'getSigners':
+          return overrides.signers ?? [];
+        case 'getTokenGatedAllowedTokens':
+          return overrides.tokenGated ?? [];
+        case 'name':
+          return 'Toadlings';
+        case 'symbol':
+          return 'TOAD';
+        case 'totalSupply':
+          return 100n;
+        case 'maxSupply':
+          return 10000n;
+        case 'owner':
+          return OWNER;
+        default:
+          throw new Error(`unexpected call ${functionName}`);
+      }
+    },
+    async call() {
+      return { data: '0x' };
+    },
+    async getBlockTimestamp() {
+      return 1_000;
+    },
+  };
+
+  return {
+    getReader: () => reader,
+    fetch: (() => Promise.reject(new Error('no network in tests'))) as typeof fetch,
+    now: () => new Date('2026-12-05T12:00:00Z'),
+  };
+}
+
+describe('SeadropAdapter', () => {
+  it('resolves a SeaDrop collection from on-chain stats and metadata', async () => {
+    const adapter = new SeadropAdapter();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      makeContext(),
+    );
+
+    expect(collection).toMatchObject({
+      chain: 'base',
+      contract: CONTRACT,
+      platform: 'seadrop',
+      name: 'Toadlings',
+      maxSupply: '10000',
+      totalSupply: '100',
+      deployer: OWNER,
+    });
+  });
+
+  it('normalizes the public stage, price, supply, and window', async () => {
+    const adapter = new SeadropAdapter();
+    const ctx = makeContext();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    expect(drop.platform).toBe('seadrop');
+    expect(drop.capability).toBe('verified');
+    expect(drop.stages).toHaveLength(1);
+    expect(drop.stages[0]).toMatchObject({
+      type: 'public',
+      label: 'Public',
+      priceWei: '300000000000000',
+      maxPerWallet: 20,
+      supply: '10000',
+      currency: { symbol: 'ETH', decimals: 18 },
+    });
+    expect(drop.stages[0]?.startTime?.toISOString()).toBe('1970-01-01T00:16:40.000Z');
+    expect(drop.stages[0]?.endTime?.toISOString()).toBe('1970-01-01T00:33:20.000Z');
+  });
+
+  it('adds allowlist, signed, and token-gated stages when configured', async () => {
+    const adapter = new SeadropAdapter();
+    const ctx = makeContext({
+      root: `0x${'11'.repeat(32)}`,
+      signers: [SIGNER],
+      tokenGated: [TOKEN_GATED],
+    });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    expect(drop.stages.map((stage) => stage.type)).toEqual([
+      'public',
+      'allowlist',
+      'signed',
+      'token-gated',
+    ]);
+    expect(drop.capability).toBe('best-effort');
+  });
+});

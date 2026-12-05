@@ -277,6 +277,8 @@ If the API returns 404 for every endpoint, check that Caddy is stripping exactly
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | `${PUBLIC_ORIGIN}/api` | Browser |
 | `NEXT_PUBLIC_WS_URL` | `ws://localhost:4000/ws` | `wss://8080-<id>.instabox.tech/ws` | Browser |
 
+Inside Compose the web service also receives `API_INTERNAL_URL=http://api:4000` (set directly in `docker-compose.prod.yml`, not in `.env`). Server components and route handlers prefer it so server-side drop resolution stays on the private Compose network instead of hairpinning back through the public Caddy origin. Browser code still uses `NEXT_PUBLIC_API_URL`.
+
 Local development may use two ports with CORS. If you want local/production parity, run Caddy in front of the dev servers on `:8080` and point the local values at `http://localhost:8080`; the production contract is one origin.
 
 Absolute URLs are built with a URL join helper, not string concatenation. Never produce `https://host//api` or drop the version segment.

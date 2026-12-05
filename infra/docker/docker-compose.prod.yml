@@ -37,6 +37,13 @@ services:
       target: web
     restart: unless-stopped
     env_file: ../../.env
+    environment:
+      # Server components and route handlers call the API over the Compose
+      # network instead of hairpinning through the public Caddy origin.
+      API_INTERNAL_URL: http://api:4000
+    depends_on:
+      api:
+        condition: service_healthy
     healthcheck:
       test:
         [

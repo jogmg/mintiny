@@ -13,7 +13,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | Phase | Status | Notes |
 | --- | --- | --- |
 | **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: provision the Instabox machine, publish the port, add the production `.env`/`INSTABOX_API_KEY`, and run the first deploy. |
-| **Phase 1 — Resolution & drop detail** | ◐ **In progress** | Input parser (`packages/core/src/parse.ts`) and time parser (`packages/core/src/time.ts`) are implemented with table-driven tests. Next: OpenSea/Seadrop/generic adapters, the resolve endpoint + cache, and the drop page. |
+| **Phase 1 - Resolution & drop detail** | ◐ **In progress (resolver slice working)** | Input/time parsers, the OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, the adapter registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence and Redis caching, and a read-only web drop page are implemented and tested. Runtime smoke tests resolved a SeaDrop collection (two stages, verified path) and an OpenSea-only collection, including a cache hit and Mongo persistence. Remaining: OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and a 20-collection sweep. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
@@ -22,7 +22,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23). The only Phase 0 leftover is provisioning the Instabox machine and running the first automated deploy.
+**Immediate next phase:** finish [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23) with the OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. The only Phase 0 leftover is provisioning the Instabox machine and running the first automated deploy.
 
 ---
 
@@ -74,14 +74,16 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 **Deliverables**
 - [x] Input parser (all URL shapes + contract) with unit tests. *(`parseTarget` handles OpenSea collection/asset/item URLs, Scatter, Zora, Manifold, raw contracts, order-independent chain/quantity tails, and chain aliases.)*
 - [x] Time parser (ISO, Unix seconds/ms, relative, `HH:MM` with IANA time zones) with unit tests. *(`parseTime` + `parseDuration` in `packages/core/src/time.ts`.)*
-- OpenSea REST v2 metadata + HTML fallback.
-- `SeadropAdapter.fetchDrop` (public drop, allowlist root, mechanisms, supply).
-- `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode).
-- `GenericAdapter.fetchDrop` (mint function + price probes).
-- Normalized `Collection`/`Drop`/`Stage`; caching (MongoDB + Redis).
-- Web drop page with stages, supply, socials, deployer, countdown, share card.
-- `POST /collections/resolve` fast path + async fallback.
-- Adapter health checks and feature flags.
+- [x] OpenSea REST v2 metadata + HTML fallback. *(`OpenSeaClient` with cache, chain aliases, and OG/contract HTML fallback.)*
+- [x] `SeadropAdapter.fetchDrop` (public drop, allowlist root, mechanisms, supply). *(`getPublicDrop`, `getMintStats`, allowlist root, signers, token-gated tokens.)*
+- [ ] `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode). *OpenSea REST metadata is used today; the OS2 timeline is next.*
+- [x] `GenericAdapter.fetchDrop` (mint function + price probes).
+- [x] Normalized `Collection`/`Drop`/`Stage`; caching (MongoDB + Redis).
+- [~] Web drop page with stages, supply, socials, deployer, countdown, share card. *Read-only page plus OG metadata; countdown and share card pending.*
+- [x] `POST /collections/resolve` fast path + async fallback. *Redis fast path plus registry fallback labels.*
+- [~] Adapter health checks and feature flags. *`FEATURE_OPENSEA_ADAPTER` / `FEATURE_SCATTER_ADAPTER` exist; scheduled health probes pending.*
+
+**Progress (2026-12-05):** `POST /v1/collections/resolve` resolved a Base SeaDrop collection (public + signed stages, correct price and window) and an OpenSea-only Ethereum collection. The second call was served from Redis, and MongoDB contained the collection, drop, and stage documents. The 20-collection sweep and latency targets are still open.
 
 **Exit criteria**
 - 20 real OpenSea/Seadrop collections resolve with correct chain, contract, and stages.

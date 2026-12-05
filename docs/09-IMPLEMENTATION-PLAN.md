@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-05):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. **Phase 1 is in progress:** the input parser (P-01/P-02) and time parser (P-03) are implemented with tests; next are the Seadrop/generic/OpenSea adapters, resolve endpoint + cache, and the drop page. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-05):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. **Phase 1 is in progress (resolver slice working):** the input/time parsers, OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence + Redis cache, and a read-only drop page are implemented and tested. Next: OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -179,13 +179,13 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache | ⬜ Planned (Phase 1) |
-| R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply | ⬜ Planned (Phase 1) |
-| R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels | ⬜ Planned (Phase 1) |
-| R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` | ⬜ Planned (Phase 1) |
-| R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price | ⬜ Planned (Phase 1) |
-| R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback | ⬜ Planned (Phase 1) |
-| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card | ⬜ Planned (Phase 1) |
+| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache | ✅ Done (REST v2, HTML/OG fallback, cache, chain aliases) |
+| R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply | ✅ Done (stats, public drop, root, signers, token gates) |
+| R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels | ✅ Done (OpenSea → SeaDrop → generic) |
+| R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` | ✅ Done |
+| R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price | ✅ Done (8 signatures, price probes, revert-data handling) |
+| R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback | ✅ Done (`/v1/collections/*`, Redis 300 s/120 s, Mongo upserts, 7 tests) |
+| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card | ◐ Partial (read-only stages/metadata + OG; mint/schedule, countdown, share card pending) |
 
 ### 4.4 Eligibility
 
@@ -470,16 +470,16 @@ Database migrations remain a deliberate, separate step; they are not run by CI o
 | 2 | `feat(db): initial models + index migrations` | Mongoose models, `migrate-mongo`, seed | Indexes, decimal strings, TTLs, no FK/cascade assumptions | ✅ Done |
 | 3 | `feat(api): health, errors, logging, env` | Nest bootstrap, zod env, Pino | Fail-fast config, no secret logging | ✅ Done |
 | 4 | `feat(auth): SIWE end-to-end` | Nonce, verify, JWT, refresh, sessions | Domain/nonce/expiry validation | ✅ Done |
-| 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases | ◐ Partial (error taxonomy done; parser/time pending) |
-| 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures | ⬜ Next (Phase 1) |
-| 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode | ⬜ Next (Phase 1) |
-| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ⬜ Next (Phase 1) |
+| 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases | ✅ Done (parser + time + error taxonomy) |
+| 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures | ✅ Done (SeaDrop + generic + OpenSea client, registry, normalizer) |
+| 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode | ✅ Done (persist + cache + capability labels + service tests) |
+| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ◐ Partial (read-only drop page + OG; wallet panel/countdown/share card pending) |
 | 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit | ◐ Partial (local AES-256-GCM done; AWS/import/export pending) |
 | 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation | ⬜ Planned (Phase 3) |
 
 After PR 10, the team can demo: sign in → resolve → see stages → get a quote. Scheduling and mint execution follow in the next block.
 
-**PRs 1–4 are complete.** The next block is PRs 5–8 (Phase 1): parser/time, Seadrop + generic reads, resolve endpoint + cache, and the drop page.
+**PRs 1–7 are complete; PR 8 is partial.** Phase 1 now has parser/time/errors, the OpenSea client, SeaDrop + generic adapters, the registry/normalizer, the resolve endpoint with persistence and caching, and a read-only drop page. The remaining Phase 1 work is the OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the interactive mint/schedule actions that belong to Phase 3–4.
 
 ---
 
