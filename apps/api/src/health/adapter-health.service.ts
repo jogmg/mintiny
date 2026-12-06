@@ -32,18 +32,30 @@ export class AdapterHealthService {
     return report;
   }
 
-  private async check(platform: 'opensea' | 'scatter', url: string, enabled: boolean): Promise<AdapterHealthStatus> {
+  private async check(
+    platform: 'opensea' | 'scatter',
+    url: string,
+    enabled: boolean,
+  ): Promise<AdapterHealthStatus> {
     const started = Date.now();
     if (!enabled) {
-      return { ok: false, latencyMs: 0, checkedInMs: Date.now() - started, error: 'adapter disabled' };
+      return {
+        ok: false,
+        latencyMs: 0,
+        checkedInMs: Date.now() - started,
+        error: 'adapter disabled',
+      };
     }
 
     try {
       const response = await fetch(url, {
         method: 'GET',
-        headers: { Accept: 'application/json', ...(platform === 'opensea' && this.env.OPENSEA_API_KEY
-          ? { 'X-API-KEY': this.env.OPENSEA_API_KEY }
-          : {}) },
+        headers: {
+          Accept: 'application/json',
+          ...(platform === 'opensea' && this.env.OPENSEA_API_KEY
+            ? { 'X-API-KEY': this.env.OPENSEA_API_KEY }
+            : {}),
+        },
         signal: AbortSignal.timeout(4_000),
       });
 

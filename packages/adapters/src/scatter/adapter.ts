@@ -50,11 +50,25 @@ function asString(value: unknown): string | undefined {
 function asChain(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const aliases: Record<string, string> = {
-    eth: 'ethereum', ethereum: 'ethereum', mainnet: 'ethereum',
-    base: 'base', polygon: 'polygon', matic: 'polygon', pol: 'polygon',
-    arbitrum: 'arbitrum', arb: 'arbitrum', optimism: 'optimism', op: 'optimism',
-    zora: 'zora', bsc: 'bsc', bnb: 'bsc', avalanche: 'avalanche', avax: 'avalanche',
-    bera: 'bera', berachain: 'bera', ink: 'ink',
+    eth: 'ethereum',
+    ethereum: 'ethereum',
+    mainnet: 'ethereum',
+    base: 'base',
+    polygon: 'polygon',
+    matic: 'polygon',
+    pol: 'polygon',
+    arbitrum: 'arbitrum',
+    arb: 'arbitrum',
+    optimism: 'optimism',
+    op: 'optimism',
+    zora: 'zora',
+    bsc: 'bsc',
+    bnb: 'bsc',
+    avalanche: 'avalanche',
+    avax: 'avalanche',
+    bera: 'bera',
+    berachain: 'bera',
+    ink: 'ink',
   };
   return aliases[value.toLowerCase()] ?? undefined;
 }
@@ -69,7 +83,11 @@ function unixDate(value: string | number | undefined): Date | undefined {
 
 function wei(value: string | number | undefined): string {
   if (value === undefined) return '0';
-  try { return BigInt(typeof value === 'number' ? Math.trunc(value) : value).toString(); } catch { return '0'; }
+  try {
+    return BigInt(typeof value === 'number' ? Math.trunc(value) : value).toString();
+  } catch {
+    return '0';
+  }
 }
 
 export class ScatterAdapter implements MintAdapter {
@@ -84,12 +102,15 @@ export class ScatterAdapter implements MintAdapter {
     if (!hint.slug || ctx.features?.scatter === false) return null;
 
     const base = ctx.scatter?.apiUrl ?? 'https://scatter.art/api';
-    const candidates = [`${base.replace(/\/$/, '')}/collections/${encodeURIComponent(hint.slug)}`, `${base.replace(/\/$/, '')}/v1/collections/${encodeURIComponent(hint.slug)}`];
+    const candidates = [
+      `${base.replace(/\/$/, '')}/collections/${encodeURIComponent(hint.slug)}`,
+      `${base.replace(/\/$/, '')}/v1/collections/${encodeURIComponent(hint.slug)}`,
+    ];
 
     for (const url of candidates) {
       const response = await ctx.fetch(url, { headers: { Accept: 'application/json' } });
       if (!response.ok) continue;
-      const payload = await response.json().catch(() => null) as ScatterPayload | null;
+      const payload = (await response.json().catch(() => null)) as ScatterPayload | null;
       if (!payload) continue;
 
       const address = payload.contract ?? payload.contract_address ?? payload.address;
@@ -103,11 +124,15 @@ export class ScatterAdapter implements MintAdapter {
         platform: 'scatter',
         name: payload.name ?? payload.title ?? `Scatter ${hint.slug}`,
         ...(asString(payload.description) ? { description: asString(payload.description) } : {}),
-        ...(asString(payload.image ?? payload.image_url) ? { image: asString(payload.image ?? payload.image_url) } : {}),
+        ...(asString(payload.image ?? payload.image_url)
+          ? { image: asString(payload.image ?? payload.image_url) }
+          : {}),
         ...(asString(payload.banner) ? { banner: asString(payload.banner) } : {}),
         verified: false,
         ...(payload.max_supply !== undefined ? { maxSupply: String(payload.max_supply) } : {}),
-        ...(payload.total_supply !== undefined ? { totalSupply: String(payload.total_supply) } : {}),
+        ...(payload.total_supply !== undefined
+          ? { totalSupply: String(payload.total_supply) }
+          : {}),
         socials: {},
         capability: 'best-effort',
         raw: payload,
@@ -121,31 +146,54 @@ export class ScatterAdapter implements MintAdapter {
     const currency = nativeCurrency(collection.chain);
 
     if (raw?.stages?.length) {
-      const stages = raw.stages.map((stage, index) => makeStage({
-        index,
-        type: stage.type?.toLowerCase() === 'allowlist' ? 'allowlist' : stage.type?.toLowerCase() === 'signed' ? 'signed' : 'public',
-        label: stage.label ?? `Stage ${index + 1}`,
-        startTime: unixDate(stage.start_time),
-        endTime: unixDate(stage.end_time),
-        priceWei: wei(stage.price_wei ?? stage.price),
-        currency,
-        ...(stage.max_per_wallet ? { maxPerWallet: stage.max_per_wallet } : {}),
-        raw: stage,
-      }));
-      return makeDrop({ platform: 'scatter', platformRef: collection.slug, stages, capability: 'best-effort', raw });
+      const stages = raw.stages.map((stage, index) =>
+        makeStage({
+          index,
+          type:
+            stage.type?.toLowerCase() === 'allowlist'
+              ? 'allowlist'
+              : stage.type?.toLowerCase() === 'signed'
+                ? 'signed'
+                : 'public',
+          label: stage.label ?? `Stage ${index + 1}`,
+          startTime: unixDate(stage.start_time),
+          endTime: unixDate(stage.end_time),
+          priceWei: wei(stage.price_wei ?? stage.price),
+          currency,
+          ...(stage.max_per_wallet ? { maxPerWallet: stage.max_per_wallet } : {}),
+          raw: stage,
+        }),
+      );
+      return makeDrop({
+        platform: 'scatter',
+        platformRef: collection.slug,
+        stages,
+        capability: 'best-effort',
+        raw,
+      });
     }
 
-    const stages = raw ? [makeStage({
-      index: 0,
-      type: 'public',
-      label: 'Public',
-      startTime: unixDate(raw.mint_start ?? raw.start_time),
-      endTime: unixDate(raw.mint_end ?? raw.end_time),
-      priceWei: wei(raw.price_wei ?? raw.price),
-      currency,
-      raw,
-    })] : [];
+    const stages = raw
+      ? [
+          makeStage({
+            index: 0,
+            type: 'public',
+            label: 'Public',
+            startTime: unixDate(raw.mint_start ?? raw.start_time),
+            endTime: unixDate(raw.mint_end ?? raw.end_time),
+            priceWei: wei(raw.price_wei ?? raw.price),
+            currency,
+            raw,
+          }),
+        ]
+      : [];
 
-    return makeDrop({ platform: 'scatter', platformRef: collection.slug, stages, capability: 'best-effort', raw });
+    return makeDrop({
+      platform: 'scatter',
+      platformRef: collection.slug,
+      stages,
+      capability: 'best-effort',
+      raw,
+    });
   }
 }

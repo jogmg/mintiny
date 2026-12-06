@@ -1,4 +1,10 @@
-import type { AdapterContext, MintAdapter, NormalizedDrop, ResolvedCollection, TargetHint } from '../types';
+import type {
+  AdapterContext,
+  MintAdapter,
+  NormalizedDrop,
+  ResolvedCollection,
+  TargetHint,
+} from '../types';
 import { makeDrop, makeStage, nativeCurrency } from '../normalize';
 import { readGenericMetadata, probeGenericDrop } from '../generic/probe';
 
@@ -23,7 +29,9 @@ export class ZoraAdapter implements MintAdapter {
       name: metadata.name ?? 'Zora collection',
       verified: false,
       ...(metadata.maxSupply !== undefined ? { maxSupply: metadata.maxSupply.toString() } : {}),
-      ...(metadata.totalSupply !== undefined ? { totalSupply: metadata.totalSupply.toString() } : {}),
+      ...(metadata.totalSupply !== undefined
+        ? { totalSupply: metadata.totalSupply.toString() }
+        : {}),
       socials: {},
       ...(metadata.owner ? { deployer: metadata.owner } : {}),
       capability: 'best-effort',
@@ -36,14 +44,16 @@ export class ZoraAdapter implements MintAdapter {
     const probe = await probeGenericDrop(reader, collection.contract);
     const tokenId = (collection.raw as { tokenId?: string } | undefined)?.tokenId;
     const stages = probe.signature
-      ? [makeStage({
-          index: 0,
-          type: 'public',
-          label: tokenId ? `Collect #${tokenId}` : 'Collect',
-          priceWei: probe.priceWei ?? 0n,
-          currency: nativeCurrency(collection.chain),
-          raw: { ...probe, tokenId },
-        })]
+      ? [
+          makeStage({
+            index: 0,
+            type: 'public',
+            label: tokenId ? `Collect #${tokenId}` : 'Collect',
+            priceWei: probe.priceWei ?? 0n,
+            currency: nativeCurrency(collection.chain),
+            raw: { ...probe, tokenId },
+          }),
+        ]
       : [];
 
     return makeDrop({

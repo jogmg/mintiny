@@ -48,7 +48,8 @@ export default async function PublicShareCard({ params }: PageProps) {
     );
   }
 
-  const liveStage = data.drop.stages.find((stage) => stage.status === 'live') ??
+  const liveStage =
+    data.drop.stages.find((stage) => stage.status === 'live') ??
     data.drop.stages.find((stage) => stage.status === 'upcoming') ??
     data.drop.stages[0];
 
@@ -61,7 +62,9 @@ export default async function PublicShareCard({ params }: PageProps) {
         <div className="p-6 sm:p-8">
           <p className="text-brand text-xs font-semibold uppercase">Mintiny Drop</p>
           <h1 className="mt-2 text-2xl font-bold">{data.collection.name}</h1>
-          <p className="text-muted mt-1 text-sm">{data.collection.chain} · {data.collection.platform}</p>
+          <p className="text-muted mt-1 text-sm">
+            {data.collection.chain} · {data.collection.platform}
+          </p>
 
           {liveStage ? (
             <div className="border-line mt-6 grid grid-cols-2 gap-4 border-t pt-5">
@@ -71,7 +74,13 @@ export default async function PublicShareCard({ params }: PageProps) {
               </div>
               <div>
                 <p className="text-muted text-xs">Price</p>
-                <p className="mt-1 font-semibold">{formatSharePrice(liveStage.priceWei, liveStage.currency.decimals, liveStage.currency.symbol)}</p>
+                <p className="mt-1 font-semibold">
+                  {formatSharePrice(
+                    liveStage.priceWei,
+                    liveStage.currency.decimals,
+                    liveStage.currency.symbol,
+                  )}
+                </p>
               </div>
             </div>
           ) : null}
