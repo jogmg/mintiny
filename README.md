@@ -72,7 +72,7 @@ All three surfaces read and write the **same account, the same wallets, and the 
 
 Detailed design: [`docs/03-ARCHITECTURE.md`](docs/03-ARCHITECTURE.md).
 
-**Current hosting:** Mintiny runs at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech` on the shared `agent-browser-1` machine (port `8090`; the existing agent-treasury stack stays on `8080`). Caddy is the single public origin for web, API, and WebSocket; MongoDB is a cloud instance supplied by `MONGODB_URI`; Discord uses the gateway and Telegram uses long polling, so no custom domain or inbound webhook is required. Every push to `main` deploys automatically after CI passes; the one-time setup is in [`docs/11-CI-CD.md`](docs/11-CI-CD.md). The Free plan pauses after 30 idle minutes, so scheduled mints are best effort until the machine moves to an always-on plan. See also [`docs/10-HOSTING-AND-URLS.md`](docs/10-HOSTING-AND-URLS.md).
+**Current hosting:** Mintiny runs at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech` on the shared `agent-browser-1` machine (port `8090`; the existing agent-treasury stack stays on `8080`). Caddy is the single public origin for web, API, and WebSocket; MongoDB is a cloud instance supplied by `MONGODB_URI`; Discord uses the gateway and Telegram uses long polling, so no custom domain or inbound webhook is required. Every push to `main` deploys automatically after CI passes; the one-time setup is in [`docs/11-CI-CD.md`](docs/11-CI-CD.md). The Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes the machine every 30 minutes, so manual wakes are no longer needed, but scheduled mints remain best effort until the machine moves to an always-on plan. See also [`docs/10-HOSTING-AND-URLS.md`](docs/10-HOSTING-AND-URLS.md).
 
 ---
 

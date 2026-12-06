@@ -65,7 +65,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 **Remaining to close Phase 0**
 1. ✅ Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
 2. ◐ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, and the full SIWE flow (with secure host-only cookies) pass; add the WebSocket gateway and verify `/ws` end to end.
-3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency). The Free plan pauses after 30 idle minutes; scheduling is currently labelled best effort. Use `instabox wake agent-browser-1` after idle pauses, or move to Pro for always-on.
+3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency). The Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes `agent-browser-1` every 30 minutes, which covers most idle pauses but is not a hard guarantee for a specific mint time. Scheduling remains labelled best effort; move to Pro or a split always-on worker for reliable firing.
 
 ---
 
@@ -153,7 +153,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - Cancellation before `firing` results in zero transactions.
 - Price protection re-checks at T-30s and at build.
 
-> Scheduling is only as reliable as the host. The free Instabox plan pauses on idle and caps each run, so long-lead jobs are best effort there. Real scheduling requires a paid always-on machine or a separate always-on worker. See [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md#8-instabox-lifecycle-the-scheduling-caveat).
+> Scheduling is only as reliable as the host. The free Instabox plan pauses on idle and caps each run, so long-lead jobs are best effort there. This deployment uses a Cloudflare Worker that wakes the machine every 30 minutes; that removes most idle pauses but cannot guarantee a specific mint second. Real scheduling requires a paid always-on machine or a separate always-on worker. See [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md#8-instabox-lifecycle-the-scheduling-caveat).
 
 ---
 

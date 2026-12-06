@@ -34,6 +34,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Production env | `/data/mintiny/.env` (mode `600`) |
 | Deploy secret | `INSTABOX_API_KEY` GitHub Actions secret |
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
+| Keepalive | External Cloudflare Worker wakes `agent-browser-1` every 30 minutes |
 
 The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
 
@@ -436,7 +437,7 @@ A visit to the public URL wakes a machine that paused itself, but the request wa
 
 - A scheduled mint hours away will **not** fire if the machine is paused or in cooldown. The BullMQ delayed job is durable, but the process that would execute it is not running.
 - Long-running bots disconnect when the machine pauses. Gateway reconnect and Telegram polling resume after a wake, but missed time is still missed.
-- An external uptime ping does not fix max-run pauses or cooldowns. It only prevents the 30-minute idle pause.
+- This deployment uses an external Cloudflare Worker that wakes `agent-browser-1` every 30 minutes. It prevents most idle pauses and removes the manual-wake step, but it is **not** a guarantee for a specific mint time: a job due between the last activity and the next wake can still miss. It also does not fix max-run pauses or cooldowns.
 - Activity leases prevent idle pause but **do not** extend a free-plan max run.
 - Expose the mode through `/api/health` as `scheduler.hostMode` and show it in the schedule UI. A `best_effort` job must carry a visible warning; a job that misses its window is `expired`, not successful.
 
@@ -463,8 +464,8 @@ Pick one:
 2. **Split the scheduler to an always-on host.**
    Keep web/API/bots on Instabox for the demo, but run the worker + scheduler on a small always-on VPS or container host. The worker needs outbound access to MongoDB, a Redis both hosts can reach (use managed Redis; a container on the sleeping machine is not enough), RPCs, and platform APIs. It does not need a public port. This preserves the no-domain constraint.
 
-3. **Accept best effort.**
-   Keep everything on Free, show a scheduling warning, and constrain the schedule horizon to the current run window. This is suitable only for a demo.
+3. **Accept best effort with an external keepalive.**
+   Keep everything on Free, run a Cloudflare Worker or cron that wakes the machine every 30 minutes, show a scheduling warning, and constrain the schedule horizon to the current run window. This removes the manual-wake step and is suitable for a demo, but it is still not a hard guarantee for a specific mint second.
 
 ---
 
@@ -550,7 +551,7 @@ No application code should change in this migration. If it does, a hostname was 
 - [ ] WebSocket connects through `/ws`. *(Route reaches Nest; gateway not implemented.)*
 - [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*
 - [x] Discord uses gateway mode; Telegram has no webhook registered. *(Both idle cleanly without tokens.)*
-- [x] Paid plan has idle pause disabled and unlimited max run, **or** scheduling is labelled best effort. *(Free plan pauses after 30 idle minutes; scheduler is `best_effort`.)*
+- [x] Paid plan has idle pause disabled and unlimited max run, **or** scheduling is labelled best effort. *(Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes the machine every 30 minutes, and the scheduler remains `best_effort`.)*
 - [ ] MongoDB backups and a restore drill are scheduled.
 - [ ] Uptime/health alert is configured.
 - [x] No hardcoded production host remains in code, bot copy, fixtures, or docs.
