@@ -98,6 +98,7 @@ export class CollectionsService {
   private readonly logger = new Logger('CollectionsService');
   private readonly registry = createDefaultRegistry();
   private readonly readers = new Map<string, ChainReader>();
+  private readonly memoryCache = new Map<string, { expiresAt: number; response: CollectionResponse }>();
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -109,14 +110,26 @@ export class CollectionsService {
     const cacheKey = `resolve:v1:${hash(parsed.input)}`;
 
     if (!input.refresh) {
+      const memoryCached = this.memoryCache.get(cacheKey);
+      if (memoryCached && memoryCached.expiresAt > Date.now()) {
+        return refreshStatuses({ ...memoryCached.response, cached: true });
+      }
+      this.memoryCache.delete(cacheKey);
+
       const cached = await this.readCache<CollectionResponse>(cacheKey);
-      if (cached) return refreshStatuses({ ...cached, cached: true });
+      if (cached) {
+        this.writeMemoryCache(cacheKey, cached);
+        return refreshStatuses({ ...cached, cached: true });
+      }
 
       if (parsed.chain && parsed.contract) {
         const byContract = await this.readCache<CollectionResponse>(
           contractCacheKey(parsed.chain, parsed.contract),
         );
-        if (byContract) return refreshStatuses({ ...byContract, cached: true });
+        if (byContract) {
+          this.writeMemoryCache(cacheKey, byContract);
+          return refreshStatuses({ ...byContract, cached: true });
+        }
       }
     }
 
@@ -136,6 +149,7 @@ export class CollectionsService {
       response,
       RESOLVE_TTL_SECONDS,
     );
+    this.writeMemoryCache(cacheKey, response);
 
     return refreshStatuses(response);
   }
@@ -360,6 +374,13 @@ export class CollectionsService {
     } catch {
       // Cache is best effort.
     }
+  }
+
+  private writeMemoryCache(cacheKey: string, response: CollectionResponse): void {
+    this.memoryCache.set(cacheKey, {
+      expiresAt: Date.now() + 60_000,
+      response,
+    });
   }
 }
 

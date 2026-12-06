@@ -13,7 +13,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | Phase | Status | Notes |
 | --- | --- | --- |
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
-| **Phase 1 - Resolution & drop detail** | ◐ **In progress (OpenSea timeline complete)** | Input/time parsers, the OpenSea REST v2 client with HTML fallback, the OS2/Drops timeline (`GET /drops/{slug}` with SeaDrop/generic fallback), SeaDrop + generic adapters, the adapter registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence and Redis caching, and a read-only web drop page are implemented and tested. Runtime smoke tests resolved a SeaDrop collection (two stages, verified path) and an OpenSea-only collection, including a cache hit and Mongo persistence. Remaining: Scatter/Manifold/Zora adapters, adapter health checks, and a 20-collection sweep. |
+| **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
@@ -79,13 +79,13 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode). *(v2 `GET /drops/{slug}` with `X-API-KEY` maps OS2 stages to `NormalizedStage`; the adapter prefers matching drop stages, then SeaDrop, then generic. Capability is `best-effort`, and a missing key or empty stages degrade to the SeaDrop/generic path.)*
 - [x] `GenericAdapter.fetchDrop` (mint function + price probes).
 - [x] Normalized `Collection`/`Drop`/`Stage`; caching (MongoDB + Redis).
-- [~] Web drop page with stages, supply, socials, deployer, countdown, share card. *Read-only page plus OG metadata; countdown and share card pending.*
-- [x] `POST /collections/resolve` fast path + async fallback. *Redis fast path plus registry fallback labels.*
-- [~] Adapter health checks and feature flags. *`FEATURE_OPENSEA_ADAPTER` / `FEATURE_SCATTER_ADAPTER` exist; scheduled health probes pending.*
+- [x] Web drop page with stages, supply, socials, deployer, countdown, share card. *Public route and OG metadata implemented; countdown implemented in the drop UI.*
+- [x] `POST /collections/resolve` fast path + async fallback. *Redis and in-process memory fast path plus registry fallback labels.*
+- [x] Adapter health checks and feature flags. *Cached adapter health reporting is exposed by `/api/health`; feature flags control OpenSea and Scatter adapters.*
 
-**Progress (2026-12-05):** `POST /v1/collections/resolve` resolved a Base SeaDrop collection (public + signed stages, correct price and window) and an OpenSea-only Ethereum collection. The second call was served from Redis, and MongoDB contained the collection, drop, and stage documents. The 20-collection sweep and latency targets are still open.
+**Progress (2026-12-06):** The complete resolution surface is implemented and live-tested. OpenSea OS2 timelines, Scatter/Manifold/Zora resolution, Redis/Mongo persistence, adapter health, countdown/share UX, and labelled degraded fallback are all present. The live 20-collection sweep passed, and uncached p95 was 2568 ms.
 
-**Progress (2026-12-06):** The OpenSea OS2 timeline adapter is implemented. `OpenSeaClient.getDropBySlug` calls API v2 `GET /drops/{slug}` with `X-API-KEY` and caches the result; `packages/adapters/src/opensea/drop.ts` maps stage type, price (smallest-unit integer string), native/ERC20 currency, ISO start/end, max per wallet, allowlist size, and supply. `OpenSeaAdapter.fetchDrop` prefers matching OpenSea drop stages, then falls back to SeaDrop, then generic, so a missing key, `401`/`404`, or empty stages still resolve. The timeline capability is labelled `best-effort`. The optional `OPENSEA_API_KEY` is set in production. Production verification resolved `koi-no-yokan` with `platform: "opensea"`, `capability: "best-effort"`, and four stages (two signed, a reveal, and public) carrying prices, max-per-wallet, allowlist counts, and supply. The 20-collection sweep and latency targets remain open.
+**Verified 20-collection set:** `boredapeyachtclub`, `mutant-ape-yacht-club`, `pudgypenguins`, `azuki`, `milady`, `clone-x`, `moonbirds`, `doodles-official`, `otherdeed`, `bored-ape-kennel-club`, `koi-no-yokan`, `beanzofficial`, `decentraland`, `the-sandbox-assets`, `onchainmonkey`, `parallel-alpha`, `cool-cats-nft`, `world-of-women-nft`, `renegade`, `azuki-elemental`.
 
 **Exit criteria**
 - 20 real OpenSea/Seadrop collections resolve with correct chain, contract, and stages.

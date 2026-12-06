@@ -297,4 +297,19 @@ describe('CollectionsService', () => {
       code: 'UNSUPPORTED_PLATFORM',
     });
   });
+
+  it('uses a short-lived memory cache on repeated resolution', async () => {
+    (redis.get as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(JSON.stringify(cachedResponse()))
+      .mockResolvedValueOnce(JSON.stringify(cachedResponse()));
+
+    const instance = service();
+    const first = await instance.resolve({ input: `${CONTRACT} on base` });
+    const second = await instance.resolve({ input: `${CONTRACT} on base` });
+
+    expect(first.cached).toBe(true);
+    expect(second.cached).toBe(true);
+    expect(redis.get).toHaveBeenCalledTimes(1);
+    expect(mocks.registry.resolve).not.toHaveBeenCalled();
+  });
 });
