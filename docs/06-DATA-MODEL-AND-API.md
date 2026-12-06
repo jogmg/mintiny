@@ -812,7 +812,15 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 ## 7. WebSocket contract
 
-Connect: `${PUBLIC_ORIGIN}/ws?token=…` (same origin as the web app; the reverse proxy forwards `/ws` to the API).
+Connect: `${PUBLIC_ORIGIN}/ws` (same origin as the web app; the reverse proxy forwards `/ws` to the API). The path is outside the `/v1` API prefix.
+
+Auth is the same session as HTTP: the browser sends the `mintiny_access` `HttpOnly` cookie automatically during the upgrade, and non-browser clients send `Authorization: Bearer <access_token>`. There is no token in the query string. The server resolves the token through the shared `AuthService.authenticateAccess`, so a missing, expired, or revoked session is rejected before any event is sent.
+
+On success the server sends a `ready` frame:
+
+```json
+{ "type": "ready", "address": "0x…", "userId": "usr_…", "ts": 1733500000000 }
+```
 
 Client messages:
 
@@ -825,6 +833,7 @@ Client messages:
 Server events:
 
 ```json
+{ "type": "pong", "ts": 1733500000000 }
 { "type": "job.state", "jobId": "job_…", "status": "firing", "at": "…" }
 { "type": "mint.progress", "jobId": "job_…", "wallet": "0x…", "stage": "sent", "hash": "0x…" }
 { "type": "mint.receipt", "jobId": "job_…", "wallet": "0x…", "status": "success", "explorer": "…" }
@@ -832,8 +841,8 @@ Server events:
 { "type": "drop.updated", "dropId": "drp_…", "stages": [ … ] }
 ```
 
-- Auth via token query or `Sec-WebSocket-Protocol`; reject unauthenticated.
-- Heartbeat every 30 s; reconnect with exponential backoff and resume from `Last-Event-ID` (events have monotonic `seq` per job).
+- Unauthenticated upgrades close with WebSocket code `1008` (policy violation). Clients should treat `1008` as a signal to refresh the session, not to retry blindly.
+- App-level `ping` → `pong`, plus a server heartbeat every 30 s; reconnect with exponential backoff and resume from `Last-Event-ID` (events have monotonic `seq` per job).
 - Bots do not use WebSocket to the API in v1; they receive events via an internal subscription or poll the job endpoint with backoff.
 
 ---

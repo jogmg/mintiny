@@ -6,14 +6,14 @@
 
 ## 0. Status at a glance
 
-_Last updated: 2026-12-04._
+_Last updated: 2026-12-06._
 
 Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| **Phase 0 — Foundations** | ◐ **In progress (core complete)** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. Remaining: provision the Instabox machine, publish the port, add the production `.env`/`INSTABOX_API_KEY`, and run the first deploy. |
-| **Phase 1 - Resolution & drop detail** | ◐ **In progress (resolver slice working)** | Input/time parsers, the OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, the adapter registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence and Redis caching, and a read-only web drop page are implemented and tested. Runtime smoke tests resolved a SeaDrop collection (two stages, verified path) and an OpenSea-only collection, including a cache hit and Mongo persistence. Remaining: OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and a 20-collection sweep. |
+| **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
+| **Phase 1 - Resolution & drop detail** | ◐ **In progress (OpenSea timeline complete)** | Input/time parsers, the OpenSea REST v2 client with HTML fallback, the OS2/Drops timeline (`GET /drops/{slug}` with SeaDrop/generic fallback), SeaDrop + generic adapters, the adapter registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence and Redis caching, and a read-only web drop page are implemented and tested. Runtime smoke tests resolved a SeaDrop collection (two stages, verified path) and an OpenSea-only collection, including a cache hit and Mongo persistence. Remaining: Scatter/Manifold/Zora adapters, adapter health checks, and a 20-collection sweep. |
 | **Phase 2 — Eligibility** | ⬜ Not started | |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
@@ -22,7 +22,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** finish [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23) with the OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. The only Phase 0 leftover is provisioning the Instabox machine and running the first automated deploy.
+**Immediate next phase:** finish [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23) with Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. Phase 0 is complete, including the deployed WebSocket gateway; the Free-plan scheduling caveat is tracked under Phase 4.
 
 ---
 
@@ -60,12 +60,12 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] A wallet can sign in and see its address in the app. *(Verified locally and again against the deployed origin with a nonce → sign → verify → `/v1/auth/me` smoke test, including session-address matching, secure host-only cookies, and logout invalidation; disconnect now clears both the wallet connection and the server session.)*
 - [x] CI runs lint, typecheck, unit tests, and build on every PR. *(The Mongo migration/index check was intentionally moved out of CI to run against the cloud database in staging.)*
 - [x] `/health` reports DB, Redis, and RPC status.
-- [~] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host. *(Verified: `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and SIWE nonce. The `/ws` path reaches Nest through Caddy, but the API does not expose a WebSocket gateway yet, so it returns `404`.)*
+- [x] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host. *(Verified: `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE flow. The authenticated `/ws` gateway accepts a valid access-cookie session and closes missing, invalid, or revoked sessions with code `1008`.)*
 
-**Remaining to close Phase 0**
+**Phase 0 close-out**
 1. ✅ Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
-2. ◐ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, and the full SIWE flow (with secure host-only cookies) pass; add the WebSocket gateway and verify `/ws` end to end.
-3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency). The Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes `agent-browser-1` every 30 minutes, which covers most idle pauses but is not a hard guarantee for a specific mint time. Scheduling remains labelled best effort; move to Pro or a split always-on worker for reliable firing.
+2. ✅ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, the full SIWE flow (with secure host-only cookies), and the WebSocket gateway all pass.
+3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency, not a Phase 0 blocker). The Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes `agent-browser-1` every 30 minutes, which covers most idle pauses but is not a hard guarantee for a specific mint time. Scheduling remains labelled best effort; move to Pro or a split always-on worker for reliable firing.
 
 ---
 
@@ -76,7 +76,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] Time parser (ISO, Unix seconds/ms, relative, `HH:MM` with IANA time zones) with unit tests. *(`parseTime` + `parseDuration` in `packages/core/src/time.ts`.)*
 - [x] OpenSea REST v2 metadata + HTML fallback. *(`OpenSeaClient` with cache, chain aliases, and OG/contract HTML fallback.)*
 - [x] `SeadropAdapter.fetchDrop` (public drop, allowlist root, mechanisms, supply). *(`getPublicDrop`, `getMintStats`, allowlist root, signers, token-gated tokens.)*
-- [ ] `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode). *OpenSea REST metadata is used today; the OS2 timeline is next.*
+- [x] `OpenSeaDropsAdapter.fetchDrop` (timeline/stages; capability label; degraded mode). *(v2 `GET /drops/{slug}` with `X-API-KEY` maps OS2 stages to `NormalizedStage`; the adapter prefers matching drop stages, then SeaDrop, then generic. Capability is `best-effort`, and a missing key or empty stages degrade to the SeaDrop/generic path.)*
 - [x] `GenericAdapter.fetchDrop` (mint function + price probes).
 - [x] Normalized `Collection`/`Drop`/`Stage`; caching (MongoDB + Redis).
 - [~] Web drop page with stages, supply, socials, deployer, countdown, share card. *Read-only page plus OG metadata; countdown and share card pending.*
@@ -84,6 +84,8 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [~] Adapter health checks and feature flags. *`FEATURE_OPENSEA_ADAPTER` / `FEATURE_SCATTER_ADAPTER` exist; scheduled health probes pending.*
 
 **Progress (2026-12-05):** `POST /v1/collections/resolve` resolved a Base SeaDrop collection (public + signed stages, correct price and window) and an OpenSea-only Ethereum collection. The second call was served from Redis, and MongoDB contained the collection, drop, and stage documents. The 20-collection sweep and latency targets are still open.
+
+**Progress (2026-12-06):** The OpenSea OS2 timeline adapter is implemented. `OpenSeaClient.getDropBySlug` calls API v2 `GET /drops/{slug}` with `X-API-KEY` and caches the result; `packages/adapters/src/opensea/drop.ts` maps stage type, price (smallest-unit integer string), native/ERC20 currency, ISO start/end, max per wallet, allowlist size, and supply. `OpenSeaAdapter.fetchDrop` prefers matching OpenSea drop stages, then falls back to SeaDrop, then generic, so a missing key, `401`/`404`, or empty stages still resolve. The timeline capability is labelled `best-effort`. The optional `OPENSEA_API_KEY` is set in production. The 20-collection sweep and latency targets remain open.
 
 **Exit criteria**
 - 20 real OpenSea/Seadrop collections resolve with correct chain, contract, and stages.

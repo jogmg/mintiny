@@ -36,7 +36,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
 | Keepalive | External Cloudflare Worker wakes `agent-browser-1` every 30 minutes |
 
-The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches the authenticated WebSocket gateway: a valid access-cookie session receives a `ready` frame, and missing or invalid sessions close with `1008`.
 
 ---
 
@@ -548,7 +548,7 @@ No application code should change in this migration. If it does, a hostname was 
 - [x] Web rebuilt with the current `NEXT_PUBLIC_*` values.
 - [x] `https://<host>/api/health` returns healthy dependencies. *(MongoDB, Redis, and all ten chains report `ok`; Ethereum and Polygon use the overrides above.)*
 - [x] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Production nonce → sign → verify → `/auth/me` verified; both auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and have no `Domain` attribute.)*
-- [ ] WebSocket connects through `/ws`. *(Route reaches Nest; gateway not implemented.)*
+- [x] WebSocket connects through `/ws`. *(Authenticated gateway live: the access cookie or bearer token is validated, a `ready` frame is sent, and missing/invalid/revoked sessions close with `1008`.)*
 - [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*
 - [x] Discord uses gateway mode; Telegram has no webhook registered. *(Both idle cleanly without tokens.)*
 - [x] Paid plan has idle pause disabled and unlimited max run, **or** scheduling is labelled best effort. *(Free plan pauses after 30 idle minutes; an external Cloudflare Worker wakes the machine every 30 minutes, and the scheduler remains `best_effort`.)*

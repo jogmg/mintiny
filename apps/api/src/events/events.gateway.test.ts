@@ -1,0 +1,153 @@
+import type { IncomingMessage } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
+import type { AuthService } from '../auth/auth.service';
+
+vi.mock('../auth/auth.service', () => ({ AuthService: class AuthService {} }));
+
+import { EventsGateway, accessTokenFromRequest } from './events.gateway';
+
+interface FakeClient {
+  readyState: number;
+  sent: string[];
+  closes: Array<{ code: number; reason: string }>;
+  send: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+  terminate: ReturnType<typeof vi.fn>;
+  ping: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+}
+
+function fakeClient(): { client: FakeClient; listeners: Map<string, (data?: unknown) => void> } {
+  const listeners = new Map<string, (data?: unknown) => void>();
+  const client = {
+    readyState: WebSocket.OPEN,
+    sent: [] as string[],
+    closes: [] as Array<{ code: number; reason: string }>,
+    send: vi.fn((data: string) => {
+      client.sent.push(data);
+    }),
+    close: vi.fn((code: number, reason: string) => {
+      client.closes.push({ code, reason });
+      client.readyState = WebSocket.CLOSED;
+    }),
+    terminate: vi.fn(() => {
+      client.readyState = WebSocket.CLOSED;
+    }),
+    ping: vi.fn(),
+    on: vi.fn((event: string, handler: (data?: unknown) => void) => {
+      listeners.set(event, handler);
+      return client;
+    }),
+  };
+  return { client, listeners };
+}
+
+function fakeAuth() {
+  return {
+    authenticateAccess: vi.fn(async () => ({
+      userId: 'user_1',
+      sessionId: 'sess_1',
+      address: '0x00000000000000000000000000000000000000aa',
+    })),
+  };
+}
+
+function request(cookie?: string, authorization?: string): IncomingMessage {
+  return {
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      ...(authorization ? { authorization } : {}),
+    },
+  } as IncomingMessage;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('accessTokenFromRequest', () => {
+  it('reads the access cookie and decodes it', () => {
+    expect(accessTokenFromRequest(request('other=1; mintiny_access=abc%2Fdef'))).toBe('abc/def');
+  });
+
+  it('prefers a bearer token', () => {
+    expect(accessTokenFromRequest(request('mintiny_access=cookie', 'Bearer header-token'))).toBe(
+      'header-token',
+    );
+  });
+
+  it('returns undefined when no token is present', () => {
+    expect(accessTokenFromRequest(request())).toBeUndefined();
+  });
+});
+
+describe('EventsGateway', () => {
+  it('accepts a valid access cookie and sends a ready frame', async () => {
+    const auth = fakeAuth();
+    const gateway = new EventsGateway(auth as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+
+    expect(auth.authenticateAccess).toHaveBeenCalledWith('token');
+    expect(client.closes).toEqual([]);
+    expect(JSON.parse(client.sent[0] ?? '{}')).toMatchObject({
+      type: 'ready',
+      userId: 'user_1',
+      address: '0x00000000000000000000000000000000000000aa',
+    });
+
+    gateway.handleDisconnect(client as unknown as WebSocket);
+  });
+
+  it('closes a connection with 1008 when the cookie is missing', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request());
+
+    expect(client.closes).toEqual([{ code: 1008, reason: 'Missing session' }]);
+  });
+
+  it('closes a connection with 1008 when the session is invalid', async () => {
+    const auth = fakeAuth();
+    auth.authenticateAccess.mockRejectedValueOnce(new Error('revoked'));
+    const gateway = new EventsGateway(auth as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=bad'));
+
+    expect(client.closes).toEqual([{ code: 1008, reason: 'Invalid or expired session' }]);
+  });
+
+  it('answers an application-level ping with a pong', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client, listeners } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+    listeners.get('message')?.(Buffer.from(JSON.stringify({ type: 'ping' })));
+
+    expect(JSON.parse(client.sent.at(-1) ?? '{}')).toMatchObject({ type: 'pong' });
+    gateway.handleDisconnect(client as unknown as WebSocket);
+  });
+
+  it('pings live clients and terminates unresponsive ones', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+
+    vi.advanceTimersByTime(30_000);
+    expect(client.ping).toHaveBeenCalledTimes(1);
+    expect(client.terminate).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(30_000);
+    expect(client.terminate).toHaveBeenCalledTimes(1);
+  });
+});

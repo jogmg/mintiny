@@ -38,8 +38,16 @@ export {
   type OpenSeaClientOptions,
   type OpenSeaCollectionPayload,
   type OpenSeaContract,
+  type OpenSeaDropPayload,
+  type OpenSeaDropStagePayload,
   type OpenSeaLookup,
 } from './opensea/client';
+export {
+  mapOpenSeaDrop,
+  openSeaPriceWei,
+  openSeaStageCurrency,
+  stageTypeFromOpenSea,
+} from './opensea/drop';
 export { SeadropAdapter } from './seadrop/adapter';
 export {
   SEADROP_ABI,

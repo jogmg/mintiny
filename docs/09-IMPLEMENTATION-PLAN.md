@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-05):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow); only machine provisioning and the first deploy remain. **Phase 1 is in progress (resolver slice working):** the input/time parsers, OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence + Redis cache, and a read-only drop page are implemented and tested. Next: OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-06):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow) and deployed to the shared `agent-browser-1` machine. Phase 0 is complete, including an authenticated `/ws` WebSocket gateway (access cookie or bearer token, `ready` frame, heartbeat, `1008` rejection) and a verified production SIWE flow. **Phase 1 is in progress (resolver slice working):** the input/time parsers, OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, the OpenSea OS2 timeline adapter (v2 `GET /drops/{slug}` with `X-API-KEY`, `best-effort` capability), registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence + Redis cache, and a read-only drop page are implemented and tested. Next: Scatter/Manifold/Zora adapters, adapter health checks, job topics on `/ws`, and the 20-collection sweep. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -179,7 +179,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache | ✅ Done (REST v2, HTML/OG fallback, cache, chain aliases) |
+| R-01 | OpenSea metadata client | `adapters/src/opensea/client.ts` | REST v2 + HTML fallback + cache | ✅ Done (REST v2, HTML/OG fallback, cache, chain aliases, v2 `/drops/{slug}` with `X-API-KEY`) |
 | R-02 | Seadrop reads | `adapters/src/seadrop/reads.ts` | Public drop, root, mechanisms, supply | ✅ Done (stats, public drop, root, signers, token gates) |
 | R-03 | Adapter interface + registry | `adapters/src/types.ts`, `registry.ts` | Priority order + capability labels | ✅ Done (OpenSea → SeaDrop → generic) |
 | R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` | ✅ Done |
@@ -225,7 +225,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | J-05 | Open-mode | `worker/src/jobs/open.ts` | Window, poll, probe, fan out | ⬜ Planned (Phase 4) |
 | J-06 | Cancel/retry | API + worker | Cancel pre-fire = 0 tx | ⬜ Planned (Phase 4) |
 | J-07 | Job UI | `apps/web/src/app/app/jobs` | Timeline + attempts + live | ⬜ Planned (Phase 4) |
-| J-08 | WebSocket | `apps/api/src/ws` | Resume via Last-Event-ID | ⬜ Planned (Phase 4) |
+| J-08 | WebSocket | `apps/api/src/events/events.gateway.ts` | Authenticated connect, resume via Last-Event-ID | ◐ Gateway live (cookie/bearer auth, `ready`, ping/pong, heartbeat, `1008` rejection); job topics and resume pending Phase 4 |
 | J-09 | Notifications | `worker/src/notify` | Idempotent delivery | ⬜ Planned (Phase 4) |
 
 ### 4.7 Bots

@@ -92,6 +92,8 @@ NEXT_PUBLIC_ORIGIN NEXT_PUBLIC_API_URL NEXT_PUBLIC_WS_URL
 
 It also requires `NODE_ENV=production`, `COOKIE_SECURE=true`, and an `https://` `PUBLIC_ORIGIN`.
 
+`OPENSEA_API_KEY` is optional. When set, the OpenSea adapter calls the v2 `/drops/{slug}` endpoint with `X-API-KEY` and returns the OS2 stage timeline (capability `best-effort`). Without a key the adapter skips the drop call and falls back to the SeaDrop and generic probes; resolution still works but stage detail is reduced.
+
 `API_INTERNAL_URL` is not part of `.env`. Compose sets it to `http://api:4000` for the web service so server-rendered pages call the API over the private network.
 
 Never commit this file. It is already in `.gitignore` and `.dockerignore`.

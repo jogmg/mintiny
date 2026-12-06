@@ -132,6 +132,80 @@ describe('OpenSeaClient', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('fetches an OS2 drop timeline by slug with the API key', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        collection_slug: 'koi-no-yokan',
+        chain: 'ethereum',
+        contract_address: CONTRACT,
+        stages: [
+          {
+            uuid: 'stage-1',
+            stage_type: 'public_sale',
+            label: 'Public',
+            price: '69000000000000000',
+            start_time: '2027-09-15T16:30:00Z',
+            end_time: '2027-09-15T16:35:00Z',
+          },
+        ],
+      }),
+    );
+
+    const client = new OpenSeaClient({
+      apiUrl: 'https://api.opensea.io/api/v2',
+      apiKey: 'test-key',
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    const drop = await client.getDropBySlug('koi-no-yokan');
+
+    expect(drop?.collection_slug).toBe('koi-no-yokan');
+    expect(drop?.stages?.[0]?.stage_type).toBe('public_sale');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/drops/koi-no-yokan');
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-api-key']).toBe('test-key');
+  });
+
+  it('returns null for a rejected or missing drop so callers can fall back', async () => {
+    for (const status of [401, 404]) {
+      const fetchMock = vi.fn(async () => jsonResponse({ error: 'nope' }, status));
+      const client = new OpenSeaClient({
+        apiUrl: 'https://api.opensea.io/api/v2',
+        apiKey: 'bad-key',
+        fetch: fetchMock as unknown as typeof fetch,
+      });
+
+      await expect(client.getDropBySlug('unknown')).resolves.toBeNull();
+    }
+  });
+
+  it('caches a drop timeline by slug', async () => {
+    const store = new Map<string, unknown>();
+    const cache: CacheStore = {
+      get: <T>(key: string) => store.get(key) as T | undefined,
+      set: <T>(key: string, value: T) => {
+        store.set(key, value);
+      },
+    };
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        collection_slug: 'koi-no-yokan',
+        stages: [{ stage_type: 'public_sale', label: 'Public' }],
+      }),
+    );
+
+    const client = new OpenSeaClient({
+      apiUrl: 'https://api.opensea.io/api/v2',
+      fetch: fetchMock as unknown as typeof fetch,
+      cache,
+    });
+
+    await client.getDropBySlug('koi-no-yokan');
+    await client.getDropBySlug('koi-no-yokan');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('normalizes OpenSea chain names and IDs', () => {
     expect(normalizeOpenSeaChain('matic')).toBe('polygon');
     expect(normalizeOpenSeaChain('berachain')).toBe('bera');

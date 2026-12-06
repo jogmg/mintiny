@@ -6,6 +6,7 @@ import { CollectionsModule } from './collections/collections.module';
 import { env } from './config/env';
 import { EnvModule } from './config/env.module';
 import { DatabaseModule } from './database/database.module';
+import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
 import { RedisModule } from './redis/redis.module';
 
@@ -18,11 +19,7 @@ import { RedisModule } from './redis/redis.module';
       pinoHttp: {
         level: env.LOG_LEVEL,
         redact: {
-          paths: [
-            'req.headers.authorization',
-            'req.headers.cookie',
-            'res.headers["set-cookie"]',
-          ],
+          paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
           censor: '[redacted]',
         },
         genReqId: (request, response) => {
@@ -41,6 +38,7 @@ import { RedisModule } from './redis/redis.module';
     RedisModule,
     AuthModule,
     CollectionsModule,
+    EventsModule,
     HealthModule,
   ],
 })

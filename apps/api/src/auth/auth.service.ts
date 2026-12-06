@@ -8,7 +8,7 @@ import { isAddress } from 'viem';
 import { ENV } from '../config/env';
 import { REDIS } from '../redis/redis.module';
 import { durationToMs, TokenService } from './token.service';
-import type { NonceResponse, VerifyInput } from './auth.types';
+import type { AccessPayload, AuthUser, NonceResponse, VerifyInput } from './auth.types';
 
 export interface SessionMeta {
   userAgent?: string;
@@ -59,6 +59,31 @@ export class AuthService {
       uri: this.env.SIWE_URI,
       issuedAt: new Date().toISOString(),
       statement: 'Sign in to Mintiny. This signature does not move funds.',
+    };
+  }
+
+  /**
+   * Verify a bearer/cookie access token and confirm the backing session is
+   * still live. Shared by the HTTP guard and the WebSocket gateway so both
+   * transports reject revoked sessions the same way.
+   */
+  async authenticateAccess(token: string): Promise<AuthUser> {
+    let payload: AccessPayload;
+    try {
+      payload = this.tokens.verifyAccess(token);
+    } catch {
+      throw new AppError('UNAUTHORIZED', 'Your session is invalid or has expired');
+    }
+
+    const session = await Session.findById(payload.sid).lean();
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
+      throw new AppError('UNAUTHORIZED', 'Your session is invalid or has expired');
+    }
+
+    return {
+      userId: payload.sub,
+      sessionId: payload.sid,
+      address: payload.address,
     };
   }
 

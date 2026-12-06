@@ -12,8 +12,10 @@ import {
   OpenSeaClient,
   normalizeOpenSeaChain,
   type OpenSeaCollectionPayload,
+  type OpenSeaDropPayload,
   type OpenSeaLookup,
 } from './client';
+import { mapOpenSeaDrop } from './drop';
 
 const CONTRACT_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -21,7 +23,11 @@ export class OpenSeaAdapter implements MintAdapter {
   readonly platform = 'opensea' as const;
   readonly capability = 'best-effort' as const;
 
-  constructor(private readonly client?: OpenSeaClient) {}
+  constructor(
+    private readonly client?: OpenSeaClient,
+    private readonly seadrop: MintAdapter = new SeadropAdapter(),
+    private readonly generic: MintAdapter = new GenericAdapter(),
+  ) {}
 
   supports(hint: TargetHint): boolean {
     return hint.platform === 'opensea' || Boolean(hint.slug && hint.platform === undefined);
@@ -61,6 +67,24 @@ export class OpenSeaAdapter implements MintAdapter {
   }
 
   async fetchDrop(collection: ResolvedCollection, ctx: AdapterContext): Promise<NormalizedDrop> {
+    const client = this.clientFor(ctx);
+
+    // Prefer the OS2/Drops timeline when the collection has a slug. A missing
+    // drop (404) or rejected key (401) returns null and falls through to the
+    // on-chain SeaDrop/generic probes.
+    if (collection.slug) {
+      const payload = await client.getDropBySlug(collection.slug).catch(() => null);
+      if (payload && dropMatchesCollection(payload, collection) && payload.stages?.length) {
+        return mapOpenSeaDrop(payload, collection.chain);
+      }
+
+      ctx.logger?.debug?.('OpenSea drop timeline unavailable; using on-chain fallback', {
+        slug: collection.slug,
+        found: Boolean(payload),
+        stages: payload?.stages?.length ?? 0,
+      });
+    }
+
     const hint: TargetHint = {
       input: collection.contract,
       chain: collection.chain,
@@ -68,22 +92,20 @@ export class OpenSeaAdapter implements MintAdapter {
       platform: 'seadrop',
     };
 
-    const seadrop = new SeadropAdapter();
-    const seadropCollection = await seadrop.resolve(hint, ctx).catch(() => null);
+    const seadropCollection = await this.seadrop.resolve(hint, ctx).catch(() => null);
     if (seadropCollection) {
-      const drop = await seadrop.fetchDrop(seadropCollection, ctx);
+      const drop = await this.seadrop.fetchDrop(seadropCollection, ctx);
       return {
         ...drop,
         raw: { source: 'seadrop', seaDrop: seadropCollection.raw },
       };
     }
 
-    const generic = new GenericAdapter();
-    const genericCollection = (await generic.resolve(hint, ctx).catch(() => null)) ?? {
+    const genericCollection = (await this.generic.resolve(hint, ctx).catch(() => null)) ?? {
       ...collection,
       platform: 'generic' as const,
     };
-    const drop = await generic.fetchDrop(genericCollection, ctx);
+    const drop = await this.generic.fetchDrop(genericCollection, ctx);
 
     return {
       ...drop,
@@ -92,15 +114,20 @@ export class OpenSeaAdapter implements MintAdapter {
     };
   }
 
-  private async lookup(hint: TargetHint, ctx: AdapterContext): Promise<OpenSeaLookup | null> {
-    const client =
+  private clientFor(ctx: AdapterContext): OpenSeaClient {
+    return (
       this.client ??
       new OpenSeaClient({
         apiUrl: ctx.opensea?.apiUrl ?? 'https://api.opensea.io/api/v2',
         ...(ctx.opensea?.apiKey ? { apiKey: ctx.opensea.apiKey } : {}),
         fetch: ctx.fetch,
         ...(ctx.cache ? { cache: ctx.cache } : {}),
-      });
+      })
+    );
+  }
+
+  private async lookup(hint: TargetHint, ctx: AdapterContext): Promise<OpenSeaLookup | null> {
+    const client = this.clientFor(ctx);
 
     if (hint.slug) return client.getCollectionBySlug(hint.slug);
     if (hint.contract) {
@@ -108,6 +135,15 @@ export class OpenSeaAdapter implements MintAdapter {
     }
     return client.resolveUrl(hint.input);
   }
+}
+
+function dropMatchesCollection(
+  payload: OpenSeaDropPayload,
+  collection: ResolvedCollection,
+): boolean {
+  const address = payload.contract_address;
+  if (!address) return true;
+  return address.toLowerCase() === collection.contract.toLowerCase();
 }
 
 function socialsFor(payload: OpenSeaCollectionPayload): Socials {

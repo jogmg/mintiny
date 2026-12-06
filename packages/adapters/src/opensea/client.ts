@@ -23,6 +23,38 @@ export interface OpenSeaCollectionPayload {
   created_date?: string;
 }
 
+export interface OpenSeaDropStagePayload {
+  uuid?: string;
+  stage_type?: string;
+  label?: string;
+  /** Smallest-unit price string, e.g. wei for native ETH. */
+  price?: string;
+  price_currency_address?: string;
+  start_time?: string;
+  end_time?: string;
+  max_per_wallet?: string | number | null;
+  allowlist_wallet_count?: string | number | null;
+  max_token_supply_for_stage?: string | number | null;
+}
+
+export interface OpenSeaDropPayload {
+  collection_slug?: string;
+  collection_name?: string;
+  chain?: string;
+  contract_address?: string;
+  drop_type?: string;
+  is_minting?: boolean;
+  image_url?: string;
+  opensea_url?: string;
+  active_stage?: OpenSeaDropStagePayload | null;
+  next_stage?: OpenSeaDropStagePayload | null;
+  /** Stored in drop order, not sorted by start time. */
+  stages?: OpenSeaDropStagePayload[];
+  total_supply?: string | number;
+  max_supply?: string | number;
+  fee_bps?: number;
+}
+
 export interface OpenSeaLookup {
   payload: OpenSeaCollectionPayload;
   source: 'api' | 'html';
@@ -122,6 +154,21 @@ export class OpenSeaClient {
     );
   }
 
+  /**
+   * Fetch the OS2/Drops timeline for a collection slug. Returns `null` for a
+   * missing drop or a rejected API key so the caller can fall back to on-chain
+   * SeaDrop reads instead of failing the whole resolution.
+   */
+  async getDropBySlug(slug: string): Promise<OpenSeaDropPayload | null> {
+    const key = `opensea:drop:${slug.toLowerCase()}`;
+    return this.cached(key, async () => {
+      const payload = await this.requestJson<unknown>(
+        `${this.apiUrl}/drops/${encodeURIComponent(slug)}`,
+      );
+      return unwrapDropPayload(payload);
+    });
+  }
+
   async resolveUrl(input: string): Promise<OpenSeaLookup | null> {
     let url: URL;
     try {
@@ -164,12 +211,9 @@ export class OpenSeaClient {
     return this.htmlFallback(input, undefined);
   }
 
-  private async cached(
-    key: string,
-    load: () => Promise<OpenSeaLookup | null>,
-  ): Promise<OpenSeaLookup | null> {
+  private async cached<T>(key: string, load: () => Promise<T | null>): Promise<T | null> {
     if (this.cache) {
-      const cached = await this.cache.get<OpenSeaLookup>(key);
+      const cached = await this.cache.get<T>(key);
       if (cached) return cached;
     }
 
@@ -181,6 +225,12 @@ export class OpenSeaClient {
   }
 
   private async request(url: string): Promise<OpenSeaLookup | null> {
+    const payload = await this.requestJson<unknown>(url);
+    const collection = unwrapPayload(payload);
+    return collection ? { payload: collection, source: 'api' } : null;
+  }
+
+  private async requestJson<T>(url: string): Promise<T | null> {
     const headers: Record<string, string> = {
       accept: 'application/json',
       'user-agent': this.userAgent,
@@ -190,8 +240,7 @@ export class OpenSeaClient {
     try {
       const response = await this.fetchImpl(url, { headers });
       if (!response.ok) return null;
-      const payload = unwrapPayload(await response.json());
-      return payload ? { payload, source: 'api' } : null;
+      return (await response.json()) as T;
     } catch {
       return null;
     }
@@ -234,6 +283,13 @@ function unwrapPayload(value: unknown): OpenSeaCollectionPayload | null {
     record.collection && typeof record.collection === 'object' ? record.collection : record;
   if (!candidate || typeof candidate !== 'object') return null;
   return candidate as OpenSeaCollectionPayload;
+}
+
+function unwrapDropPayload(value: unknown): OpenSeaDropPayload | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Record<string, unknown>;
+  const candidate = record.drop && typeof record.drop === 'object' ? record.drop : record;
+  return candidate as OpenSeaDropPayload;
 }
 
 function parseHtmlMetadata(html: string): HtmlMetadata {
