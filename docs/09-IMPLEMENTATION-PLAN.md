@@ -549,7 +549,7 @@ Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-C
 
 1. ✅ Confirm the repository location (`mintiny/`) and the Mintiny name. Deployed on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; `/data/mintiny/.env` is in place, `INSTABOX_API_KEY` is set, and the GitHub Actions deploy has run successfully. No custom domain is required. See [`11-CI-CD.md`](11-CI-CD.md).
 2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
-3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). Production RPC overrides are in place (`RPC_ETHEREUM=https://1rpc.io/eth`, `RPC_POLYGON=https://polygon.drpc.org`) and `/health` is `ok`. **Still to do:** OpenSea API key, Discord app, Telegram bot.
+3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). Production RPC overrides are in place (`RPC_ETHEREUM=https://rpc.flashbots.net`, `RPC_POLYGON=https://polygon.drpc.org`) and `/health` is `ok`. **Still to do:** OpenSea API key, Discord app, Telegram bot.
 4. ✅ Execute PRs 1–4 (foundations + auth).
 5. ⬜ **Next:** build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
 6. ⬜ Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.

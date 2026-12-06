@@ -35,7 +35,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Deploy secret | `INSTABOX_API_KEY` GitHub Actions secret |
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
 
-The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://1rpc.io/eth` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
 
 ---
 
