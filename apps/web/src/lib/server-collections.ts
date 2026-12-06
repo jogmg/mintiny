@@ -53,12 +53,14 @@ export async function getDropForRef(ref: string): Promise<CollectionResponse> {
   const decoded = decodeURIComponent(ref);
   let input = decoded;
 
-  if (decoded.includes(':')) {
+  if (/^https?:\/\//i.test(decoded)) {
+    input = decoded;
+  } else if (decoded.includes(':') && /^[^:]+:0x[0-9a-fA-F]{40}$/i.test(decoded)) {
     const [chain, contract] = decoded.split(':');
     input = `${contract} on ${chain}`;
   } else if (/^0x[0-9a-fA-F]{40}$/.test(decoded)) {
     input = decoded;
-  } else if (!/^https?:\/\//i.test(decoded)) {
+  } else {
     input = `https://opensea.io/collection/${decoded}`;
   }
 

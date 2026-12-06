@@ -2,6 +2,9 @@ import type { AdapterContext, MintAdapter, Platform, ResolveOutcome, TargetHint 
 import { GenericAdapter } from './generic/adapter';
 import { OpenSeaAdapter } from './opensea/adapter';
 import { SeadropAdapter } from './seadrop/adapter';
+import { ScatterAdapter } from './scatter/adapter';
+import { ManifoldAdapter } from './manifold/adapter';
+import { ZoraAdapter } from './zora/adapter';
 
 export class AdapterRegistry {
   private readonly adapters: MintAdapter[] = [];
@@ -50,5 +53,8 @@ export function createDefaultRegistry(options: { opensea?: OpenSeaAdapter } = {}
   return new AdapterRegistry()
     .register(options.opensea ?? new OpenSeaAdapter())
     .register(new SeadropAdapter())
+    .register(new ScatterAdapter())
+    .register(new ManifoldAdapter())
+    .register(new ZoraAdapter())
     .register(new GenericAdapter());
 }

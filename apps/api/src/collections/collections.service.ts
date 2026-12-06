@@ -296,6 +296,7 @@ export class CollectionsService {
         ...(this.env.OPENSEA_API_KEY ? { apiKey: this.env.OPENSEA_API_KEY } : {}),
         apiUrl: this.env.OPENSEA_API_URL,
       },
+      scatter: { apiUrl: this.env.SCATTER_API_URL },
       cache: {
         get: (key) => this.readCache(key),
         set: (key, value, ttl) => this.writeCache(key, value, ttl),

@@ -5,6 +5,7 @@ import { formatUnits } from 'viem';
 import { SiteHeader } from '@/components/site-header';
 import type { CollectionResponse, StageStatus, StageView } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
+import { Countdown } from '@/components/countdown';
 
 const loadDrop = cache(getDropForRef);
 
@@ -86,11 +87,19 @@ export default async function DropPage({ params }: PageProps) {
           <Link className="text-muted hover:text-ink text-sm" href="/app/drop">
             ← Resolve another drop
           </Link>
-          <span
-            className={`pill px-3 py-1 text-xs font-medium ${capabilityClass(data.capability)}`}
-          >
-            {capabilityLabel(data.capability)}
-          </span>
+          <div className="flex items-center gap-2">
+            <Link
+              className="btn btn-ghost px-3 py-2 text-xs"
+              href={`/share/drop/${encodeURIComponent(ref)}`}
+            >
+              Public share card
+            </Link>
+            <span
+              className={`pill px-3 py-1 text-xs font-medium ${capabilityClass(data.capability)}`}
+            >
+              {capabilityLabel(data.capability)}
+            </span>
+          </div>
         </div>
 
         {data.degraded ? (
@@ -231,6 +240,11 @@ function StageRow({ stage }: { stage: StageView }) {
           <span className="text-muted text-[11px] uppercase">{stage.type}</span>
         </div>
         <p className="text-muted mt-1 text-xs">{stageMeta(stage)}</p>
+        {stage.status === 'upcoming' && stage.startTime ? (
+          <p className="text-brand mt-2 text-xs font-semibold">
+            Opens in <Countdown targetSeconds={stage.startTime} />
+          </p>
+        ) : null}
       </div>
 
       <div className="shrink-0 text-right">

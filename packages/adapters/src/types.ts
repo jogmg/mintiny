@@ -109,6 +109,9 @@ export interface AdapterContext {
     apiKey?: string;
     apiUrl: string;
   };
+  scatter?: {
+    apiUrl: string;
+  };
   cache?: CacheStore;
   logger?: AdapterLogger;
   features?: {

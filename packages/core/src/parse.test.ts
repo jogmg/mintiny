@@ -137,4 +137,14 @@ describe('parseTarget', () => {
   it('rejects an unsupported URL host', () => {
     expect(() => parseTarget('https://example.com/collection/foo')).toThrow(TargetParseError);
   });
+
+  it('retains contract and chain tails after a Manifold claim URL', () => {
+    expect(parseTarget(`https://manifold.xyz/c/123456789 ${CONTRACT} on base 2`)).toMatchObject({
+      platform: 'manifold',
+      claimId: '123456789',
+      contract: CONTRACT,
+      chain: 'base',
+      quantity: 2,
+    });
+  });
 });

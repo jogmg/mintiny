@@ -155,6 +155,7 @@ export function parseTarget(input: string): ParsedTarget {
 
   let quantity = 1;
   let tailChain: ParsedChain | undefined;
+  let tailContract: `0x${string}` | undefined;
 
   for (let index = 0; index < tokens.length; index += 1) {
     if (index === targetIndex) continue;
@@ -172,6 +173,12 @@ export function parseTarget(input: string): ParsedTarget {
     if (quantityMatch) {
       quantity = Number(quantityMatch[1]);
     }
+
+    const normalized = stripPunctuation(tokens[index] ?? '');
+    if (CONTRACT_RE.test(normalized)) {
+      tailContract ??= normalized.toLowerCase() as `0x${string}`;
+      continue;
+    }
   }
 
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
@@ -186,9 +193,12 @@ export function parseTarget(input: string): ParsedTarget {
     tailChain ??
     (location.platform === 'generic' ? ('ethereum' as const) : undefined);
 
+  const contract = location.contract ?? tailContract;
+
   return {
     input: original,
     ...location,
+    ...(contract ? { contract } : {}),
     ...(chain ? { chain } : {}),
     quantity,
   };
