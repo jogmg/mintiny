@@ -35,7 +35,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Deploy secret | `INSTABOX_API_KEY` GitHub Actions secret |
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
 
-The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `degraded` only because the default public Ethereum and Polygon RPCs fail; Mongo and Redis are `ok`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://1rpc.io/eth` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
 
 ---
 
@@ -545,7 +545,7 @@ No application code should change in this migration. If it does, a hostname was 
 - [x] Caddy routes `/api`, `/ws`, optional `/webhooks`, and `/`.
 - [x] Caddy forces `X-Forwarded-Proto https`.
 - [x] Web rebuilt with the current `NEXT_PUBLIC_*` values.
-- [~] `https://<host>/api/health` returns healthy dependencies. *(Mongo and Redis are `ok`; overall `degraded` because the default Ethereum and Polygon public RPCs fail. Add reliable RPC URLs.)*
+- [x] `https://<host>/api/health` returns healthy dependencies. *(MongoDB, Redis, and all ten chains report `ok`; Ethereum and Polygon use the overrides above.)*
 - [~] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Nonce/domain/URI verified through the public origin; confirm the full browser sign-in cookie.)*
 - [ ] WebSocket connects through `/ws`. *(Route reaches Nest; gateway not implemented.)*
 - [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*
