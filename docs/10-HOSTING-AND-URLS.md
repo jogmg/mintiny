@@ -35,7 +35,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Deploy secret | `INSTABOX_API_KEY` GitHub Actions secret |
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
 
-The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and all ten chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
 
 ---
 
@@ -546,7 +546,7 @@ No application code should change in this migration. If it does, a hostname was 
 - [x] Caddy forces `X-Forwarded-Proto https`.
 - [x] Web rebuilt with the current `NEXT_PUBLIC_*` values.
 - [x] `https://<host>/api/health` returns healthy dependencies. *(MongoDB, Redis, and all ten chains report `ok`; Ethereum and Polygon use the overrides above.)*
-- [~] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Nonce/domain/URI verified through the public origin; confirm the full browser sign-in cookie.)*
+- [x] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Production nonce → sign → verify → `/auth/me` verified; both auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and have no `Domain` attribute.)*
 - [ ] WebSocket connects through `/ws`. *(Route reaches Nest; gateway not implemented.)*
 - [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*
 - [x] Discord uses gateway mode; Telegram has no webhook registered. *(Both idle cleanly without tokens.)*

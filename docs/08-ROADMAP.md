@@ -57,14 +57,14 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
 **Exit criteria**
 - [x] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(Verified: web on :3000, API on :4000, worker running, bots idling without tokens.)*
-- [x] A wallet can sign in and see its address in the app. *(Verified with a nonce → sign → verify → `/v1/auth/me` smoke test, including session-address matching and logout invalidation; disconnect now clears both the wallet connection and the server session.)*
+- [x] A wallet can sign in and see its address in the app. *(Verified locally and again against the deployed origin with a nonce → sign → verify → `/v1/auth/me` smoke test, including session-address matching, secure host-only cookies, and logout invalidation; disconnect now clears both the wallet connection and the server session.)*
 - [x] CI runs lint, typecheck, unit tests, and build on every PR. *(The Mongo migration/index check was intentionally moved out of CI to run against the cloud database in staging.)*
 - [x] `/health` reports DB, Redis, and RPC status.
 - [~] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host. *(Verified: `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and SIWE nonce. The `/ws` path reaches Nest through Caddy, but the API does not expose a WebSocket gateway yet, so it returns `404`.)*
 
 **Remaining to close Phase 0**
 1. ✅ Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
-2. ◐ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, and SIWE nonce pass; add the WebSocket gateway and confirm the full browser sign-in cookie.
+2. ◐ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, and the full SIWE flow (with secure host-only cookies) pass; add the WebSocket gateway and verify `/ws` end to end.
 3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency). The Free plan pauses after 30 idle minutes; scheduling is currently labelled best effort. Use `instabox wake agent-browser-1` after idle pauses, or move to Pro for always-on.
 
 ---
