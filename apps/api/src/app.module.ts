@@ -8,6 +8,7 @@ import { EnvModule } from './config/env.module';
 import { DatabaseModule } from './database/database.module';
 import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
+import { EligibilityModule } from './eligibility/eligibility.module';
 import { RedisModule } from './redis/redis.module';
 
 @Module({
@@ -40,6 +41,7 @@ import { RedisModule } from './redis/redis.module';
     CollectionsModule,
     EventsModule,
     HealthModule,
+    EligibilityModule,
   ],
 })
 export class AppModule {}

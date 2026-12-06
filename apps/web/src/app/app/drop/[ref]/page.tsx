@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/site-header';
 import type { CollectionResponse, StageStatus, StageView } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
 import { Countdown } from '@/components/countdown';
+import { EligibilityPanel } from '@/components/eligibility-panel';
 
 const loadDrop = cache(getDropForRef);
 
@@ -216,11 +217,14 @@ export default async function DropPage({ params }: PageProps) {
               custom mint function or a platform API that is not available yet.
             </div>
           ) : (
-            <ol className="mt-4">
-              {drop.stages.map((stage) => (
-                <StageRow key={stage.id} stage={stage} />
-              ))}
-            </ol>
+            <>
+              <ol className="mt-4">
+                {drop.stages.map((stage) => (
+                  <StageRow key={stage.id} stage={stage} />
+                ))}
+              </ol>
+              <EligibilityPanel dropId={drop.id} />
+            </>
           )}
         </section>
       </div>

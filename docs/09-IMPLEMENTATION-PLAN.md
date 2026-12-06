@@ -191,12 +191,12 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached | ⬜ Planned (Phase 2) |
+| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached | ◐ Implemented (root/event/URI/proof; live fixture pending) |
 | E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts` | Cache, refresh, prewarm | ⬜ Planned (Phase 2) |
 | E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples | ⬜ Planned (Phase 2) |
 | E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list | ⬜ Planned (Phase 2) |
-| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ⬜ Planned (Phase 2) |
-| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ⬜ Planned (Phase 2) |
+| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ◐ Implemented (authenticated up to 50 wallets) |
+| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ◐ Implemented (signed-in wallet and stage reasons) |
 
 ### 4.5 Mint engine
 

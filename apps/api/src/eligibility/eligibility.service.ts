@@ -1,0 +1,339 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  fetchAllowlistPayload,
+  resolveAllowlistWallet,
+  SEADROP_ABI,
+  SEADROP_STANDARD_ADDRESS,
+  ZERO_MERKLE_ROOT,
+} from '@mintiny/adapters';
+import { createChainClient, isChainKey, type ChainKey, type RpcConfig } from '@mintiny/chains';
+import type { Env } from '@mintiny/config';
+import { AppError } from '@mintiny/core';
+import { Drop, EligibilityCheck, NftCollection, Stage, type StageDoc } from '@mintiny/db';
+import type IORedis from 'ioredis';
+import { parseAbiItem, type Hex } from 'viem';
+import { ENV } from '../config/env';
+import { REDIS } from '../redis/redis.module';
+
+export interface EligibilityResult {
+  wallet: `0x${string}`;
+  stageId: string;
+  stage: string;
+  result: 'eligible' | 'ineligible' | 'unknown';
+  priceWei: string;
+  maxMintable?: number;
+  reason: string;
+  confidence: 'on-chain' | 'authenticated' | 'inferred';
+  publicFallback: boolean;
+  checkedAt: string;
+}
+
+const CACHE_TTL_SECONDS = 60;
+
+@Injectable()
+export class EligibilityService {
+  private readonly logger = new Logger('EligibilityService');
+
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    @Inject(REDIS) private readonly redis: IORedis,
+  ) {}
+
+  async check(
+    dropId: string,
+    stageId: string | undefined,
+    wallets: `0x${string}`[],
+    userAddress?: string,
+  ) {
+    if (wallets.length === 0) {
+      if (!userAddress)
+        throw new AppError('VALIDATION_ERROR', 'Supply at least one wallet address');
+      wallets = [userAddress.toLowerCase() as `0x${string}`];
+    }
+
+    const drop = await Drop.findById(dropId);
+    if (!drop) throw new AppError('NOT_FOUND', 'Drop was not found');
+
+    const collection = await NftCollection.findById(drop.collectionId);
+    if (!collection) throw new AppError('NOT_FOUND', 'Collection was not found');
+
+    const stages = await Stage.find({ dropId: drop._id }).sort({ index: 1 });
+    const selected = stageId ? stages.find((stage) => stage._id === stageId) : undefined;
+    if (stageId && !selected) throw new AppError('NOT_FOUND', 'Stage was not found');
+
+    const targets = selected ? [selected] : stages;
+    const results: EligibilityResult[] = [];
+
+    for (const wallet of [...new Set(wallets.map((address) => address.toLowerCase()))]) {
+      for (const stage of targets) {
+        results.push(
+          await this.checkStage(
+            collection.chain,
+            collection.contract.toLowerCase() as `0x${string}`,
+            stage,
+            wallet as `0x${string}`,
+          ),
+        );
+      }
+    }
+
+    await Promise.all(
+      results.map((result) =>
+        EligibilityCheck.findOneAndUpdate(
+          { walletId: result.wallet, stageId: result.stageId },
+          {
+            $set: {
+              result: result.result,
+              priceWei: result.priceWei,
+              ...(result.maxMintable !== undefined ? { maxMintable: result.maxMintable } : {}),
+              reason: result.reason,
+              confidence: result.confidence,
+              checkedAt: new Date(result.checkedAt),
+            },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true },
+        ),
+      ),
+    );
+
+    return { dropId, collection: collection._id, wallets: wallets.length, results };
+  }
+
+  private async checkStage(
+    chain: string,
+    contract: `0x${string}`,
+    stage: StageDoc,
+    wallet: `0x${string}`,
+  ): Promise<EligibilityResult> {
+    const cacheKey = `elig:v1:${chain}:${contract}:${stage._id}:${wallet}`;
+    const cached = await this.redis.get(cacheKey).catch(() => null);
+    if (cached) {
+      try {
+        return JSON.parse(cached) as EligibilityResult;
+      } catch {
+        await this.redis.del(cacheKey).catch(() => undefined);
+      }
+    }
+
+    let result: EligibilityResult;
+
+    if (stage.type === 'public') {
+      result = {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'eligible',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason: 'Public mint stage',
+        confidence: 'on-chain',
+        publicFallback: true,
+        checkedAt: new Date().toISOString(),
+      };
+    } else if (stage.type === 'allowlist') {
+      result = await this.checkAllowlist(chain, contract, stage, wallet);
+    } else if (stage.type === 'signed' || stage.type === 'gtd') {
+      result = {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason: 'Authenticated eligibility is required for this signed or GTD stage',
+        confidence: 'authenticated',
+        publicFallback: false,
+        checkedAt: new Date().toISOString(),
+      };
+    } else if (stage.type === 'token-gated') {
+      result = {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason:
+          'Token-gated eligibility cannot be verified until a token ownership check is available',
+        confidence: 'inferred',
+        publicFallback: false,
+        checkedAt: new Date().toISOString(),
+      };
+    } else {
+      result = {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        reason: 'This stage type is not supported for eligibility checks',
+        confidence: 'inferred',
+        publicFallback: false,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+
+    await this.redis
+      .set(cacheKey, JSON.stringify(result), 'EX', CACHE_TTL_SECONDS)
+      .catch(() => undefined);
+    return result;
+  }
+
+  private async checkAllowlist(
+    chain: string,
+    contract: `0x${string}`,
+    stage: StageDoc,
+    wallet: `0x${string}`,
+  ): Promise<EligibilityResult> {
+    const checkedAt = new Date().toISOString();
+    const publicFallback = (await Stage.exists({ dropId: stage.dropId, type: 'public' })) != null;
+
+    if (!isChainKey(chain)) {
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        reason: 'This chain is not configured for on-chain eligibility checks',
+        confidence: 'inferred',
+        publicFallback,
+        checkedAt,
+      };
+    }
+
+    try {
+      const client = createChainClient(chain as ChainKey, this.env as unknown as RpcConfig, {
+        timeoutMs: this.env.RPC_TIMEOUT_MS,
+      });
+      const root = await client.readContract({
+        address: SEADROP_STANDARD_ADDRESS,
+        abi: SEADROP_ABI,
+        functionName: 'getAllowListMerkleRoot',
+        args: [contract],
+      });
+
+      if (!root || root === ZERO_MERKLE_ROOT) {
+        return {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'unknown',
+          priceWei: stage.priceWei,
+          reason: 'No Merkle allowlist is configured for this collection',
+          confidence: 'on-chain',
+          publicFallback,
+          checkedAt,
+        };
+      }
+
+      const uri = await this.readAllowlistUri(client, contract);
+      if (!uri) {
+        return {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'unknown',
+          priceWei: stage.priceWei,
+          reason: 'The allowlist URI could not be resolved from the latest chain event',
+          confidence: 'on-chain',
+          publicFallback,
+          checkedAt,
+        };
+      }
+
+      const payload = await fetchAllowlistPayload(
+        globalThis.fetch,
+        uri,
+        this.env.IPFS_GATEWAYS.split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      );
+      if (!payload) {
+        return {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'unknown',
+          priceWei: stage.priceWei,
+          reason: 'The allowlist tree could not be fetched or parsed',
+          confidence: 'inferred',
+          publicFallback,
+          checkedAt,
+        };
+      }
+
+      const resolved = resolveAllowlistWallet(payload, wallet, root as `0x${string}`);
+      if (resolved.found && resolved.entry) {
+        return {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'eligible',
+          priceWei: resolved.entry.mintPrice ?? stage.priceWei,
+          ...(resolved.entry.maxMintable !== undefined
+            ? { maxMintable: resolved.entry.maxMintable }
+            : stage.maxPerWallet !== undefined
+              ? { maxMintable: stage.maxPerWallet }
+              : {}),
+          reason: 'Wallet is present in the verified Merkle allowlist',
+          confidence: 'on-chain',
+          publicFallback,
+          checkedAt,
+        };
+      }
+
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'ineligible',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason: publicFallback
+          ? 'Wallet is not in the allowlist; the public stage may still be available'
+          : 'Wallet is not in the allowlist and no public fallback stage is available',
+        confidence: 'on-chain',
+        publicFallback,
+        checkedAt,
+      };
+    } catch (error) {
+      this.logger.warn('Eligibility check failed', {
+        chain,
+        contract,
+        stageId: stage._id,
+        error: String(error),
+      });
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        reason: 'The allowlist could not be checked because the chain read failed',
+        confidence: 'inferred',
+        publicFallback,
+        checkedAt,
+      };
+    }
+  }
+
+  private async readAllowlistUri(
+    client: ReturnType<typeof createChainClient>,
+    contract: `0x${string}`,
+  ): Promise<string | undefined> {
+    const event = parseAbiItem(
+      'event AllowListUpdated(address indexed nftContract, string allowListURI)',
+    );
+    const logs = await client.getLogs({
+      address: SEADROP_STANDARD_ADDRESS,
+      event,
+      args: { nftContract: contract },
+      fromBlock: 0n,
+      toBlock: 'latest',
+    });
+    const latest = logs.at(-1);
+    if (!latest?.args?.allowListURI) return undefined;
+    return latest.args.allowListURI;
+  }
+}

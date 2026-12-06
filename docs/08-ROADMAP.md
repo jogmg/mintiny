@@ -14,7 +14,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | --- | --- | --- |
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
-| **Phase 2 — Eligibility** | ⬜ Not started | |
+| **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, and drop-detail UI are implemented; OpenSea SIWE and Scatter list checks remain. |
 | **Phase 3 — Mint engine & mint-now** | ⬜ Not started | Only the vault envelope primitive (AES-256-GCM, local master key) exists. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
@@ -105,6 +105,8 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - Eligibility UI: per wallet, per stage, reasons, confidence.
 - Bulk eligibility endpoint + progress events (50 wallets).
 - Token-gated stages marked unverified with explanation.
+
+**Progress (2026-12-06):** SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, and drop-detail UI are implemented; OpenSea SIWE and Scatter list checks remain.
 
 **Exit criteria**
 - A known allowlisted wallet shows eligible with the correct price and max.

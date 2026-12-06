@@ -66,6 +66,15 @@ export {
   type SeadropMintStats,
   type SeadropPublicDrop,
 } from './seadrop/reads';
+export {
+  allowlistAddressLeaf,
+  fetchAllowlistPayload,
+  parseAllowlistPayload,
+  resolveAllowlistWallet,
+  verifyMerkleProof,
+  type AllowlistEntry,
+  type AllowlistResolution,
+} from './seadrop/allowlist';
 export { GenericAdapter } from './generic/adapter';
 export {
   detectMintFunction,
