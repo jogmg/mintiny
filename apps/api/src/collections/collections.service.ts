@@ -98,7 +98,10 @@ export class CollectionsService {
   private readonly logger = new Logger('CollectionsService');
   private readonly registry = createDefaultRegistry();
   private readonly readers = new Map<string, ChainReader>();
-  private readonly memoryCache = new Map<string, { expiresAt: number; response: CollectionResponse }>();
+  private readonly memoryCache = new Map<
+    string,
+    { expiresAt: number; response: CollectionResponse }
+  >();
 
   constructor(
     @Inject(ENV) private readonly env: Env,
