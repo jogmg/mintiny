@@ -53,19 +53,19 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] Chain registry (10 chains) with RPC health checks.
 - [x] Sentry + OpenTelemetry wiring.
 - [x] Instabox deploy pipeline: unified multi-target Dockerfile, production Compose with healthchecks, Caddy single-origin routing, `infra/scripts/deploy.sh`, and a GitHub Actions `deploy` workflow that runs after CI on `main`. See [`11-CI-CD.md`](11-CI-CD.md).
-- [ ] Provision the Instabox machine, publish port `8090`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy.
+- [x] Provision the Instabox machine, publish port `8090`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy. *(Live on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; the existing agent-treasury stack keeps port `8080`. The deploy workflow has run successfully from GitHub Actions.)*
 
 **Exit criteria**
 - [x] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(Verified: web on :3000, API on :4000, worker running, bots idling without tokens.)*
 - [x] A wallet can sign in and see its address in the app. *(Verified with a nonce → sign → verify → `/v1/auth/me` smoke test, including session-address matching and logout invalidation; disconnect now clears both the wallet connection and the server session.)*
 - [x] CI runs lint, typecheck, unit tests, and build on every PR. *(The Mongo migration/index check was intentionally moved out of CI to run against the cloud database in staging.)*
 - [x] `/health` reports DB, Redis, and RPC status.
-- [ ] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
+- [~] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host. *(Verified: `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and SIWE nonce. The `/ws` path reaches Nest through Caddy, but the API does not expose a WebSocket gateway yet, so it returns `404`.)*
 
 **Remaining to close Phase 0**
-1. Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
-2. Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies.
-3. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
+1. ✅ Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
+2. ◐ Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies. Web, API, resolve, and SIWE nonce pass; add the WebSocket gateway and confirm the full browser sign-in cookie.
+3. ◐ Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency). The Free plan pauses after 30 idle minutes; scheduling is currently labelled best effort. Use `instabox wake agent-browser-1` after idle pauses, or move to Pro for always-on.
 
 ---
 

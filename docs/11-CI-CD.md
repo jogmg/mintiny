@@ -4,7 +4,7 @@
 
 This document covers the automated deployment pipeline. It assumes the hosting model in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md): one Instabox machine, one published HTTPS port, Caddy routing `/`, `/api`, and `/ws`, and cloud MongoDB through `MONGODB_URI`.
 
-**Status:** the workflow, deploy script, unified Docker build, and production Compose file are implemented. The Instabox machine, published port, production `.env`, and `INSTABOX_API_KEY` secret still have to be created by the account owner.
+**Status:** deployed and verified. The workflow, deploy script, unified Docker build, and production Compose file are implemented. Mintiny runs on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; `/data/mintiny/.env` and the `INSTABOX_API_KEY` GitHub secret are in place, and both a CI-triggered deploy and a manual `workflow_dispatch` deploy have succeeded.
 
 Related: [`08-ROADMAP.md`](08-ROADMAP.md) · [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md) · [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md)
 
@@ -129,7 +129,7 @@ gh secret set INSTABOX_API_KEY          # paste the ibk_... value
 gh variable set INSTABOX_MACHINE --body agent-browser-1
 ```
 
-Until `INSTABOX_API_KEY` exists, the deploy workflow exits successfully with a notice instead of failing every push.
+If `INSTABOX_API_KEY` is missing, the deploy workflow exits successfully with a notice instead of failing every push. It is set for this repository; rotate it with `instabox keys create` + `gh secret set INSTABOX_API_KEY` (or the GitHub API) and revoke the old key.
 
 ### 2.7 First deploy
 

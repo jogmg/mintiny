@@ -547,10 +547,10 @@ Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-C
 
 ## 11. Immediate next steps
 
-1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** create the Instabox machine, publish port `8090` so `PUBLIC_ORIGIN` is known, create `/data/mintiny/.env`, add `INSTABOX_API_KEY`, and run the first deploy. The workflow and scripts are ready; see [`11-CI-CD.md`](11-CI-CD.md). No custom domain is required.
+1. ✅ Confirm the repository location (`mintiny/`) and the Mintiny name. Deployed on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; `/data/mintiny/.env` is in place, `INSTABOX_API_KEY` is set, and the GitHub Actions deploy has run successfully. No custom domain is required. See [`11-CI-CD.md`](11-CI-CD.md).
 2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
-3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). **Still to do:** OpenSea API key, Discord app, Telegram bot.
+3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). **Still to do:** OpenSea API key, reliable production RPC URLs (the public Ethereum and Polygon defaults currently fail health checks), Discord app, Telegram bot.
 4. ✅ Execute PRs 1–4 (foundations + auth).
 5. ⬜ **Next:** build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
 6. ⬜ Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.
-7. ⬜ Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker.
+7. ◐ Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker. The Free plan auto-suspends after 1800 idle seconds and refuses `auto-suspend 0` with `spec_not_allowed`; the deployed scheduler reports `best_effort`, and `instabox wake agent-browser-1` resumes the shared machine.

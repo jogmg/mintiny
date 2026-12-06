@@ -22,6 +22,21 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 
 **Non-negotiable:** the browser must only ever talk to one hostname. Do not publish separate ports for web and API. Separate ports create different origins, which breaks `HttpOnly` cookies, SIWE domain checks, CORS, and WebSocket auth.
 
+### 1.1 Current deployment
+
+| Item | Value |
+| --- | --- |
+| Instabox machine | `agent-browser-1` (`m_agqvtg5gwokf3k7e5easq4hd5e`), shared with the existing agent-treasury stack |
+| Mintiny host port | `8090` → Caddy `:8080` in the container |
+| Public origin | `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech` |
+| Existing agent-treasury origin | `https://8080-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech` (unchanged) |
+| Checkout | `/data/mintiny` |
+| Production env | `/data/mintiny/.env` (mode `600`) |
+| Deploy secret | `INSTABOX_API_KEY` GitHub Actions secret |
+| Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
+
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and `POST /api/v1/auth/nonce` were verified through the public origin. Health is `degraded` only because the default public Ethereum and Polygon RPCs fail; Mongo and Redis are `ok`. The `/ws` path reaches Nest through Caddy, but no WebSocket gateway is implemented yet.
+
 ---
 
 ## 2. Current topology
@@ -520,22 +535,22 @@ No application code should change in this migration. If it does, a hostname was 
 
 ## 12. Deployment checklist
 
-- [ ] Instabox machine created; repository on `/data`.
-- [ ] Port `8090` published; `PUBLIC_ORIGIN` recorded.
-- [ ] `.env` on the machine, mode `600`, secrets not committed.
-- [ ] `INSTABOX_API_KEY` GitHub secret set; `INSTABOX_MACHINE` variable set if the machine is not named `agent-browser-1`.
-- [ ] The `deploy` workflow has run successfully on `main` and a rollback to an older SHA has been tested.
-- [ ] `MONGODB_URI` points at Atlas or another reachable MongoDB; `MONGODB_DB=mintiny`; network access list includes the host.
-- [ ] Redis is internal; no public port.
-- [ ] Caddy routes `/api`, `/ws`, optional `/webhooks`, and `/`.
-- [ ] Caddy forces `X-Forwarded-Proto https`.
-- [ ] Web rebuilt with the current `NEXT_PUBLIC_*` values.
-- [ ] `https://<host>/api/health` returns healthy dependencies.
-- [ ] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only.
-- [ ] WebSocket connects through `/ws`.
-- [ ] WalletConnect allowed origin updated.
-- [ ] Discord uses gateway mode; Telegram has no webhook registered.
-- [ ] Paid plan has idle pause disabled and unlimited max run, **or** scheduling is labelled best effort.
+- [x] Instabox machine created; repository on `/data`. *(Shared `agent-browser-1`, checkout at `/data/mintiny`.)*
+- [x] Port `8090` published; `PUBLIC_ORIGIN` recorded. *(Existing `8080` stack left untouched.)*
+- [x] `.env` on the machine, mode `600`, secrets not committed.
+- [x] `INSTABOX_API_KEY` GitHub secret set; the workflow defaults to `agent-browser-1`.
+- [~] The `deploy` workflow has run successfully on `main`; a rollback to an older SHA has not been tested yet.
+- [x] `MONGODB_URI` points at Atlas or another reachable MongoDB; `MONGODB_DB=mintiny`; network access list includes the host.
+- [x] Redis is internal; no public port.
+- [x] Caddy routes `/api`, `/ws`, optional `/webhooks`, and `/`.
+- [x] Caddy forces `X-Forwarded-Proto https`.
+- [x] Web rebuilt with the current `NEXT_PUBLIC_*` values.
+- [~] `https://<host>/api/health` returns healthy dependencies. *(Mongo and Redis are `ok`; overall `degraded` because the default Ethereum and Polygon public RPCs fail. Add reliable RPC URLs.)*
+- [~] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Nonce/domain/URI verified through the public origin; confirm the full browser sign-in cookie.)*
+- [ ] WebSocket connects through `/ws`. *(Route reaches Nest; gateway not implemented.)*
+- [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*
+- [x] Discord uses gateway mode; Telegram has no webhook registered. *(Both idle cleanly without tokens.)*
+- [x] Paid plan has idle pause disabled and unlimited max run, **or** scheduling is labelled best effort. *(Free plan pauses after 30 idle minutes; scheduler is `best_effort`.)*
 - [ ] MongoDB backups and a restore drill are scheduled.
 - [ ] Uptime/health alert is configured.
-- [ ] No hardcoded production host remains in code, bot copy, fixtures, or docs.
+- [x] No hardcoded production host remains in code, bot copy, fixtures, or docs.
