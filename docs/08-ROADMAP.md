@@ -53,7 +53,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] Chain registry (10 chains) with RPC health checks.
 - [x] Sentry + OpenTelemetry wiring.
 - [x] Instabox deploy pipeline: unified multi-target Dockerfile, production Compose with healthchecks, Caddy single-origin routing, `infra/scripts/deploy.sh`, and a GitHub Actions `deploy` workflow that runs after CI on `main`. See [`11-CI-CD.md`](11-CI-CD.md).
-- [ ] Provision the Instabox machine, publish port `8080`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy.
+- [ ] Provision the Instabox machine, publish port `8090`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy.
 
 **Exit criteria**
 - [x] `pnpm dev` starts web, API, worker, and bots; MongoDB comes from `MONGODB_URI` and Redis comes from the local Compose stack. *(Verified: web on :3000, API on :4000, worker running, bots idling without tokens.)*
@@ -63,7 +63,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [ ] The deployed Instabox origin serves the web app, API, and WebSocket over one HTTPS host.
 
 **Remaining to close Phase 0**
-1. Provision the Instabox machine, publish port `8080`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
+1. Provision the Instabox machine, publish port `8090`, create `/data/mintiny/.env`, add the `INSTABOX_API_KEY` secret, and run the first deploy.
 2. Verify the deployed origin serves `/`, `/api/v1/...`, `/ws`, and secure cookies.
 3. Decide always-on vs best-effort hosting for scheduling (a Phase 4 dependency).
 

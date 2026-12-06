@@ -36,7 +36,7 @@ Instabox TLS proxy
         ▼
 ┌──────────────────────────── Instabox machine ────────────────────────────┐
 │                                                                          │
-│  Caddy :8080  ← the only published port                                  │
+│  Caddy :8080  ← published as host :8090 on a shared machine              │
 │    ├── /api/*       → api    :4000   (NestJS REST)                       │
 │    ├── /ws*         → api    :4000   (WebSocket)                         │
 │    ├── /webhooks/*  → api    :4000   (optional, once a stable host exists)│
@@ -81,16 +81,18 @@ git clone <repository-url> .
 # Publish the single entry point before the app is built.
 # This only creates the URL; it does not start a server.
 exit
-instabox port publish mintiny 8080 --name mintiny-web
+instabox port publish mintiny 8090 --name mintiny-web
 ```
 
 The command prints the public origin:
 
 ```text
-https://8080-<machine-id>.instabox.tech/
+https://8090-<machine-id>.instabox.tech/
 ```
 
 Copy that hostname. It becomes `PUBLIC_ORIGIN` and `SIWE_DOMAIN` in the next step. If you unpublish and republish, the URL is normally retained; if the machine is deleted and recreated, the hostname changes.
+
+On a machine that already hosts another stack on `8080`, leave that stack alone and publish `8090` for Mintiny. Set `MINTINY_HTTP_PORT=8090` in `.env`; Compose maps host `8090` to Caddy's internal `8080`. Both public URLs can coexist.
 
 The GitHub Actions pipeline can bootstrap the checkout on the machine and deploy every push to `main`. The one-time machine, secret, and `.env` setup is in [`11-CI-CD.md`](11-CI-CD.md).
 
@@ -100,17 +102,17 @@ Create `/data/mintiny/.env` on the machine. Never commit it.
 
 ```bash
 NODE_ENV=production
-PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
-APP_URL=https://8080-<machine-id>.instabox.tech
-API_URL=https://8080-<machine-id>.instabox.tech/api
-SIWE_DOMAIN=8080-<machine-id>.instabox.tech
-SIWE_URI=https://8080-<machine-id>.instabox.tech
-CORS_ORIGIN=https://8080-<machine-id>.instabox.tech
+PUBLIC_ORIGIN=https://8090-<machine-id>.instabox.tech
+APP_URL=https://8090-<machine-id>.instabox.tech
+API_URL=https://8090-<machine-id>.instabox.tech/api
+SIWE_DOMAIN=8090-<machine-id>.instabox.tech
+SIWE_URI=https://8090-<machine-id>.instabox.tech
+CORS_ORIGIN=https://8090-<machine-id>.instabox.tech
 
 # Browser-visible values. Rebuild the web image when these change.
-NEXT_PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
-NEXT_PUBLIC_API_URL=https://8080-<machine-id>.instabox.tech/api
-NEXT_PUBLIC_WS_URL=wss://8080-<machine-id>.instabox.tech/ws
+NEXT_PUBLIC_ORIGIN=https://8090-<machine-id>.instabox.tech
+NEXT_PUBLIC_API_URL=https://8090-<machine-id>.instabox.tech/api
+NEXT_PUBLIC_WS_URL=wss://8090-<machine-id>.instabox.tech/ws
 
 # Database and queue
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/<db>?retryWrites=true&w=majority
@@ -159,7 +161,7 @@ The production stack is [`infra/docker/docker-compose.prod.yml`](../infra/docker
 | `discord` | `discord` | Gateway bot; idles without a token. |
 | `telegram` | `telegram` | Long-polling bot; idles without a token. |
 | `redis` | image | Internal only; AOF persistence and a healthcheck. |
-| `caddy` | image | Public `:8080`; routes `/`, `/api`, `/ws`. |
+| `caddy` | image | Public host `:8090` (Caddy listens on `:8080` in the container); routes `/`, `/api`, `/ws`. |
 
 MongoDB is intentionally absent from every Compose file: all environments use an external cloud MongoDB supplied through `MONGODB_URI`. The development Compose file in [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md#22-infradockerdocker-composeyml) runs only Redis and an optional Anvil.
 
@@ -178,10 +180,10 @@ On a normal push to `main`, GitHub Actions runs the same script automatically af
 
 ```bash
 # Web shell
-curl -I https://8080-<machine-id>.instabox.tech/
+curl -I https://8090-<machine-id>.instabox.tech/
 
 # API through the proxy (Caddy strips /api; Nest serves /v1)
-curl -fsS https://8080-<machine-id>.instabox.tech/api/health
+curl -fsS https://8090-<machine-id>.instabox.tech/api/health
 
 # WebSocket upgrade should reach Nest, not Next
 curl -i -N \
@@ -189,7 +191,7 @@ curl -i -N \
   -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Version: 13" \
   -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
-  https://8080-<machine-id>.instabox.tech/ws
+  https://8090-<machine-id>.instabox.tech/ws
 ```
 
 Then test SIWE in a browser: connect, sign, confirm the cookie is `Secure`, `HttpOnly`, `SameSite=Lax`, and no `Domain` attribute, then refresh the page and confirm the session survives.
@@ -268,14 +270,14 @@ If the API returns 404 for every endpoint, check that Caddy is stripping exactly
 
 | Variable | Local | Instabox | Used by |
 | --- | --- | --- | --- |
-| `PUBLIC_ORIGIN` | `http://localhost:3000` | `https://8080-<id>.instabox.tech` | Canonical origin, links, share cards |
+| `PUBLIC_ORIGIN` | `http://localhost:3000` | `https://8090-<id>.instabox.tech` | Canonical origin, links, share cards |
 | `APP_URL` | `http://localhost:3000` | Same as `PUBLIC_ORIGIN` | Web redirects, email/import links |
 | `API_URL` | `http://localhost:4000` | `${PUBLIC_ORIGIN}/api` | Clients append `/v1` |
-| `SIWE_DOMAIN` | `localhost:3000` | `8080-<id>.instabox.tech` | EIP-4361 domain |
+| `SIWE_DOMAIN` | `localhost:3000` | `8090-<id>.instabox.tech` | EIP-4361 domain |
 | `SIWE_URI` | `http://localhost:3000` | `${PUBLIC_ORIGIN}` | EIP-4361 URI |
 | `CORS_ORIGIN` | `http://localhost:3000` | `${PUBLIC_ORIGIN}` | Browser API clients |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | `${PUBLIC_ORIGIN}/api` | Browser |
-| `NEXT_PUBLIC_WS_URL` | `ws://localhost:4000/ws` | `wss://8080-<id>.instabox.tech/ws` | Browser |
+| `NEXT_PUBLIC_WS_URL` | `ws://localhost:4000/ws` | `wss://8090-<id>.instabox.tech/ws` | Browser |
 
 Inside Compose the web service also receives `API_INTERNAL_URL=http://api:4000` (set directly in `docker-compose.prod.yml`, not in `.env`). Server components and route handlers prefer it so server-side drop resolution stays on the private Compose network instead of hairpinning back through the public Caddy origin. Browser code still uses `NEXT_PUBLIC_API_URL`.
 
@@ -315,7 +317,7 @@ This is why no production host may be hardcoded in source, tests, fixtures, or b
 The server must reject a SIWE message whose `domain` is not exactly `SIWE_DOMAIN`, whose `uri` is not exactly `SIWE_URI`, whose nonce is unknown/used, or whose expiry has passed.
 
 - Local: `SIWE_DOMAIN=localhost:3000` (include the port when it is not 443).
-- Instabox: `SIWE_DOMAIN=8080-<id>.instabox.tech` (no scheme, no port).
+- Instabox: `SIWE_DOMAIN=8090-<id>.instabox.tech` (no scheme, no port).
 - `SIWE_URI` keeps the scheme and no trailing slash.
 
 Do not derive `SIWE_DOMAIN` from the `Host` header without validating it against an allowlist. A forged `Host` must not create a valid login domain.
@@ -341,7 +343,7 @@ Same-origin means the web app does not need cross-origin access. Keep CORS stric
 The Content Security Policy must include the current origin explicitly:
 
 ```text
-connect-src 'self' https://8080-<id>.instabox.tech wss://8080-<id>.instabox.tech
+connect-src 'self' https://8090-<id>.instabox.tech wss://8090-<id>.instabox.tech
 ```
 
 Avoid `*` and broad `https:`. WalletConnect, RPC endpoints, and analytics domains are added only when used. Because the hostname can change, generate the CSP from `PUBLIC_ORIGIN` rather than maintaining a literal in a template.
@@ -462,7 +464,7 @@ A public Instabox URL is reachable by anyone who has it. The URL is not an acces
 - The API never logs request bodies containing wallet envelopes, cookies, signatures, or private keys.
 - Use a least-privilege MongoDB user. A database dump must not be enough to decrypt wallet keys because key material is enveloped by KMS.
 - If Atlas restricts network access by IP, include the Instabox machine's egress address and update it if the machine is recreated. Prefer a private endpoint or a tightly scoped access list over `0.0.0.0/0`.
-- For a private demo, `instabox port publish mintiny 8080 --private` adds a token gate. It is awkward for bots and for sharing links, so use public plus app auth for beta.
+- For a private demo, `instabox port publish mintiny 8090 --private` adds a token gate. It is awkward for bots and for sharing links, so use public plus app auth for beta.
 - Instabox strips `Domain` from cookies and adds `Secure`. Still validate `Origin` for state-changing requests.
 
 Client IP caveat: requests pass through the Instabox proxy and Caddy. Configure `TRUST_PROXY` for the actual hop count and verify `req.ip`; do not trust arbitrary `X-Forwarded-For` values. Prefer per-user and per-account rate limits over IP-only limits.
@@ -475,7 +477,7 @@ When a domain is available, prefer moving the stack to an always-on host with Ca
 
 ```caddyfile
 app.mintiny.example {
-  reverse_proxy https://8080-<id>.instabox.tech {
+  reverse_proxy https://8090-<id>.instabox.tech {
     header_up Host {upstream_hostport}
   }
 }
@@ -502,9 +504,9 @@ No application code should change in this migration. If it does, a hostname was 
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `404 This URL is not published` | Port unpublished or wrong hostname | `instabox port ls mintiny`, republish `8080` |
-| `502` from Instabox | Nothing listening on `8080`, or Caddy/upstream down | `docker compose ps`, `docker compose logs caddy`, start the stack |
-| `503` from Instabox | Machine paused, stopped, or waking | Wait for resume; `instabox get mintiny`; start/resume if manually stopped |
+| `404 This URL is not published` | Port unpublished or wrong hostname | `instabox port ls mintiny`, republish `8090` |
+| `502` from Instabox | Nothing listening on `8090`, or Caddy/upstream down | `docker compose ps`, `docker compose logs caddy`, start the stack |
+| `503` from Instabox | Machine paused, stopped, or waking | Wait for resume; `instabox get agent-browser-1`; start/resume if manually stopped |
 | `409 machine_cooldown` | Free-plan max-run cooldown | Wait for `cooldownUntil`, or move to a paid plan |
 | API returns 404 for all routes | Prefix mismatch | Caddy strips `/api`; Nest serves `/v1` |
 | Login cookie not set | Wrong `SIWE_DOMAIN`, proxy reports HTTP, or cookie attributes invalid | Check `PUBLIC_ORIGIN`, `SIWE_URI`, `X-Forwarded-Proto`, and browser cookie rules |
@@ -519,9 +521,9 @@ No application code should change in this migration. If it does, a hostname was 
 ## 12. Deployment checklist
 
 - [ ] Instabox machine created; repository on `/data`.
-- [ ] Port `8080` published; `PUBLIC_ORIGIN` recorded.
+- [ ] Port `8090` published; `PUBLIC_ORIGIN` recorded.
 - [ ] `.env` on the machine, mode `600`, secrets not committed.
-- [ ] `INSTABOX_API_KEY` GitHub secret set; `INSTABOX_MACHINE` variable set if the machine is not named `mintiny`.
+- [ ] `INSTABOX_API_KEY` GitHub secret set; `INSTABOX_MACHINE` variable set if the machine is not named `agent-browser-1`.
 - [ ] The `deploy` workflow has run successfully on `main` and a rollback to an older SHA has been tested.
 - [ ] `MONGODB_URI` points at Atlas or another reachable MongoDB; `MONGODB_DB=mintiny`; network access list includes the host.
 - [ ] Redis is internal; no public port.

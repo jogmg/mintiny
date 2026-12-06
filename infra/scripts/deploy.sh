@@ -24,7 +24,7 @@ DEPLOY_DIR="${DEPLOY_DIR:-/data/mintiny}"
 DEPLOY_REF="${DEPLOY_REF:-origin/main}"
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker/docker-compose.prod.yml}"
 ENV_FILE="${ENV_FILE:-$DEPLOY_DIR/.env}"
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/api/health}"
+HEALTH_URL="${HEALTH_URL:-}"
 HEALTH_TIMEOUT_SEC="${HEALTH_TIMEOUT_SEC:-300}"
 
 # Build order matters: the first build produces the shared dependency/build
@@ -59,6 +59,11 @@ env_value() {
     | tr -d '\r' \
     | sed -e 's/^["'\'']//' -e 's/["'\'']$//'
 }
+
+if [ -z "$HEALTH_URL" ]; then
+  HEALTH_PORT="$(env_value MINTINY_HTTP_PORT || true)"
+  HEALTH_URL="http://127.0.0.1:${HEALTH_PORT:-8090}/api/health"
+fi
 
 required_keys=(
   NODE_ENV

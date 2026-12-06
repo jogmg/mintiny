@@ -327,7 +327,7 @@ Browser / Discord / Telegram
         │  HTTPS (Instabox published URL, WebSocket supported)
         ▼
 Instabox machine
-  └── Caddy :8080  (the one published port)
+  └── Caddy :8080  (published as host :8090 on a shared machine)
         ├── /            → web   :3000  (Next.js)
         ├── /api/*       → api   :4000  (NestJS REST)
         ├── /ws*         → api   :4000  (WebSocket)
@@ -335,7 +335,7 @@ Instabox machine
   Cloud MongoDB (Atlas) · Redis · worker · Discord gateway · Telegram long-poll
 ```
 
-- `instabox port publish <machine> 8080` returns a stable HTTPS URL (`https://<port>-<machine-id>.instabox.tech/`) until the port is unpublished.
+- `instabox port publish <machine> 8090` returns a stable HTTPS URL (`https://<port>-<machine-id>.instabox.tech/`) until the port is unpublished.
 - A **single origin** avoids cross-subdomain cookie/CORS problems. SIWE, cookies, WebSocket, and optional webhooks all share the same host.
 - Discord runs in **gateway mode** and Telegram in **long-poll mode**, so neither needs a public inbound webhook while there is no domain.
 - No application rewrite when a domain arrives: update the public URL env vars, rebuild web, update WalletConnect/webhooks, and re-auth. See [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).

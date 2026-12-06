@@ -54,7 +54,7 @@ jobs:
         if: steps.credentials.outputs.configured == 'true'
         env:
           INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-          MACHINE: ${{ vars.INSTABOX_MACHINE || 'mintiny' }}
+          MACHINE: ${{ vars.INSTABOX_MACHINE || 'agent-browser-1' }}
           DEPLOY_DIR: ${{ vars.INSTABOX_DEPLOY_DIR || '/data/mintiny' }}
           DEPLOY_REF: ${{ steps.ref.outputs.sha }}
           REPO_URL: https://github.com/${{ github.repository }}.git

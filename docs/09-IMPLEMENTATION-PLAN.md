@@ -358,20 +358,20 @@ Rules:
 
 ### 5.1 Instabox production values
 
-`instabox port publish mintiny 8080` prints the origin. Use it everywhere:
+`instabox port publish mintiny 8090` prints the origin. Use it everywhere:
 
 ```bash
-PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
-APP_URL=https://8080-<machine-id>.instabox.tech
-API_URL=https://8080-<machine-id>.instabox.tech/api
-SIWE_DOMAIN=8080-<machine-id>.instabox.tech
-SIWE_URI=https://8080-<machine-id>.instabox.tech
-CORS_ORIGIN=https://8080-<machine-id>.instabox.tech
+PUBLIC_ORIGIN=https://8090-<machine-id>.instabox.tech
+APP_URL=https://8090-<machine-id>.instabox.tech
+API_URL=https://8090-<machine-id>.instabox.tech/api
+SIWE_DOMAIN=8090-<machine-id>.instabox.tech
+SIWE_URI=https://8090-<machine-id>.instabox.tech
+CORS_ORIGIN=https://8090-<machine-id>.instabox.tech
 COOKIE_SECURE=true
 TRUST_PROXY=1
-NEXT_PUBLIC_ORIGIN=https://8080-<machine-id>.instabox.tech
-NEXT_PUBLIC_API_URL=https://8080-<machine-id>.instabox.tech/api
-NEXT_PUBLIC_WS_URL=wss://8080-<machine-id>.instabox.tech/ws
+NEXT_PUBLIC_ORIGIN=https://8090-<machine-id>.instabox.tech
+NEXT_PUBLIC_API_URL=https://8090-<machine-id>.instabox.tech/api
+NEXT_PUBLIC_WS_URL=wss://8090-<machine-id>.instabox.tech/ws
 ```
 
 Caddy strips `/api`, so the versioned public base is `${API_URL}/v1`. Full setup and caveats: [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
@@ -519,7 +519,7 @@ The Free plan allows one machine. Do not run staging and production simultaneous
 5. Run post-deploy smoke tests manually when the change touches auth, routing, or the mint path: health, resolve, quote (no send), SIWE cookie, WebSocket, bot command.
 6. Watch dashboards for 15 minutes; roll back by re-running the deploy with the previous commit SHA.
 
-Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-CI-CD.md). Current no-domain hosting uses `instabox port publish mintiny 8080`; limits are in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
+Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-CI-CD.md). Current no-domain hosting uses `instabox port publish mintiny 8090`; limits are in [`10-HOSTING-AND-URLS.md`](10-HOSTING-AND-URLS.md).
 
 ### 10.3 Database migrations
 
@@ -547,7 +547,7 @@ Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-C
 
 ## 11. Immediate next steps
 
-1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** create the Instabox machine, publish port `8080` so `PUBLIC_ORIGIN` is known, create `/data/mintiny/.env`, add `INSTABOX_API_KEY`, and run the first deploy. The workflow and scripts are ready; see [`11-CI-CD.md`](11-CI-CD.md). No custom domain is required.
+1. ◐ Confirm the repository location (`mintiny/`) and the Mintiny name. **Still to do:** create the Instabox machine, publish port `8090` so `PUBLIC_ORIGIN` is known, create `/data/mintiny/.env`, add `INSTABOX_API_KEY`, and run the first deploy. The workflow and scripts are ready; see [`11-CI-CD.md`](11-CI-CD.md). No custom domain is required.
 2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
 3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). **Still to do:** OpenSea API key, Discord app, Telegram bot.
 4. ✅ Execute PRs 1–4 (foundations + auth).

@@ -48,22 +48,28 @@ Do these once. Steps 1–4 happen on the machine; steps 5–6 happen in GitHub.
 
 ```bash
 npx instabox@latest login
+
+# Dedicated machine (skip if you already have one, e.g. agent-browser-1):
 instabox create --name mintiny
-instabox port publish mintiny 8080 --name mintiny-web
+
+# Publish the Mintiny port on whichever machine you use:
+instabox port publish agent-browser-1 8090 --name mintiny-web
 ```
 
 The last command prints the public origin:
 
 ```text
-https://8080-<machine-id>.instabox.tech/
+https://8090-<machine-id>.instabox.tech/
 ```
 
 Record it. It becomes `PUBLIC_ORIGIN`, `SIWE_DOMAIN`, and the `NEXT_PUBLIC_*` values. The URL is stable while the port stays published; deleting and recreating the machine changes it.
 
+If the machine already hosts another stack on `8080`, keep it and publish `8090` for Mintiny. Add `MINTINY_HTTP_PORT=8090` to `.env`; Compose maps host `8090` to Caddy's internal `8080`. The deploy workflow defaults to the shared `agent-browser-1` machine; override it with the `INSTABOX_MACHINE` repository variable if needed.
+
 ### 2.2 Clone the repository
 
 ```bash
-instabox exec mintiny -- bash -lc 'mkdir -p /data/mintiny && git clone https://github.com/jogmg/mintiny.git /data/mintiny'
+instabox exec agent-browser-1 -- bash -lc 'mkdir -p /data/mintiny && git clone https://github.com/jogmg/mintiny.git /data/mintiny'
 ```
 
 The workflow can bootstrap an empty directory, but cloning first lets you create `.env` without a non-empty-directory conflict. The repository is public, so no clone credentials are needed. If it becomes private, add a deploy key or a token and change the clone URL in the workflow.
@@ -93,7 +99,7 @@ Never commit this file. It is already in `.gitignore` and `.dockerignore`.
 ### 2.4 Check Docker on the machine
 
 ```bash
-instabox exec mintiny -- bash -lc 'docker version && docker compose version'
+instabox exec agent-browser-1 -- bash -lc 'docker version && docker compose version'
 ```
 
 The deploy script uses Docker Compose v2 and `curl`. Both are present on a standard Instabox Ubuntu machine.
@@ -113,14 +119,14 @@ In **Settings → Secrets and variables → Actions**:
 | Name | Kind | Required | Value |
 | --- | --- | --- | --- |
 | `INSTABOX_API_KEY` | Secret | Yes | The `ibk_...` key from §2.5. |
-| `INSTABOX_MACHINE` | Variable | No | Machine name. Defaults to `mintiny`. |
+| `INSTABOX_MACHINE` | Variable | No | Machine name. Defaults to `agent-browser-1`. |
 | `INSTABOX_DEPLOY_DIR` | Variable | No | Checkout path. Defaults to `/data/mintiny`. |
 
 With `gh`:
 
 ```bash
 gh secret set INSTABOX_API_KEY          # paste the ibk_... value
-gh variable set INSTABOX_MACHINE --body mintiny
+gh variable set INSTABOX_MACHINE --body agent-browser-1
 ```
 
 Until `INSTABOX_API_KEY` exists, the deploy workflow exits successfully with a notice instead of failing every push.
@@ -132,16 +138,16 @@ Run **Actions → deploy → Run workflow** on `main`. The first build is the sl
 Watch the same job locally if you prefer. `instabox exec` has a 60-second default and a 600-second maximum, so run the deploy as a background job on a cold machine:
 
 ```bash
-instabox exec --background --json mintiny -- bash -lc 'cd /data/mintiny && DEPLOY_REF=origin/main bash infra/scripts/deploy.sh'
+instabox exec --background --json agent-browser-1 -- bash -lc 'cd /data/mintiny && DEPLOY_REF=origin/main bash infra/scripts/deploy.sh'
 # prints {"jobId":"...","pid":...}
-instabox jobs logs mintiny <job-id> -f
+instabox jobs logs agent-browser-1 <job-id> -f
 ```
 
 Then verify the public origin from §2.1:
 
 ```bash
-curl -fsS https://8080-<machine-id>.instabox.tech/api/health
-curl -I https://8080-<machine-id>.instabox.tech/
+curl -fsS https://8090-<machine-id>.instabox.tech/api/health
+curl -I https://8090-<machine-id>.instabox.tech/
 ```
 
 ---
@@ -169,7 +175,7 @@ The background job matters: `instabox exec` has a default 60-second and maximum 
 4. Validates the Compose file with `docker compose config`.
 5. Builds `api`, `web`, `worker`, `discord`, and `telegram` one at a time. Sequential builds avoid memory pressure on the 4 vCPU / 8 GiB Free machine and still share layers through the unified Dockerfile.
 6. Runs `docker compose up -d --remove-orphans`.
-7. Polls `http://127.0.0.1:8080/api/health` for up to 300 seconds. On failure it prints `compose ps` and the last 200 log lines, then exits non-zero.
+7. Polls `http://127.0.0.1:8090/api/health` for up to 300 seconds. On failure it prints `compose ps` and the last 200 log lines, then exits non-zero.
 8. Prunes dangling images and caps the build cache at 4 GB so the next deploy stays fast without filling the 20 GiB disk.
 
 It deliberately does **not** run database migrations. Run them as a separate, deliberate step when a release includes one.
@@ -181,8 +187,8 @@ It deliberately does **not** run database migrations. Run them as a separate, de
 ### 4.1 Deploy a specific commit or branch
 
 ```bash
-instabox exec --background --json mintiny -- bash -lc 'cd /data/mintiny && DEPLOY_REF=<sha-or-origin/main> bash infra/scripts/deploy.sh'
-instabox jobs logs mintiny <job-id> -f
+instabox exec --background --json agent-browser-1 -- bash -lc 'cd /data/mintiny && DEPLOY_REF=<sha-or-origin/main> bash infra/scripts/deploy.sh'
+instabox jobs logs agent-browser-1 <job-id> -f
 ```
 
 The script always checks out exactly `DEPLOY_REF`, so a rollback is the same command with an older commit SHA.
@@ -190,13 +196,13 @@ The script always checks out exactly `DEPLOY_REF`, so a rollback is the same com
 ### 4.2 Follow logs
 
 ```bash
-instabox exec mintiny -- bash -lc 'cd /data/mintiny && docker compose --env-file .env -f infra/docker/docker-compose.prod.yml logs -f --tail=100 api'
+instabox exec agent-browser-1 -- bash -lc 'cd /data/mintiny && docker compose --env-file .env -f infra/docker/docker-compose.prod.yml logs -f --tail=100 api'
 ```
 
 ### 4.3 Restart without rebuilding
 
 ```bash
-instabox exec mintiny -- bash -lc 'cd /data/mintiny && docker compose --env-file .env -f infra/docker/docker-compose.prod.yml restart api worker'
+instabox exec agent-browser-1 -- bash -lc 'cd /data/mintiny && docker compose --env-file .env -f infra/docker/docker-compose.prod.yml restart api worker'
 ```
 
 ### 4.4 Change a public URL or `NEXT_PUBLIC_*` value
@@ -232,7 +238,7 @@ The deploy pipeline does not change the Instabox Free lifecycle limits:
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Deploy workflow says `INSTABOX_API_KEY is not set` | Secret missing | Add the secret (§2.6). |
-| `machine not found` | Wrong machine name | Set the `INSTABOX_MACHINE` variable or create `mintiny`. |
+| `machine not found` | Wrong machine name | Set the `INSTABOX_MACHINE` variable, or create a machine with that name. |
 | `missing /data/mintiny/.env` | Production env not created | Create it from §3.2 of the hosting doc. |
 | `KEY is missing or empty in /data/mintiny/.env` | Incomplete env | Fill the key and re-run. |
 | `COOKIE_SECURE must be true` | Local `.env` copied to production | Set `COOKIE_SECURE=true`. |
