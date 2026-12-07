@@ -9,6 +9,7 @@ import { DatabaseModule } from './database/database.module';
 import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
 import { EligibilityModule } from './eligibility/eligibility.module';
+import { OpenSeaModule } from './opensea/opensea.module';
 import { RedisModule } from './redis/redis.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { RedisModule } from './redis/redis.module';
     EventsModule,
     HealthModule,
     EligibilityModule,
+    OpenSeaModule,
   ],
 })
 export class AppModule {}

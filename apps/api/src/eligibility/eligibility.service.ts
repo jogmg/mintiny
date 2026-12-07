@@ -14,6 +14,7 @@ import { Drop, EligibilityCheck, NftCollection, Stage, type StageDoc } from '@mi
 import type IORedis from 'ioredis';
 import { parseAbiItem } from 'viem';
 import { ENV } from '../config/env';
+import { OpenSeaSessionService } from '../opensea/opensea-session.service';
 import { REDIS } from '../redis/redis.module';
 
 export interface EligibilityResult {
@@ -38,6 +39,7 @@ export class EligibilityService {
   constructor(
     @Inject(ENV) private readonly env: Env,
     @Inject(REDIS) private readonly redis: IORedis,
+    @Inject(OpenSeaSessionService) private readonly openSea: OpenSeaSessionService,
   ) {}
 
   async check(
@@ -75,6 +77,7 @@ export class EligibilityService {
             wallet as `0x${string}`,
             collection.platform,
             collection.slug,
+            userAddress?.toLowerCase(),
           ),
         );
       }
@@ -109,6 +112,7 @@ export class EligibilityService {
     wallet: `0x${string}`,
     platform?: 'opensea' | 'seadrop' | 'scatter' | 'manifold' | 'zora' | 'generic',
     slug?: string,
+    verifiedAddress?: string,
   ): Promise<EligibilityResult> {
     const cacheKey = `elig:v1:${chain}:${contract}:${stage._id}:${wallet}`;
     const cached = await this.redis.get(cacheKey).catch(() => null);
@@ -142,18 +146,26 @@ export class EligibilityService {
         result = await this.checkAllowlist(chain, contract, stage, wallet);
       }
     } else if (stage.type === 'signed' || stage.type === 'gtd') {
-      result = {
-        wallet,
-        stageId: stage._id,
-        stage: stage.label,
-        result: 'unknown',
-        priceWei: stage.priceWei,
-        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
-        reason: 'Authenticated eligibility is required for this signed or GTD stage',
-        confidence: 'authenticated',
-        publicFallback: false,
-        checkedAt: new Date().toISOString(),
-      };
+      const stageUuid = openSeaStageUuid(stage);
+      if (platform === 'opensea' && slug && stageUuid) {
+        result = await this.checkOpenSeaStage(stage, wallet, slug, stageUuid, verifiedAddress);
+      } else {
+        result = {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'unknown',
+          priceWei: stage.priceWei,
+          ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+          reason:
+            platform === 'opensea' && !stageUuid
+              ? 'OpenSea stage id is unavailable; refresh this drop and try again'
+              : 'Authenticated eligibility is required for this signed or GTD stage',
+          confidence: 'authenticated',
+          publicFallback: false,
+          checkedAt: new Date().toISOString(),
+        };
+      }
     } else if (stage.type === 'token-gated') {
       result = {
         wallet,
@@ -182,9 +194,16 @@ export class EligibilityService {
       };
     }
 
-    await this.redis
-      .set(cacheKey, JSON.stringify(result), 'EX', CACHE_TTL_SECONDS)
-      .catch(() => undefined);
+    const cacheable = !(
+      platform === 'opensea' &&
+      (stage.type === 'signed' || stage.type === 'gtd') &&
+      result.result === 'unknown'
+    );
+    if (cacheable) {
+      await this.redis
+        .set(cacheKey, JSON.stringify(result), 'EX', CACHE_TTL_SECONDS)
+        .catch(() => undefined);
+    }
     return result;
   }
 
@@ -393,6 +412,87 @@ export class EligibilityService {
     };
   }
 
+  private async checkOpenSeaStage(
+    stage: StageDoc,
+    wallet: `0x${string}`,
+    slug: string,
+    stageUuid: string,
+    verifiedAddress?: string,
+  ): Promise<EligibilityResult> {
+    const checkedAt = new Date().toISOString();
+    const publicFallback = (await Stage.exists({ dropId: stage.dropId, type: 'public' })) != null;
+
+    if (verifiedAddress !== wallet) {
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason:
+          'OpenSea verification is only available for the signed-in wallet; verify this wallet from its own session',
+        confidence: 'authenticated',
+        publicFallback,
+        checkedAt,
+      };
+    }
+
+    try {
+      const resolution = await this.openSea.resolveStage(slug, wallet, stageUuid, stage.priceWei);
+      if (!resolution.found) {
+        return {
+          wallet,
+          stageId: stage._id,
+          stage: stage.label,
+          result: 'unknown',
+          priceWei: stage.priceWei,
+          ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+          reason: resolution.reason,
+          confidence: 'authenticated',
+          publicFallback,
+          checkedAt,
+        };
+      }
+
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: resolution.eligible ? 'eligible' : 'ineligible',
+        priceWei: resolution.priceWei ?? stage.priceWei,
+        ...(resolution.maxMintable !== undefined
+          ? { maxMintable: resolution.maxMintable }
+          : stage.maxPerWallet !== undefined
+            ? { maxMintable: stage.maxPerWallet }
+            : {}),
+        reason: publicFallback && !resolution.eligible
+          ? `${resolution.reason}; the public stage may still be available`
+          : resolution.reason,
+        confidence: 'authenticated',
+        publicFallback,
+        checkedAt,
+      };
+    } catch (error) {
+      const message =
+        error instanceof AppError
+          ? error.message
+          : 'OpenSea eligibility could not be checked for this stage';
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason: publicFallback ? `${message}; the public stage may still be available` : message,
+        confidence: 'authenticated',
+        publicFallback,
+        checkedAt,
+      };
+    }
+  }
+
   private async readAllowlistUri(
     client: ReturnType<typeof createChainClient>,
     contract: `0x${string}`,
@@ -418,4 +518,11 @@ function scatterListId(stage: StageDoc): string | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const id = (raw as Record<string, unknown>).id;
   return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+function openSeaStageUuid(stage: StageDoc): string | undefined {
+  const raw = stage.raw;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const uuid = (raw as Record<string, unknown>).uuid;
+  return typeof uuid === 'string' && uuid.length > 0 ? uuid : undefined;
 }

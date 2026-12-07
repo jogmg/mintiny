@@ -48,6 +48,28 @@ export {
   openSeaStageCurrency,
   stageTypeFromOpenSea,
 } from './opensea/drop';
+export {
+  OpenSeaAuthError,
+  OpenSeaSessionClient,
+  OPENSEA_SIWE_DOMAIN,
+  OPENSEA_SIWE_STATEMENT,
+  OPENSEA_SIWE_URI,
+  buildOpenSeaSiweChallenge,
+  formatOpenSeaSiweText,
+  mergeSetCookies,
+  resolveOpenSeaStageEligibility,
+  toCookieHeader,
+  type OpenSeaAccessToken,
+  type OpenSeaCookieJar,
+  type OpenSeaDropEligibility,
+  type OpenSeaEligibilityResolution,
+  type OpenSeaScopedToken,
+  type OpenSeaSessionClientOptions,
+  type OpenSeaSiweChallenge,
+  type OpenSeaSiweMessage,
+  type OpenSeaStageEligibility,
+  type OpenSeaUserPayload,
+} from './opensea/session';
 export { SeadropAdapter } from './seadrop/adapter';
 export {
   SEADROP_ABI,

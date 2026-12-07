@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useAccount, useSignMessage } from 'wagmi';
 import { apiFetch } from '@/lib/api';
 
 interface EligibilityResult {
@@ -22,12 +23,47 @@ interface EligibilityResponse {
   results: EligibilityResult[];
 }
 
+interface OpenSeaChallenge {
+  nonce: string;
+  issuedAt: string;
+  text: string;
+  message: {
+    domain: string;
+    address: string;
+    statement: string;
+    uri: string;
+    version: string;
+    chainId: string;
+    nonce: string;
+    issuedAt: string;
+    accountType: string;
+  };
+}
+
+interface OpenSeaSessionStatus {
+  verified: boolean;
+  address: string;
+  scopes?: string[];
+  verifiedAt?: string;
+  expiresAt?: string;
+  error?: { code: string; message: string };
+}
+
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : 'Something went wrong';
+}
+
 export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?: string }) {
   const [data, setData] = useState<EligibilityResponse | null>(null);
+  const [session, setSession] = useState<OpenSeaSessionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
 
-  async function check() {
+  const { address } = useAccount();
+  const { signMessageAsync, isPending: signing } = useSignMessage();
+
+  const check = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -37,35 +73,108 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
       });
       setData(response);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not check eligibility');
+      setError(errorMessage(cause));
       setData(null);
     } finally {
       setLoading(false);
     }
-  }
+  }, [dropId, stageId]);
 
   useEffect(() => {
     setData(null);
     setError(null);
+    setSession(null);
+    void apiFetch<OpenSeaSessionStatus>('/v1/opensea/session')
+      .then(setSession)
+      .catch(() => undefined);
   }, [dropId, stageId]);
+
+  async function verifyOpenSea() {
+    if (!address) {
+      setError('Connect the wallet you use for this account before verifying with OpenSea');
+      return;
+    }
+
+    setVerifying(true);
+    setError(null);
+    try {
+      const challenge = await apiFetch<OpenSeaChallenge>('/v1/opensea/session/challenge', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+
+      if (challenge.message.address.toLowerCase() !== address.toLowerCase()) {
+        throw new Error(
+          `Switch your connected wallet to ${shortAddress(challenge.message.address)} before verifying with OpenSea`,
+        );
+      }
+
+      const signature = await signMessageAsync({ message: challenge.text });
+      const status = await apiFetch<OpenSeaSessionStatus>('/v1/opensea/session/verify', {
+        method: 'POST',
+        body: JSON.stringify({ message: challenge.message, signature }),
+      });
+      setSession(status);
+      await check();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  const busy = loading || verifying || signing;
+  const needsOpenSea = Boolean(
+    data?.results.some(
+      (item) =>
+        item.result === 'unknown' &&
+        /OpenSea|authenticated eligibility|signed or GTD/i.test(item.reason),
+    ),
+  );
 
   return (
     <div className="border-line mt-4 rounded-xl border p-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold">Eligibility</p>
           <p className="text-muted mt-1 text-xs">Check the signed-in wallet for this stage.</p>
         </div>
-        <button
-          className="btn btn-secondary px-3 py-2 text-xs"
-          type="button"
-          onClick={check}
-          disabled={loading}
-        >
-          {loading ? 'Checking…' : 'Check eligibility'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {session?.verified ? (
+            <span className="pill bg-success/15 text-success px-2 py-0.5 text-[11px]">
+              OpenSea verified
+            </span>
+          ) : (
+            <button
+              className="btn btn-ghost px-3 py-2 text-xs"
+              type="button"
+              onClick={() => void verifyOpenSea()}
+              disabled={busy}
+            >
+              {verifying || signing ? 'Waiting for signature…' : 'Verify with OpenSea'}
+            </button>
+          )}
+          <button
+            className="btn btn-secondary px-3 py-2 text-xs"
+            type="button"
+            onClick={() => void check()}
+            disabled={busy}
+          >
+            {loading ? 'Checking…' : 'Check eligibility'}
+          </button>
+        </div>
       </div>
 
+      {needsOpenSea && !session?.verified ? (
+        <p className="text-muted mt-3 text-xs">
+          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Sign a short
+          OpenSea message to let Mintiny check this wallet. The signature cannot move funds.
+        </p>
+      ) : null}
+
+      {session?.error ? (
+        <p className="mt-3 text-sm text-danger">{session.error.message}</p>
+      ) : null}
       {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
 
       {data ? (
@@ -95,4 +204,8 @@ function resultClass(result: EligibilityResult['result']): string {
   if (result === 'eligible') return 'bg-success/15 text-success';
   if (result === 'ineligible') return 'bg-danger/15 text-danger';
   return 'bg-warning/15 text-warning';
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }

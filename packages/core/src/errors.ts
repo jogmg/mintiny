@@ -18,6 +18,11 @@ export const ERROR_CODES = {
   SIWE_EXPIRED: { httpStatus: 401, retryable: false },
   SIWE_SIGNATURE_INVALID: { httpStatus: 401, retryable: false },
 
+  OPENSEA_SESSION_REQUIRED: { httpStatus: 401, retryable: false },
+  OPENSEA_SESSION_EXPIRED: { httpStatus: 401, retryable: true },
+  OPENSEA_ENTITLEMENT_REQUIRED: { httpStatus: 403, retryable: false },
+  OPENSEA_AUTH_FAILED: { httpStatus: 422, retryable: false },
+
   STAGE_NOT_OPEN: { httpStatus: 409, retryable: true },
   STAGE_CLOSED: { httpStatus: 409, retryable: false },
   PRICE_ABOVE_LIMIT: { httpStatus: 409, retryable: false },

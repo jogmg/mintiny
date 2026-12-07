@@ -180,6 +180,14 @@ If client-side encryption is not feasible in an environment, the fallback is TLS
 - Device list with last-seen IP (hashed/truncated) and revoke.
 - Step-up auth for export, account deletion, and API key creation.
 
+### 4.5 OpenSea session security
+
+- The wallet signs the exact `opensea.io` EIP-4361 text in the browser; Mintiny never receives a private key for this flow.
+- The API verifies the signed message, creates a scoped PAT with only `read:eligibility`, exchanges it for a short-lived wallet JWT, and stores the cookies, PAT, and JWT as one AES-256-GCM envelope in Redis under `siwe:{address}`.
+- The envelope AAD binds the session to the wallet address. The session is never written to MongoDB and never logged.
+- Wallet JWTs are refreshed through the PAT until the PAT expires. A 401 from OpenSea invalidates the local session and asks for re-verification.
+- A `Requested scopes exceed account entitlement` response is surfaced as `OPENSEA_ENTITLEMENT_REQUIRED` with an actionable message; Mintiny does not retry scopes the account cannot grant.
+
 ---
 
 ## 5. Threat model (STRIDE)
