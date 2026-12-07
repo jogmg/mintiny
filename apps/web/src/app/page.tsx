@@ -51,7 +51,10 @@ export default function HomePage() {
 
       <section className="relative overflow-hidden">
         <div className="hero-glow pointer-events-none absolute inset-0" aria-hidden="true" />
-        <div className="grid-lines pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
+        <div
+          className="grid-lines pointer-events-none absolute inset-0 opacity-60"
+          aria-hidden="true"
+        />
         <div className="relative mx-auto w-full max-w-6xl px-6 pt-20 pb-16 sm:pt-28 sm:pb-24">
           <span className="pill text-muted inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium">
             <span className="bg-success h-1.5 w-1.5 rounded-full" aria-hidden="true" />
@@ -69,7 +72,10 @@ export default function HomePage() {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link className="btn btn-primary" href="/connect">
+            <Link className="btn btn-primary" href="/app/drop">
+              Resolve a drop
+            </Link>
+            <Link className="btn btn-secondary" href="/connect">
               Connect and sign in
             </Link>
             <a className="btn btn-secondary" href="#how">
@@ -111,7 +117,9 @@ export default function HomePage() {
                   {surface.tag}
                 </span>
               </div>
-              <p className="text-muted mt-3 flex-1 text-sm leading-relaxed">{surface.description}</p>
+              <p className="text-muted mt-3 flex-1 text-sm leading-relaxed">
+                {surface.description}
+              </p>
               <ul className="mt-5 space-y-2">
                 {surface.points.map((point) => (
                   <li key={point} className="text-muted flex items-start gap-2 text-sm">
@@ -133,8 +141,8 @@ export default function HomePage() {
             <p className="text-brand text-xs font-semibold tracking-[0.18em] uppercase">Pipeline</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight">Simulation is not optional</h2>
             <p className="text-muted mt-3">
-              A failed simulation blocks the send. The engine also re-checks price and stage state at
-              build time, so a stale quote cannot quietly overpay.
+              A failed simulation blocks the send. The engine also re-checks price and stage state
+              at build time, so a stale quote cannot quietly overpay.
             </p>
           </div>
 
@@ -152,9 +160,9 @@ export default function HomePage() {
 
           <div className="border-warning/40 bg-warning/10 mt-8 rounded-xl border p-4">
             <p className="text-sm">
-              <strong>Scheduling is host-bound.</strong> On the Instabox Free plan the machine pauses
-              when idle and caps each run, so long-lead jobs are labelled best effort. Real jobs need
-              an always-on host.
+              <strong>Scheduling is host-bound.</strong> On the Instabox Free plan the machine
+              pauses when idle and caps each run, so long-lead jobs are labelled best effort. Real
+              jobs need an always-on host.
             </p>
           </div>
         </div>
@@ -165,8 +173,8 @@ export default function HomePage() {
           <div>
             <h2 className="text-2xl font-bold tracking-tight">Try the foundations</h2>
             <p className="text-muted mt-2 max-w-xl text-sm">
-              Sign in with a wallet, confirm the session survives a refresh, and watch the API report
-              Mongo, Redis, and RPC health from one endpoint.
+              Sign in with a wallet, confirm the session survives a refresh, and watch the API
+              report Mongo, Redis, and RPC health from one endpoint.
             </p>
           </div>
           <Link className="btn btn-primary shrink-0" href="/connect">

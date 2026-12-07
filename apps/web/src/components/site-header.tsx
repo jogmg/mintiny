@@ -13,7 +13,16 @@ export function SiteHeader() {
         </Link>
 
         <nav className="text-muted flex items-center gap-2 text-sm">
-          <Link className="hover:text-ink hidden px-3 py-2 transition-colors sm:block" href="/#surfaces">
+          <Link
+            className="hover:text-ink hidden px-3 py-2 transition-colors sm:block"
+            href="/app/drop"
+          >
+            Resolve drop
+          </Link>
+          <Link
+            className="hover:text-ink hidden px-3 py-2 transition-colors sm:block"
+            href="/#surfaces"
+          >
             Surfaces
           </Link>
           <Link className="hover:text-ink hidden px-3 py-2 transition-colors sm:block" href="/#how">
