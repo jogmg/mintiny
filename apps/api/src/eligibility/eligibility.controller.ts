@@ -1,4 +1,5 @@
-import { Controller, Param, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Param, Post, Body, UseGuards, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../common/decorators';
 import type { AuthUser } from '../auth/auth.types';
@@ -11,17 +12,33 @@ import { EligibilityService } from './eligibility.service';
 export class EligibilityController {
   constructor(private readonly eligibility: EligibilityService) {}
 
-  @Post(':dropId/eligibility')
-  check(@Param() params: unknown, @Body() body: unknown, @CurrentUser() user: AuthUser) {
+  @Post(':dropId/eligibility-stream')
+  async checkStream(
+    @Param() params: unknown,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthUser,
+    @Res() response: Response,
+  ) {
     const { dropId } = parseInput(eligibilityDropParamsSchema, params);
     const input = parseInput(eligibilityCheckSchema, body ?? {});
     const wallets = input.wallets?.map((wallet) => wallet.toLowerCase()) as
       `0x${string}`[] | undefined;
 
-    if (!wallets?.length) {
-      return this.eligibility.check(dropId, input.stageId, [], user.address);
-    }
+    response.setHeader('Content-Type', 'application/x-ndjson');
+    response.setHeader('Cache-Control', 'no-cache');
 
-    return this.eligibility.check(dropId, input.stageId, wallets);
+    const onProgress = (progress: { index: number; total: number; result: unknown }) => {
+      response.write(`${JSON.stringify({ type: 'progress', ...progress })}\n`);
+    };
+
+    const result = await this.eligibility.check(
+      dropId,
+      input.stageId,
+      wallets?.length ? wallets : [],
+      wallets?.length ? undefined : user.address,
+      onProgress,
+    );
+    response.write(`${JSON.stringify({ type: 'complete', ...result })}\n`);
+    response.end();
   }
 }

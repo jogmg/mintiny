@@ -67,4 +67,46 @@ export const SEADROP_NFT_ABI = [
   },
 ] as const;
 
+export const SEADROP_MINT_ABI = [
+  {
+    type: 'function',
+    name: 'mintPublic',
+    stateMutability: 'payable',
+    inputs: [
+      { name: 'nftContract', type: 'address' },
+      { name: 'feeRecipient', type: 'address' },
+      { name: 'minterIfNotPayer', type: 'address' },
+      { name: 'quantity', type: 'uint256' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'mintAllowList',
+    stateMutability: 'payable',
+    inputs: [
+      { name: 'nftContract', type: 'address' },
+      { name: 'feeRecipient', type: 'address' },
+      { name: 'minterIfNotPayer', type: 'address' },
+      { name: 'quantity', type: 'uint256' },
+      {
+        name: 'mintParams',
+        type: 'tuple',
+        components: [
+          { name: 'mintPrice', type: 'uint256' },
+          { name: 'maxTotalMintableByWallet', type: 'uint256' },
+          { name: 'startTime', type: 'uint256' },
+          { name: 'endTime', type: 'uint256' },
+          { name: 'dropStageIndex', type: 'uint256' },
+          { name: 'maxTokenSupplyForStage', type: 'uint256' },
+          { name: 'feeBps', type: 'uint256' },
+          { name: 'restrictFeeRecipients', type: 'bool' },
+        ],
+      },
+      { name: 'proof', type: 'bytes32[]' },
+    ],
+    outputs: [],
+  },
+] as const;
+
 export { ERC721_METADATA_ABI } from '../common-abi';

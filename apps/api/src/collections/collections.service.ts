@@ -252,7 +252,16 @@ export class CollectionsService {
       throw new AppError('INTERNAL_ERROR', 'Failed to persist drop');
     }
 
+    let existingStages: StageDoc[] = [];
+    try {
+      existingStages = (await Stage.find({ dropId: dropDoc._id })) ?? [];
+    } catch {
+      existingStages = [];
+    }
+
     await Stage.deleteMany({ dropId: dropDoc._id });
+    await this.invalidateEligibilityCache(existingStages.map((stage) => stage._id));
+
     const stageDocs = drop.stages.length
       ? await Stage.insertMany(
           drop.stages.map((stage) => ({
@@ -385,6 +394,27 @@ export class CollectionsService {
       expiresAt: Date.now() + 60_000,
       response,
     });
+  }
+
+  private async invalidateEligibilityCache(stageIds: string[]): Promise<void> {
+    for (const stageId of stageIds) {
+      let cursor = '0';
+      do {
+        try {
+          const [next, keys] = await this.redis.scan(
+            cursor,
+            'MATCH',
+            `elig:v1:*:*:${stageId}:*`,
+            'COUNT',
+            100,
+          );
+          cursor = next;
+          if (keys.length) await this.redis.del(...keys);
+        } catch {
+          cursor = '0';
+        }
+      } while (cursor !== '0');
+    }
   }
 }
 

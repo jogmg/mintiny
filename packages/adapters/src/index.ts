@@ -7,6 +7,10 @@ export type {
   CollectionMetadata,
   ContractRead,
   MintAdapter,
+  MintBuildArgs,
+  MintExplanation,
+  PreparedMint,
+  PlatformSession,
   NormalizedDrop,
   NormalizedStage,
   Platform,
@@ -73,7 +77,7 @@ export {
 export { SeadropAdapter } from './seadrop/adapter';
 export {
   SEADROP_ABI,
-  SEADROP_NFT_ABI,
+  SEADROP_MINT_ABI,
   SEADROP_STANDARD_ADDRESS,
   ZERO_ADDRESS,
   ZERO_MERKLE_ROOT,

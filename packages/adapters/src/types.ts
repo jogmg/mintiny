@@ -1,4 +1,4 @@
-import type { ParsedPlatform } from '@mintiny/core';
+import type { ErrorCode, ParsedPlatform } from '@mintiny/core';
 
 export type Platform = 'opensea' | 'seadrop' | 'scatter' | 'manifold' | 'zora' | 'generic';
 
@@ -135,10 +135,45 @@ export interface MintAdapter {
 
   /** Metadata + stages for an already-resolved collection. */
   fetchDrop(collection: ResolvedCollection, ctx: AdapterContext): Promise<NormalizedDrop>;
+
+  /** Optional: build a transaction for an adapter-supported stage. */
+  buildMint?(args: MintBuildArgs): Promise<PreparedMint>;
+
+  /** Optional: translate an adapter-specific revert or exception. */
+  explainError?(error: unknown): MintExplanation;
 }
 
 export interface ResolveOutcome {
   collection: ResolvedCollection;
   drop: NormalizedDrop;
   adapter: MintAdapter;
+}
+
+export type MintExplanation = { code: ErrorCode; message: string; retryable: boolean };
+
+export interface PreparedMint {
+  chainId: number;
+  to: `0x${string}`;
+  data: `0x${string}`;
+  value: bigint;
+  gasLimit?: bigint;
+  approval?: { token: `0x${string}`; spender: `0x${string}`; amount: bigint };
+  description: string;
+}
+
+export interface PlatformSession {
+  platform: Platform;
+  accessToken?: string;
+  cookie?: string;
+  raw?: unknown;
+}
+
+export interface MintBuildArgs {
+  collection: ResolvedCollection;
+  drop: NormalizedDrop;
+  stage: NormalizedStage;
+  wallet: `0x${string}`;
+  quantity: number;
+  ctx: AdapterContext;
+  session?: PlatformSession;
 }

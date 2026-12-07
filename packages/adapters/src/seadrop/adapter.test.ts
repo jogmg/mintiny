@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdapterContext, ChainReader } from '../types';
 import { SeadropAdapter } from './adapter';
 import { ZERO_MERKLE_ROOT } from './abi';
+import { allowlistAddressLeaf } from './allowlist';
 
 const CONTRACT = '0x0000000000000000000000000000000000000001' as const;
 const OWNER = '0x00000000000000000000000000000000000000aa' as const;
@@ -120,5 +121,77 @@ describe('SeadropAdapter', () => {
       'token-gated',
     ]);
     expect(drop.capability).toBe('best-effort');
+  });
+
+  it('builds a public SeaDrop mint transaction', async () => {
+    const adapter = new SeadropAdapter();
+    const ctx = makeContext();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    const prepared = await adapter.buildMint?.({
+      collection: collection!,
+      drop,
+      stage: drop.stages[0]!,
+      wallet: OWNER,
+      quantity: 2,
+      ctx,
+    });
+
+    expect(prepared).toMatchObject({
+      chainId: 8453,
+      to: '0x00005EA00Ac477B1030CE78506496e8C2dE24bf5',
+      value: 600000000000000n,
+      description: 'seadrop mintPublic × 2',
+    });
+    expect(prepared?.data).toMatch(/^0x/);
+  });
+
+  it('builds an allowlist mint transaction only for a matching wallet', async () => {
+    const adapter = new SeadropAdapter();
+    const leaf = allowlistAddressLeaf(OWNER);
+    const ctx = makeContext({ root: leaf });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+    const stage = drop.stages.find((candidate) => candidate.type === 'allowlist')!;
+
+    const prepared = await adapter.buildMint?.({
+      collection: collection!,
+      drop,
+      stage,
+      wallet: OWNER,
+      quantity: 1,
+      ctx,
+      session: {
+        platform: 'seadrop',
+        raw: {
+          allowList: [{ address: OWNER, proof: [], mintPrice: '300000000000000' }],
+        },
+      },
+    });
+
+    expect(prepared?.description).toBe('seadrop mintAllowList × 1');
+    expect(prepared?.value).toBe(300000000000000n);
+
+    await expect(
+      adapter.buildMint?.({
+        collection: collection!,
+        drop,
+        stage,
+        wallet: SIGNER,
+        quantity: 1,
+        ctx,
+        session: {
+          platform: 'seadrop',
+          raw: { allowList: [{ address: OWNER, proof: [], mintPrice: '300000000000000' }] },
+        },
+      }),
+    ).rejects.toThrow('Wallet is not in the allowlist');
   });
 });

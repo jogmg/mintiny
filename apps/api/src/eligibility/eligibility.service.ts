@@ -47,6 +47,11 @@ export class EligibilityService {
     stageId: string | undefined,
     wallets: `0x${string}`[],
     userAddress?: string,
+    onProgress?: (progress: {
+      index: number;
+      total: number;
+      result: EligibilityResult;
+    }) => void | Promise<void>,
   ) {
     if (wallets.length === 0) {
       if (!userAddress)
@@ -66,11 +71,16 @@ export class EligibilityService {
 
     const targets = selected ? [selected] : stages;
     const results: EligibilityResult[] = [];
+    const uniqueWallets = [
+      ...new Set(wallets.map((address) => address.toLowerCase() as `0x${string}`)),
+    ];
+    const total = uniqueWallets.length * targets.length;
 
-    for (const wallet of [...new Set(wallets.map((address) => address.toLowerCase()))]) {
+    for (const wallet of uniqueWallets) {
       for (const stage of targets) {
-        results.push(
-          await this.checkStage(
+        let result: EligibilityResult;
+        try {
+          result = await this.checkStage(
             collection.chain,
             collection.contract.toLowerCase() as `0x${string}`,
             stage,
@@ -78,8 +88,33 @@ export class EligibilityService {
             collection.platform,
             collection.slug,
             userAddress?.toLowerCase(),
-          ),
-        );
+          );
+        } catch (error) {
+          this.logger.warn('Eligibility target check failed', {
+            chain: collection.chain,
+            contract: collection.contract,
+            stageId: stage._id,
+            wallet,
+            error: String(error),
+          });
+          result = {
+            wallet,
+            stageId: stage._id,
+            stage: stage.label,
+            result: 'unknown',
+            priceWei: stage.priceWei,
+            ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+            reason: 'The eligibility check failed; try again or use the public stage if available',
+            confidence: 'inferred',
+            publicFallback:
+              (await Stage.exists({ dropId: stage.dropId, type: 'public' }).catch(() => null)) !=
+              null,
+            checkedAt: new Date().toISOString(),
+          };
+        }
+
+        results.push(result);
+        await onProgress?.({ index: results.length, total, result });
       }
     }
 
@@ -100,9 +135,11 @@ export class EligibilityService {
           { upsert: true, new: true, setDefaultsOnInsert: true },
         ),
       ),
-    );
+    ).catch((error) => {
+      this.logger.warn('Could not persist eligibility results', { error: String(error) });
+    });
 
-    return { dropId, collection: collection._id, wallets: wallets.length, results };
+    return { dropId, collection: collection._id, wallets: uniqueWallets.length, results };
   }
 
   private async checkStage(
@@ -466,9 +503,10 @@ export class EligibilityService {
           : stage.maxPerWallet !== undefined
             ? { maxMintable: stage.maxPerWallet }
             : {}),
-        reason: publicFallback && !resolution.eligible
-          ? `${resolution.reason}; the public stage may still be available`
-          : resolution.reason,
+        reason:
+          publicFallback && !resolution.eligible
+            ? `${resolution.reason}; the public stage may still be available`
+            : resolution.reason,
         confidence: 'authenticated',
         publicFallback,
         checkedAt,

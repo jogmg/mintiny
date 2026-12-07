@@ -195,8 +195,8 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts`, `apps/api/src/opensea` | Cache, refresh, prewarm | ◐ Implemented (challenge/verify/PAT/JWT with encrypted Redis; entitlement limitation documented) |
 | E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples | ◐ Implemented (`GET /drops/{slug}/eligibility` mapped by `stage_uuid`; live 5-drop match blocked by account entitlement) |
 | E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list | ✅ Implemented (live `api.scatter.art/v1` invite lists; best-effort membership) |
-| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ◐ Implemented (authenticated up to 50 wallets) |
-| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ◐ Implemented (signed-in wallet and stage reasons) |
+| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ✅ Implemented (authenticated up to 50 wallets; NDJSON progress; 20-wallet test coverage) |
+| E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ✅ Implemented (signed-in wallet, stage reasons, public fallback, OpenSea verification status) |
 
 ### 4.5 Mint engine
 
