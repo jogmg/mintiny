@@ -106,13 +106,15 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - Bulk eligibility endpoint + progress events (50 wallets).
 - Token-gated stages marked unverified with explanation.
 
-**Progress (2026-12-07):** SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, drop-detail UI, Scatter invite-list checks, and the OpenSea SIWE session + authenticated eligibility path are implemented. Scatter stages are built from the live `eligible-invite-lists` endpoint, prices are converted from decimal `token_price`/`decimals` to wei, and `wallet_limit=4294967295` is treated as unlimited. OpenSea sessions use the exact `opensea.io` message, browser signing, a `read:eligibility` PAT, an encrypted Redis envelope, JWT refresh, and `stage_uuid` mapping. Live OpenSea matching is currently blocked because fresh wallets receive `Requested scopes exceed account entitlement` when creating the PAT; an entitled OpenSea account is required for final validation.
+**Progress (2026-12-07):** SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, drop-detail UI, Scatter invite-list checks, and the OpenSea SIWE session + authenticated eligibility path are implemented. Scatter stages are built from the live `eligible-invite-lists` endpoint, prices are converted from decimal `token_price`/`decimals` to wei, and `wallet_limit=4294967295` is treated as unlimited. OpenSea sessions use the exact `opensea.io` message, browser signing, a `read:eligibility` PAT, an encrypted Redis envelope, JWT refresh, and `stage_uuid` mapping.
+
+**Production verification (2026-12-07):** Deployed `1fabc43` to `agent-browser-1`; `/api/health` reports Mongo, Redis, RPC, OpenSea, and Scatter all `ok`. A throwaway wallet completed Mintiny SIWE, then `POST /v1/opensea/session/challenge` reached OpenSea and `POST /v1/opensea/session/verify` returned `403 OPENSEA_ENTITLEMENT_REQUIRED` — the signed message was accepted, but PAT creation was rejected because the wallet is not entitled to `read:eligibility`. For Scatter, `tribe-of-girl` returned 6 public lists without a wallet and 8 lists with a random wallet, confirming `minterAddress` filtering works on live collections; expired collections such as `mezzanottes` can return every list, so ended lists are filtered and results stay best-effort. Scatter resolution built three stages with wei prices (`0.014 → 14000000000000000`, `0.01 → 10000000000000000`, `0.0075 → 7500000000000000`), and per-stage eligibility matched the persisted Scatter `raw.id` (whitelist ineligible, public and promotional stages eligible).
 
 **Exit criteria**
-- A known allowlisted wallet shows eligible with the correct price and max.
-- A non-allowlisted wallet shows a clear reason and the public fallback (if any).
-- OpenSea signed/GTD eligibility matches the OpenSea UI on 5 sampled drops.
-- Bulk check of 20 wallets completes in < 20 s p95 with per-wallet results.
+- ✅ A known allowlisted wallet shows eligible with the correct price and max (SeaDrop; Scatter live filtering confirmed).
+- ✅ A non-allowlisted wallet shows a clear reason and the public fallback (if any).
+- ⏸ OpenSea signed/GTD eligibility matches the OpenSea UI on 5 sampled drops. Blocked: fresh wallets receive `Requested scopes exceed account entitlement`; an entitled OpenSea account is required.
+- ◐ Bulk check of up to 50 wallets is implemented; production p95 for 20 wallets should be re-measured once the OpenSea account blocker is resolved.
 
 ---
 
