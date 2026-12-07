@@ -6,6 +6,7 @@ import { detectMintFunction, probeGenericDrop, readMintPrice, revertData } from 
 
 const CONTRACT = '0x0000000000000000000000000000000000000002' as const;
 const OWNER = '0x00000000000000000000000000000000000000aa' as const;
+const WALLET = '0x00000000000000000000000000000000000000bb' as const;
 
 const MINT_SELECTOR = toFunctionSelector('mint(uint256)');
 
@@ -121,6 +122,81 @@ describe('generic probes', () => {
     const probe = await probeGenericDrop(reader, CONTRACT);
     expect(probe.signature).toBe('mint(uint256)');
     expect(probe.priceWei).toBe(500n);
+  });
+
+  it('builds generic mint calldata and total value', async () => {
+    const reader = makeReader({ price: 500n });
+    const ctx = makeContext(reader);
+    const adapter = new GenericAdapter();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'ethereum', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    const prepared = await adapter.buildMint!({
+      collection: collection!,
+      drop,
+      stage: drop.stages[0]!,
+      wallet: WALLET,
+      quantity: 3,
+      ctx,
+    });
+
+    expect(prepared).toMatchObject({
+      chainId: 1,
+      to: CONTRACT,
+      value: 1500n,
+      description: 'generic mint(uint256) × 3',
+    });
+    expect(prepared.data.slice(0, 10)).toBe(MINT_SELECTOR);
+  });
+
+  it('encodes the wallet into address-taking generic signatures', async () => {
+    const reader = makeReader({ detected: 'mint(address,uint256)', price: 250n });
+    const ctx = makeContext(reader);
+    const adapter = new GenericAdapter();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'ethereum', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    const prepared = await adapter.buildMint!({
+      collection: collection!,
+      drop,
+      stage: drop.stages[0]!,
+      wallet: WALLET,
+      quantity: 2,
+      ctx,
+    });
+
+    expect(prepared.data).toContain(WALLET.slice(2).toLowerCase());
+    expect(prepared.value).toBe(500n);
+  });
+
+  it('rejects invalid quantities and exposes insufficient-funds explanations', async () => {
+    const reader = makeReader({ price: 500n });
+    const ctx = makeContext(reader);
+    const adapter = new GenericAdapter();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'ethereum', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    await expect(
+      adapter.buildMint!({
+        collection: collection!,
+        drop,
+        stage: drop.stages[0]!,
+        wallet: WALLET,
+        quantity: 0,
+        ctx,
+      }),
+    ).rejects.toThrow('Mint quantity must be a positive integer');
+
+    expect(adapter.explainError!(new Error('insufficient funds')).code).toBe('INSUFFICIENT_FUNDS');
   });
 
   it('stays experimental when no mint function is found', async () => {

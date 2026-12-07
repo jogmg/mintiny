@@ -202,10 +202,10 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` | ⬜ Planned (Phase 3) |
-| M-02 | Seadrop builders | `adapters/src/seadrop/build.ts` | Public + allowlist; active check | ⬜ Planned (Phase 3) |
+| M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` | ✅ Implemented |
+| M-02 | Seadrop builders | `adapters/src/seadrop/adapter.ts` | Public + allowlist; active check | ✅ Implemented |
 | M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Planned (Phase 3) |
-| M-04 | Generic builder | `adapters/src/generic/build.ts` | Args synthesis, value | ⬜ Planned (Phase 3) |
+| M-04 | Generic builder | `adapters/src/generic/adapter.ts` | Args synthesis, value | ✅ Implemented |
 | M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Planned (Phase 3) |
 | M-06 | Simulation + gas | `packages/core/src/pipeline.ts`, `chains/src/gas.ts` | Revert blocks send; presets | ⬜ Planned (Phase 3) |
 | M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ⬜ Planned (Phase 3) |

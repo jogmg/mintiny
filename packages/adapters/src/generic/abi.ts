@@ -3,7 +3,7 @@ import { ZERO_ADDRESS } from '../seadrop/abi';
 export interface MintCandidate {
   id: string;
   abi: readonly unknown[];
-  args: (quantity: bigint) => readonly unknown[];
+  args: (quantity: bigint, wallet?: `0x${string}`) => readonly unknown[];
 }
 
 const ZERO_BYTES = '0x';
@@ -79,7 +79,7 @@ export const MINT_CANDIDATES: readonly MintCandidate[] = [
         outputs: [],
       },
     ],
-    args: (quantity) => [ZERO_ADDRESS, quantity],
+    args: (quantity, wallet) => [wallet ?? ZERO_ADDRESS, quantity],
   },
   {
     id: 'claim(address,uint256)',
@@ -95,7 +95,7 @@ export const MINT_CANDIDATES: readonly MintCandidate[] = [
         outputs: [],
       },
     ],
-    args: (quantity) => [ZERO_ADDRESS, quantity],
+    args: (quantity, wallet) => [wallet ?? ZERO_ADDRESS, quantity],
   },
   {
     id: 'mint(address,uint256,uint256,bytes)',
@@ -113,7 +113,7 @@ export const MINT_CANDIDATES: readonly MintCandidate[] = [
         outputs: [],
       },
     ],
-    args: (quantity) => [ZERO_ADDRESS, quantity, 0n, ZERO_BYTES],
+    args: (quantity, wallet) => [wallet ?? ZERO_ADDRESS, quantity, 0n, ZERO_BYTES],
   },
   {
     id: 'mint()',
