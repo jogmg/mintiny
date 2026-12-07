@@ -359,7 +359,9 @@ export class OpenSeaSessionService {
     if (error instanceof OpenSeaAuthError) {
       if (error.code === 'OPENSEA_ENTITLEMENT_REQUIRED') {
         return new AppError('OPENSEA_ENTITLEMENT_REQUIRED', error.message, {
-          details: { action: 'Use an OpenSea account entitled to drop eligibility, then verify again' },
+          details: {
+            action: 'Use an OpenSea account entitled to drop eligibility, then verify again',
+          },
           cause: error,
         });
       }

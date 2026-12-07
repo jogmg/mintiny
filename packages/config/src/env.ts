@@ -48,10 +48,7 @@ export const envSchema = z
     MONGODB_URI: z
       .string()
       .min(1, 'MONGODB_URI is required (cloud MongoDB connection string)')
-      .regex(
-        /^mongodb(\+srv)?:\/\//,
-        'MONGODB_URI must start with mongodb:// or mongodb+srv://',
-      ),
+      .regex(/^mongodb(\+srv)?:\/\//, 'MONGODB_URI must start with mongodb:// or mongodb+srv://'),
     MONGODB_DB: z.string().min(1).default('mintiny'),
     /**
      * Optional comma-separated resolvers for SRV/TXT lookups. Needed when the
@@ -60,9 +57,7 @@ export const envSchema = z
     DNS_SERVERS: optionalString,
     REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
-    JWT_SECRET: z
-      .string()
-      .default('dev-only-insecure-jwt-secret-change-before-production'),
+    JWT_SECRET: z.string().default('dev-only-insecure-jwt-secret-change-before-production'),
     JWT_REFRESH_SECRET: z
       .string()
       .default('dev-only-insecure-refresh-secret-change-before-production'),
