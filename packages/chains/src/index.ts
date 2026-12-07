@@ -13,3 +13,18 @@ export {
 } from './registry';
 export { createChainClient, createAllClients, type RpcConfig } from './client';
 export { checkChainHealth, checkChains, type ChainHealth } from './health';
+export {
+  MintFeeCeilingExceededError,
+  classifyMintSimulationError,
+  estimateMintGas,
+  simulateMintTransaction,
+  type GasPreset,
+  type MintFeeEstimateOptions,
+  type MintGasEstimate,
+  type MintGasOptions,
+  type MintSimulationCode,
+  type MintSimulationFailure,
+  type MintSimulationResult,
+  type MintSimulationSuccess,
+  type MintTransaction,
+} from './gas';

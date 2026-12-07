@@ -122,12 +122,12 @@ The bulk endpoint now supports 50 wallets, a deduplicated per-target loop, per-r
 
 ### Phase 3 — Mint engine and mint-now (Weeks 5–6)
 
-**Progress (2026-12-07):** Shared `PreparedMint` contracts and SeaDrop public/allowlist builders are implemented. The generic adapter now synthesizes calldata for detected public mint signatures, uses the connected wallet for address-taking variants, and calculates native-currency value from the detected unit price. Unit coverage verifies quantity validation, calldata, wallet recipients, total value, and insufficient-funds explanations.
+**Progress (2026-12-07):** Shared `PreparedMint` contracts and SeaDrop public/allowlist builders are implemented. The generic adapter now synthesizes calldata for detected public mint signatures, uses the connected wallet for address-taking variants, and calculates native-currency value from the detected unit price. Unit coverage verifies quantity validation, calldata, wallet recipients, total value, and insufficient-funds explanations. The simulation and gas slice now provides a mandatory pre-send `eth_call` gate, estimation, low/standard/fast presets, EIP-1559 and legacy fallback pricing, retryable timeout classification, and fee ceilings.
 
 **Deliverables**
 - `PreparedMint` builders for Seadrop public/allowlist, OpenSea Drop, generic, Scatter.
-- Simulation gate + error decoding (`explainError` per adapter).
-- Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings.
+- [x] Simulation gate + error decoding (`explainError` per adapter). *(`simulateMintTransaction` performs `call` before `estimateGas` and classifies reverts, insufficient funds, and RPC failures.)*
+- [x] Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings. *(`estimateMintGas` supports low/standard/fast presets and aborts when a proposed fee exceeds `feeCeilingWei`.)*
 - Price protection (auto, max-unit, max-total, free, off).
 - Quote endpoint + single-use quotes.
 - Vault wallet generate/import/export (KMS envelope encryption).
