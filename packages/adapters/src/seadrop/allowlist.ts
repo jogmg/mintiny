@@ -128,10 +128,7 @@ export function resolveAllowlistWallet(
   };
 }
 
-type JsonFetch = (
-  url: string,
-  init?: { headers?: Record<string, string>; signal?: unknown },
-) => Promise<{
+type JsonFetch = (url: string) => Promise<{
   ok: boolean;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
@@ -147,26 +144,31 @@ export async function fetchAllowlistPayload(
     const path = url.slice('ipfs://'.length).replace(/^\/+/, '');
     for (const gateway of gateways) {
       const payload = await fetchAllowlistJson(fetchImpl, `${gateway.replace(/\/+$/, '')}/${path}`);
-      if (payload !== null) return payload;
+      if (payload) return payload;
     }
     return null;
   }
 
-  if (!/^https:\/\//i.test(url)) return null;
-  return fetchAllowlistJson(fetchImpl, url);
+  const response = await fetchImpl(url);
+  if (!response.ok) return null;
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return null;
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 async function fetchAllowlistJson(fetchImpl: JsonFetch, url: string): Promise<unknown | null> {
+  const response = await fetchImpl(url);
+  if (!response.ok) return null;
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return null;
+  const text = await response.text();
   try {
-    const response = await fetchImpl(url, {
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return null;
-    const length = Number(response.headers.get('content-length') ?? 0);
-    if (length > MAX_ALLOWLIST_BYTES) return null;
-    const text = await response.text();
-    if (text.length > MAX_ALLOWLIST_BYTES) return null;
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text);
   } catch {
     return null;
   }
