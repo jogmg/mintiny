@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  OpenSeaAuthError,
   OpenSeaSessionClient,
   buildOpenSeaSiweChallenge,
   formatOpenSeaSiweText,
@@ -19,7 +18,20 @@ function response(body: unknown, init: { status?: number; cookies?: string[] } =
 }
 
 function client(fetchImpl: typeof globalThis.fetch, apiKey = 'test-key') {
-  return new OpenSeaSessionClient({ apiUrl: BASE, apiKey, fetch: fetchImpl });
+  return new OpenSeaSessionClient({ apiUrl: BASE, apiKey, fetch: fetchImpl, retryDelayMs: 0 });
+}
+
+function entitlementResponse() {
+  return response(
+    {
+      error: {
+        message: 'Requested scopes exceed account entitlement',
+        status: 'BAD_REQUEST',
+        code: 400,
+      },
+    },
+    { status: 400 },
+  );
 }
 
 describe('OpenSea SIWE message', () => {
@@ -105,19 +117,29 @@ describe('OpenSeaSessionClient', () => {
     expect((init?.headers as Record<string, string>).cookie).toContain('__cf_bm=cf');
   });
 
-  it('turns the scope entitlement rejection into a clear, non-retryable error', async () => {
-    const fetch = vi.fn(async () =>
-      response(
-        {
-          error: {
-            message: 'Requested scopes exceed account entitlement',
-            status: 'BAD_REQUEST',
-            code: 400,
-          },
-        },
-        { status: 400 },
-      ),
-    );
+  it('retries the transient scope entitlement rejection', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(entitlementResponse())
+      .mockResolvedValueOnce(
+        response({
+          id: 'pat-1',
+          scopes: ['read:eligibility'],
+          token: 'opaque-pat',
+          expiresAt: '2027-01-06T12:00:00Z',
+        }),
+      );
+
+    const pat = await client(fetch as unknown as typeof globalThis.fetch).createScopedToken({
+      cookies: { access_token: 'session' },
+    });
+
+    expect(pat.token).toBe('opaque-pat');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('turns a persistent scope entitlement rejection into a clear error', async () => {
+    const fetch = vi.fn(async () => entitlementResponse());
 
     await expect(
       client(fetch as unknown as typeof globalThis.fetch).createScopedToken({
@@ -128,11 +150,7 @@ describe('OpenSeaSessionClient', () => {
       entitlement: true,
       code: 'OPENSEA_ENTITLEMENT_REQUIRED',
     });
-    await expect(
-      client(fetch as unknown as typeof globalThis.fetch).createScopedToken({
-        cookies: { access_token: 'session' },
-      }),
-    ).rejects.toBeInstanceOf(OpenSeaAuthError);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it('creates and exchanges a scoped token', async () => {

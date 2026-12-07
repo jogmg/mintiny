@@ -158,6 +158,19 @@ export interface OpenSeaSessionClientOptions {
   apiKey?: string;
   fetch?: typeof globalThis.fetch;
   userAgent?: string;
+  /**
+   * OpenSea provisions scope entitlements for a freshly signed-in wallet
+   * asynchronously, so the first PAT request can be rejected with
+   * "Requested scopes exceed account entitlement" even when the wallet is
+   * entitled. Retry that specific rejection with a short backoff.
+   */
+  retryDelayMs?: number;
+}
+
+const MAX_SCOPED_TOKEN_ATTEMPTS = 3;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 interface AuthErrorBody {
@@ -187,12 +200,14 @@ export class OpenSeaSessionClient {
   private readonly apiKey?: string;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly userAgent: string;
+  private readonly retryDelayMs: number;
 
   constructor(options: OpenSeaSessionClientOptions) {
     this.apiUrl = options.apiUrl.replace(/\/+$/, '');
     this.apiKey = options.apiKey;
     this.fetchImpl = options.fetch ?? globalThis.fetch;
     this.userAgent = options.userAgent ?? 'Mintiny/0.1';
+    this.retryDelayMs = options.retryDelayMs ?? 750;
   }
 
   async requestNonce(): Promise<{ nonce: string; cookies: OpenSeaCookieJar }> {
@@ -259,35 +274,58 @@ export class OpenSeaSessionClient {
     label?: string;
     expiresInDays?: number;
   }): Promise<OpenSeaScopedToken> {
-    const response = await this.fetchImpl(`${this.apiUrl}/auth/tokens`, {
-      method: 'POST',
-      headers: this.headers({
-        'content-type': 'application/json',
-        cookie: toCookieHeader(input.cookies),
-      }, false),
-      body: JSON.stringify({
-        label: input.label ?? 'mintiny-eligibility',
-        scopes: input.scopes ?? ['read:eligibility'],
-        expiresInDays: input.expiresInDays ?? 30,
-      }),
+    const body = JSON.stringify({
+      label: input.label ?? 'mintiny-eligibility',
+      scopes: input.scopes ?? ['read:eligibility'],
+      expiresInDays: input.expiresInDays ?? 30,
     });
-    const body = await this.json(response);
-    if (!response.ok) {
-      const message = authErrorMessage(
+
+    let response: Response | undefined;
+    let payload: unknown;
+    for (let attempt = 1; attempt <= MAX_SCOPED_TOKEN_ATTEMPTS; attempt += 1) {
+      response = await this.fetchImpl(`${this.apiUrl}/auth/tokens`, {
+        method: 'POST',
+        headers: this.headers({
+          'content-type': 'application/json',
+          cookie: toCookieHeader(input.cookies),
+        }, false),
         body,
+      });
+      payload = await this.json(response);
+
+      if (response.ok) break;
+
+      const message = authErrorMessage(
+        payload,
         `OpenSea token creation failed with status ${response.status}`,
       );
       const entitlement = response.status === 400 && isEntitlementMessage(message);
+      const canRetry = entitlement && attempt < MAX_SCOPED_TOKEN_ATTEMPTS;
+      if (!canRetry) {
+        throw new OpenSeaAuthError(
+          entitlement
+            ? 'This OpenSea account is not entitled to read drop eligibility. Verify with an OpenSea account that can use drop eligibility, then try again.'
+            : message,
+          response.status,
+          entitlement ? 'OPENSEA_ENTITLEMENT_REQUIRED' : 'OPENSEA_AUTH_FAILED',
+          entitlement,
+        );
+      }
+
+      // New OpenSea accounts can need a moment before `read:eligibility`
+      // becomes available, so back off briefly and retry the same session.
+      await delay(this.retryDelayMs * attempt);
+    }
+
+    if (!response?.ok) {
       throw new OpenSeaAuthError(
-        entitlement
-          ? 'This OpenSea account is not entitled to read drop eligibility. Verify with an OpenSea account that can use drop eligibility, then try again.'
-          : message,
-        response.status,
-        entitlement ? 'OPENSEA_ENTITLEMENT_REQUIRED' : 'OPENSEA_AUTH_FAILED',
-        entitlement,
+        'OpenSea token creation failed',
+        response?.status ?? 0,
+        'OPENSEA_AUTH_FAILED',
       );
     }
-    const token = body as OpenSeaScopedToken | null;
+
+    const token = payload as OpenSeaScopedToken | null;
     if (!token?.token) {
       throw new OpenSeaAuthError(
         'OpenSea did not return a scoped token',
