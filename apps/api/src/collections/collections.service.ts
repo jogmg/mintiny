@@ -267,6 +267,7 @@ export class CollectionsService {
             maxPerWallet: stage.maxPerWallet,
             supply: stage.supply,
             allowlistCount: stage.allowlistCount,
+            ...(stage.raw !== undefined ? { raw: stage.raw } : {}),
           })),
         )
       : [];

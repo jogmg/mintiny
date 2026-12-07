@@ -6,6 +6,9 @@ import type {
   ResolvedCollection,
   TargetHint,
 } from '../types';
+import { fetchScatterInviteLists, isScatterPublicList } from './eligibility';
+
+const DEFAULT_SCATTER_API_URL = 'https://api.scatter.art/v1';
 
 interface ScatterPayload {
   name?: string;
@@ -101,10 +104,9 @@ export class ScatterAdapter implements MintAdapter {
   async resolve(hint: TargetHint, ctx: AdapterContext): Promise<ResolvedCollection | null> {
     if (!hint.slug || ctx.features?.scatter === false) return null;
 
-    const base = ctx.scatter?.apiUrl ?? 'https://scatter.art/api';
+    const base = ctx.scatter?.apiUrl ?? DEFAULT_SCATTER_API_URL;
     const candidates = [
-      `${base.replace(/\/$/, '')}/collections/${encodeURIComponent(hint.slug)}`,
-      `${base.replace(/\/$/, '')}/v1/collections/${encodeURIComponent(hint.slug)}`,
+      `${base.replace(/\/$/, '')}/collection/${encodeURIComponent(hint.slug)}`,
     ];
 
     for (const url of candidates) {
@@ -162,6 +164,38 @@ export class ScatterAdapter implements MintAdapter {
           currency,
           ...(stage.max_per_wallet ? { maxPerWallet: stage.max_per_wallet } : {}),
           raw: stage,
+        }),
+      );
+      return makeDrop({
+        platform: 'scatter',
+        platformRef: collection.slug,
+        stages,
+        capability: 'best-effort',
+        raw,
+      });
+    }
+
+    const apiUrl = ctx.scatter?.apiUrl ?? DEFAULT_SCATTER_API_URL;
+    const lists = collection.slug
+      ? await fetchScatterInviteLists({ fetch: ctx.fetch, apiUrl, slug: collection.slug })
+      : [];
+
+    if (lists.length > 0) {
+      const stages = lists.map((list, index) =>
+        makeStage({
+          index,
+          type: isScatterPublicList(list) ? 'public' : 'allowlist',
+          label: list.name,
+          ...(list.startTime ? { startTime: list.startTime } : {}),
+          ...(list.endTime ? { endTime: list.endTime } : {}),
+          priceWei: list.priceWei,
+          currency: {
+            symbol: list.currencySymbol,
+            ...(list.currencyAddress ? { address: list.currencyAddress } : {}),
+            decimals: list.priceDecimals,
+          },
+          ...(list.walletLimit !== undefined ? { maxPerWallet: list.walletLimit } : {}),
+          raw: list.raw,
         }),
       );
       return makeDrop({

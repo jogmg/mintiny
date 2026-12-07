@@ -94,7 +94,7 @@ export const envSchema = z
     OS_HASH_MINT_TIMELINE: optionalString,
     OS_HASH_DROP_ELIGIBILITY: optionalString,
     OS_HASH_MINT_QUERY: optionalString,
-    SCATTER_API_URL: z.string().url().default('https://scatter.art/api'),
+    SCATTER_API_URL: z.string().url().default('https://api.scatter.art/v1'),
     IPFS_GATEWAYS: z.string().default('https://ipfs.io/ipfs/,https://cloudflare-ipfs.com/ipfs/'),
 
     DISCORD_TOKEN: optionalString,

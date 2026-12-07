@@ -1,5 +1,4 @@
 import { Controller, Param, Post, Body, UseGuards } from '@nestjs/common';
-import { AppError } from '@mintiny/core';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../common/decorators';
 import type { AuthUser } from '../auth/auth.types';

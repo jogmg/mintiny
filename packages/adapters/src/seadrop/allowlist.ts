@@ -16,8 +16,6 @@ export interface AllowlistResolution {
   memberCount?: number;
 }
 
-const MAX_ALLOWLIST_BYTES = 20 * 1024 * 1024;
-
 function isAddress(value: unknown): value is `0x${string}` {
   return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/i.test(value);
 }

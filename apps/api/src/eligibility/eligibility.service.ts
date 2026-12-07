@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   fetchAllowlistPayload,
+  fetchScatterEligibleLists,
   resolveAllowlistWallet,
   SEADROP_ABI,
   SEADROP_STANDARD_ADDRESS,
@@ -11,7 +12,7 @@ import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
 import { Drop, EligibilityCheck, NftCollection, Stage, type StageDoc } from '@mintiny/db';
 import type IORedis from 'ioredis';
-import { parseAbiItem, type Hex } from 'viem';
+import { parseAbiItem } from 'viem';
 import { ENV } from '../config/env';
 import { REDIS } from '../redis/redis.module';
 
@@ -72,6 +73,8 @@ export class EligibilityService {
             collection.contract.toLowerCase() as `0x${string}`,
             stage,
             wallet as `0x${string}`,
+            collection.platform,
+            collection.slug,
           ),
         );
       }
@@ -104,6 +107,8 @@ export class EligibilityService {
     contract: `0x${string}`,
     stage: StageDoc,
     wallet: `0x${string}`,
+    platform?: 'opensea' | 'seadrop' | 'scatter' | 'manifold' | 'zora' | 'generic',
+    slug?: string,
   ): Promise<EligibilityResult> {
     const cacheKey = `elig:v1:${chain}:${contract}:${stage._id}:${wallet}`;
     const cached = await this.redis.get(cacheKey).catch(() => null);
@@ -131,7 +136,11 @@ export class EligibilityService {
         checkedAt: new Date().toISOString(),
       };
     } else if (stage.type === 'allowlist') {
-      result = await this.checkAllowlist(chain, contract, stage, wallet);
+      if (platform === 'scatter') {
+        result = await this.checkScatterAllowlist(stage, wallet, slug);
+      } else {
+        result = await this.checkAllowlist(chain, contract, stage, wallet);
+      }
     } else if (stage.type === 'signed' || stage.type === 'gtd') {
       result = {
         wallet,
@@ -243,7 +252,7 @@ export class EligibilityService {
       }
 
       const payload = await fetchAllowlistPayload(
-        globalThis.fetch,
+        (url) => globalThis.fetch(url),
         uri,
         this.env.IPFS_GATEWAYS.split(',')
           .map((item) => item.trim())
@@ -318,6 +327,72 @@ export class EligibilityService {
     }
   }
 
+  private async checkScatterAllowlist(
+    stage: StageDoc,
+    wallet: `0x${string}`,
+    slug?: string,
+  ): Promise<EligibilityResult> {
+    const checkedAt = new Date().toISOString();
+    const publicFallback = (await Stage.exists({ dropId: stage.dropId, type: 'public' })) != null;
+
+    if (!slug) {
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'unknown',
+        priceWei: stage.priceWei,
+        ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+        reason: 'The Scatter collection slug is missing',
+        confidence: 'inferred',
+        publicFallback,
+        checkedAt,
+      };
+    }
+
+    const resolution = await fetchScatterEligibleLists({
+      fetch: globalThis.fetch,
+      apiUrl: this.env.SCATTER_API_URL,
+      slug,
+      wallet,
+      ...(scatterListId(stage) ? { stageListId: scatterListId(stage) } : {}),
+    });
+
+    if (resolution.eligible) {
+      return {
+        wallet,
+        stageId: stage._id,
+        stage: stage.label,
+        result: 'eligible',
+        priceWei: resolution.priceWei ?? stage.priceWei,
+        ...(resolution.maxMintable !== undefined
+          ? { maxMintable: resolution.maxMintable }
+          : stage.maxPerWallet !== undefined
+            ? { maxMintable: stage.maxPerWallet }
+            : {}),
+        reason: resolution.reason,
+        confidence: 'authenticated',
+        publicFallback,
+        checkedAt,
+      };
+    }
+
+    return {
+      wallet,
+      stageId: stage._id,
+      stage: stage.label,
+      result: 'ineligible',
+      priceWei: stage.priceWei,
+      ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
+      reason: publicFallback
+        ? `${resolution.reason}; the public stage may still be available`
+        : `${resolution.reason}; no public fallback stage is available`,
+      confidence: 'inferred',
+      publicFallback,
+      checkedAt,
+    };
+  }
+
   private async readAllowlistUri(
     client: ReturnType<typeof createChainClient>,
     contract: `0x${string}`,
@@ -336,4 +411,11 @@ export class EligibilityService {
     if (!latest?.args?.allowListURI) return undefined;
     return latest.args.allowListURI;
   }
+}
+
+function scatterListId(stage: StageDoc): string | undefined {
+  const raw = stage.raw;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const id = (raw as Record<string, unknown>).id;
+  return typeof id === 'string' && id.length > 0 ? id : undefined;
 }

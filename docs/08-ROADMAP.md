@@ -106,7 +106,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - Bulk eligibility endpoint + progress events (50 wallets).
 - Token-gated stages marked unverified with explanation.
 
-**Progress (2026-12-06):** SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, and drop-detail UI are implemented; OpenSea SIWE and Scatter list checks remain.
+**Progress (2026-12-07):** SeaDrop Merkle allowlist proof resolution, 60-second eligibility cache, authenticated/bulk API, drop-detail UI, and Scatter invite-list checks are implemented; OpenSea SIWE and authenticated eligibility remain. Scatter stages are built from the live `eligible-invite-lists` endpoint, prices are converted from decimal `token_price`/`decimals` to wei, and `wallet_limit=4294967295` is treated as unlimited.
 
 **Exit criteria**
 - A known allowlisted wallet shows eligible with the correct price and max.

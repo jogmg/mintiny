@@ -88,5 +88,15 @@ export {
 export { MINT_CANDIDATES, PRICE_FUNCTIONS, type MintCandidate } from './generic/abi';
 export { createViemReader } from './viem-reader';
 export { ScatterAdapter } from './scatter/adapter';
+export {
+  decimalToWei,
+  fetchScatterEligibleLists,
+  fetchScatterInviteLists,
+  isScatterPublicList,
+  parseScatterInviteLists,
+  resolveScatterEligibleWallet,
+  type ScatterEligibleListResolution,
+  type ScatterInviteList,
+} from './scatter/eligibility';
 export { ManifoldAdapter } from './manifold/adapter';
 export { ZoraAdapter } from './zora/adapter';
