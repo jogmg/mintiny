@@ -142,7 +142,7 @@ export async function fetchAllowlistPayload(
   uri: string,
   gateways: readonly string[] = ['https://ipfs.io/ipfs/', 'https://cloudflare-ipfs.com/ipfs/'],
 ): Promise<unknown | null> {
-  let url = uri.trim();
+  const url = uri.trim();
   if (url.startsWith('ipfs://')) {
     const path = url.slice('ipfs://'.length).replace(/^\/+/, '');
     for (const gateway of gateways) {
