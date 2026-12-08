@@ -15,6 +15,7 @@ import {
   explorerTxUrl,
   getChain,
   isChainKey,
+  MintFeeCeilingExceededError,
   resolveRpcUrl,
   simulateMintTransaction,
   type ChainKey,
@@ -90,6 +91,14 @@ interface StoredPreparedMint {
   value: bigint;
 }
 
+interface ExternalTransaction {
+  from?: string;
+  to?: string | null;
+  value?: bigint;
+  input?: string;
+  chainId?: number | null;
+}
+
 @Injectable()
 export class MintsService {
   private readonly logger = new Logger('MintsService');
@@ -104,6 +113,7 @@ export class MintsService {
   async createQuote(userId: string, input: CreateQuoteInput): Promise<MintQuoteView> {
     const protectionInput = input.protection ?? { mode: 'auto' as const };
     const gasPreset = input.gasPreset ?? 'standard';
+    const feeCeilingWei = this.env.MINT_FEE_CEILING_WEI;
 
     const stage = await Stage.findById(input.stageId);
     if (!stage)
@@ -203,16 +213,24 @@ export class MintsService {
       throw new AppError(code, simulation.message, { retryable: simulation.retryable });
     }
 
-    const gas = await estimateMintGas(
-      client,
-      {
-        account: wallet.address as `0x${string}`,
-        to: prepared.to,
-        data: prepared.data,
-        value: prepared.value,
-      },
-      { preset: gasPreset },
-    );
+    let gas: Awaited<ReturnType<typeof estimateMintGas>>;
+    try {
+      gas = await estimateMintGas(
+        client,
+        {
+          account: wallet.address as `0x${string}`,
+          to: prepared.to,
+          data: prepared.data,
+          value: prepared.value,
+        },
+        {
+          preset: gasPreset,
+          ...(feeCeilingWei !== undefined ? { feeCeilingWei } : {}),
+        },
+      );
+    } catch (error) {
+      this.throwGasError(error);
+    }
 
     const expiresAt = new Date(Date.now() + QUOTE_TTL_SECONDS * 1000);
     const quote = await Quote.create({
@@ -361,10 +379,23 @@ export class MintsService {
         });
       }
 
-      const gas = await estimateMintGas(client, {
-        account: wallet.address as `0x${string}`,
-        ...transaction,
-      });
+      let gas: Awaited<ReturnType<typeof estimateMintGas>>;
+      try {
+        gas = await estimateMintGas(
+          client,
+          {
+            account: wallet.address as `0x${string}`,
+            ...transaction,
+          },
+          {
+            ...(this.env.MINT_FEE_CEILING_WEI !== undefined
+              ? { feeCeilingWei: this.env.MINT_FEE_CEILING_WEI }
+              : {}),
+          },
+        );
+      } catch (error) {
+        this.throwGasError(error);
+      }
       const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
       const privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
       const account = privateKeyToAccount(privateKey);
@@ -517,7 +548,29 @@ export class MintsService {
       }
     }
 
+    if (execution.status === 'confirmed') {
+      await this.burnWalletAfterMint(execution);
+    }
+
     return this.executionView(execution);
+  }
+
+  private async burnWalletAfterMint(execution: MintExecutionDoc): Promise<void> {
+    if (execution.status !== 'confirmed') return;
+
+    try {
+      const wallet = await Wallet.findById(execution.walletId);
+      if (!wallet || wallet.userId !== execution.userId || !wallet.burnAfterMint) return;
+      if (wallet.custody !== 'generated' && wallet.custody !== 'imported') return;
+
+      await Wallet.deleteOne({ _id: wallet._id, userId: execution.userId });
+      this.logger.log(`Burned vault wallet ${wallet._id} after a confirmed mint`);
+    } catch (error) {
+      this.logger.warn('Could not burn a vault wallet after mint', {
+        walletId: execution.walletId,
+        error: String(error),
+      });
+    }
   }
 
   private async saveReceipt(
@@ -582,6 +635,18 @@ export class MintsService {
       data: prepared.data as `0x${string}`,
       value: BigInt(prepared.value),
     };
+  }
+
+  private throwGasError(error: unknown): never {
+    if (error instanceof MintFeeCeilingExceededError) {
+      throw new AppError('FEE_ABOVE_LIMIT', error.message, {
+        details: {
+          proposedFeeWei: error.proposedFeeWei.toString(),
+          ceilingWei: error.ceilingWei.toString(),
+        },
+      });
+    }
+    throw error;
   }
 
   private chainClient(chain: ChainKey) {
@@ -712,7 +777,10 @@ export class MintsService {
     }).lean<MintExecutionDoc>();
     if (existing?.txHash) return this.executionView(existing);
 
-    const quote = await this.consumeQuote(userId, input.quoteId);
+    const quote = await Quote.findOne({ _id: input.quoteId, userId }).lean<QuoteDoc>();
+    if (!quote) throw new AppError('NOT_FOUND', 'Quote not found');
+    if (quote.consumedAt) throw new AppError('CONFLICT', 'Quote has already been used');
+    if (quote.expiresAt <= new Date()) throw new AppError('CONFLICT', 'Quote has expired');
     if (!quote.simulationOk || !quote.prepared) {
       throw new AppError('CONFLICT', 'Quote has no executable simulated transaction');
     }
@@ -736,6 +804,24 @@ export class MintsService {
     }
 
     const transaction = this.preparedTransaction(quote.prepared, wallet.address, collection.chain);
+    assertPriceProtection({
+      protection: quote.protection as PriceProtection,
+      quantity: quote.quantity,
+      unitPriceWei: stage.priceWei,
+      actualValueWei: transaction.value,
+    });
+
+    const client = this.chainClient(collection.chain);
+    const submitted = await client
+      .getTransaction({ hash: input.txHash as Hex })
+      .catch(() => null);
+    if (!submitted) {
+      throw new AppError('CONFLICT', 'The transaction was not found on the expected chain');
+    }
+    this.assertExternalTransaction(submitted, transaction, wallet.address, collection.chain);
+
+    await this.consumeQuote(userId, input.quoteId);
+
     const execution = await MintExecution.create({
       userId,
       quoteId: quote._id,
@@ -753,7 +839,7 @@ export class MintsService {
     });
 
     try {
-      const receipt = await this.chainClient(collection.chain).waitForTransactionReceipt({
+      const receipt = await client.waitForTransactionReceipt({
         hash: input.txHash as Hex,
         timeout: this.env.RPC_TIMEOUT_MS * 8,
       });
@@ -763,6 +849,34 @@ export class MintsService {
     }
 
     return this.getExecution(userId, execution._id);
+  }
+
+  private assertExternalTransaction(
+    submitted: ExternalTransaction,
+    prepared: StoredPreparedMint,
+    walletAddress: string,
+    chain: ChainKey,
+  ): void {
+    const expectedChainId = getChain(chain).chain.id;
+    if (
+      submitted.chainId !== undefined &&
+      submitted.chainId !== null &&
+      submitted.chainId !== expectedChainId
+    ) {
+      throw new AppError('CONFLICT', 'The transaction was broadcast on a different chain');
+    }
+    if (!submitted.from || submitted.from.toLowerCase() !== walletAddress.toLowerCase()) {
+      throw new AppError('CONFLICT', 'The transaction sender does not match the quoted wallet');
+    }
+    if (!submitted.to || submitted.to.toLowerCase() !== prepared.to.toLowerCase()) {
+      throw new AppError('CONFLICT', 'The transaction target does not match the quote');
+    }
+    if ((submitted.value ?? 0n) !== prepared.value) {
+      throw new AppError('CONFLICT', 'The transaction value does not match the quote');
+    }
+    if ((submitted.input ?? '0x').toLowerCase() !== prepared.data.toLowerCase()) {
+      throw new AppError('CONFLICT', 'The transaction calldata does not match the quote');
+    }
   }
 
   private async decryptWalletKey(wallet: WalletDoc, aad: string): Promise<string> {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { decodeFunctionData } from 'viem';
 import type { AdapterContext, ChainReader } from '../types';
 import { SeadropAdapter } from './adapter';
-import { ZERO_MERKLE_ROOT } from './abi';
+import { SEADROP_MINT_ABI, ZERO_MERKLE_ROOT } from './abi';
 import { allowlistAddressLeaf } from './allowlist';
 
 const CONTRACT = '0x0000000000000000000000000000000000000001' as const;
@@ -14,6 +15,8 @@ function makeContext(
     root?: string;
     signers?: string[];
     tokenGated?: string[];
+    publicDrop?: readonly unknown[];
+    blockTime?: number;
   } = {},
 ): AdapterContext {
   const reader: ChainReader = {
@@ -22,7 +25,7 @@ function makeContext(
         case 'getMintStats':
           return [0n, 100n, 10000n];
         case 'getPublicDrop':
-          return [300000000000000n, 1000, 2000, 20, 0, false];
+          return overrides.publicDrop ?? [300000000000000n, 1000, 2000, 20, 0, false];
         case 'getAllowListMerkleRoot':
           return overrides.root ?? ZERO_MERKLE_ROOT;
         case 'getSigners':
@@ -47,7 +50,7 @@ function makeContext(
       return { data: '0x' };
     },
     async getBlockTimestamp() {
-      return 1_000;
+      return overrides.blockTime ?? 1_000;
     },
   };
 
@@ -193,5 +196,99 @@ describe('SeadropAdapter', () => {
         },
       }),
     ).rejects.toThrow('Wallet is not in the allowlist');
+  });
+
+  it('uses the allowlist stage window instead of the public window', async () => {
+    const adapter = new SeadropAdapter();
+    const leaf = allowlistAddressLeaf(OWNER);
+    const ctx = makeContext({
+      root: leaf,
+      publicDrop: [300000000000000n, 0, 500, 20, 0, false],
+    });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+    const stage = drop.stages.find((candidate) => candidate.type === 'allowlist')!;
+
+    const prepared = await adapter.buildMint?.({
+      collection: collection!,
+      drop,
+      stage: {
+        ...stage,
+        startTime: new Date(900_000),
+        endTime: new Date(1_100_000),
+      },
+      wallet: OWNER,
+      quantity: 1,
+      ctx,
+      session: {
+        platform: 'seadrop',
+        raw: { allowList: [{ address: OWNER, proof: [], mintPrice: '300000000000000' }] },
+      },
+    });
+
+    expect(prepared?.description).toBe('seadrop mintAllowList × 1');
+  });
+
+  it('uses signed allowlist mint params when the payload provides them', async () => {
+    const adapter = new SeadropAdapter();
+    const leaf = allowlistAddressLeaf(OWNER);
+    const ctx = makeContext({ root: leaf });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+    const stage = drop.stages.find((candidate) => candidate.type === 'allowlist')!;
+
+    const prepared = await adapter.buildMint?.({
+      collection: collection!,
+      drop,
+      stage,
+      wallet: OWNER,
+      quantity: 1,
+      ctx,
+      session: {
+        platform: 'seadrop',
+        raw: {
+          allowList: [
+            {
+              address: OWNER,
+              proof: [],
+              mintParams: {
+                mintPrice: '123',
+                maxTotalMintableByWallet: 2,
+                startTime: 1,
+                endTime: 2,
+                dropStageIndex: 7,
+                maxTokenSupplyForStage: 99,
+                feeBps: 0,
+                restrictFeeRecipients: false,
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(prepared?.value).toBe(123n);
+    const decoded = decodeFunctionData({
+      abi: SEADROP_MINT_ABI,
+      data: prepared!.data,
+    }) as { functionName: string; args: readonly unknown[] };
+
+    expect(decoded.functionName).toBe('mintAllowList');
+    expect(decoded.args[4]).toMatchObject({
+      mintPrice: 123n,
+      maxTotalMintableByWallet: 2n,
+      startTime: 1n,
+      endTime: 2n,
+      dropStageIndex: 7n,
+      maxTokenSupplyForStage: 99n,
+      feeBps: 0n,
+      restrictFeeRecipients: false,
+    });
   });
 });

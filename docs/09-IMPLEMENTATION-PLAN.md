@@ -207,12 +207,12 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Planned (Phase 3) |
 | M-04 | Generic builder | `adapters/src/generic/adapter.ts` | Args synthesis, value | ✅ Implemented |
 | M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Planned (Phase 3) |
-| M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, fee ceilings) |
+| M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, `MINT_FEE_CEILING_WEI` wired into quote and execution) |
 | M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ✅ Implemented (`createPriceProtection`, `lockPriceProtection`, `evaluatePriceProtection`, `assertPriceProtection`; 5 unit tests cover auto-lock, unit/total caps, free/off, breach details, and validation) |
-| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + tests done; import/export, KMS providers, rotation pending) |
-| M-09 | Quote endpoint | `apps/api/src/mints` | Single-use, 60 s TTL | ✅ Implemented (`POST /v1/mints/quote`, `GET /v1/quotes/:id`, atomic consumption, simulation/gas/protection, 60-second Mongo + Redis TTL) |
-| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ⬜ Planned (Phase 3) |
-| M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ⬜ Planned (Phase 3) |
+| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + AWS/GCP KMS providers used by generated/imported wallets and OpenSea sessions; key export/rotation pending) |
+| M-09 | Quote endpoint | `apps/api/src/mints` | Single-use, 60 s TTL | ✅ Implemented (`POST /v1/mints/quote`, `GET /v1/quotes/:id`, atomic consumption, simulation/gas/protection, fee ceiling, 60-second Mongo + Redis TTL) |
+| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ✅ Implemented (atomic consumption, re-simulation, local signing, verified external broadcasts, bounded fan-out, receipt recovery, burn-after-mint) |
+| M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ✅ Implemented (vault/external wallet selection, quote summary, confirmation, live receipt page) |
 
 ### 4.6 Jobs/scheduler
 

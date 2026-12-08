@@ -56,6 +56,11 @@ const chainIds: Record<string, number> = {
   polygon: 137,
   arbitrum: 42161,
   optimism: 10,
+  zora: 7777777,
+  bsc: 56,
+  avalanche: 43114,
+  bera: 80094,
+  ink: 57073,
 };
 
 export function MintPanel({

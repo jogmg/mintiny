@@ -12,6 +12,25 @@ import { EligibilityService } from './eligibility.service';
 export class EligibilityController {
   constructor(private readonly eligibility: EligibilityService) {}
 
+  @Post(':dropId/eligibility')
+  async check(
+    @Param() params: unknown,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const { dropId } = parseInput(eligibilityDropParamsSchema, params);
+    const input = parseInput(eligibilityCheckSchema, body ?? {});
+    const wallets = input.wallets?.map((wallet) => wallet.toLowerCase()) as
+      `0x${string}`[] | undefined;
+
+    return this.eligibility.check(
+      dropId,
+      input.stageId,
+      wallets?.length ? wallets : [],
+      wallets?.length ? undefined : user.address,
+    );
+  }
+
   @Post(':dropId/eligibility-stream')
   async checkStream(
     @Param() params: unknown,

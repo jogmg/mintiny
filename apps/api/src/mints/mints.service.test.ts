@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MintFeeCeilingExceededError } from '@mintiny/chains';
 
 const mocks = vi.hoisted(() => ({
   Drop: { findById: vi.fn() },
   NftCollection: { findById: vi.fn() },
   Stage: { findById: vi.fn() },
-  Wallet: { findOne: vi.fn() },
+  Wallet: { findOne: vi.fn(), findById: vi.fn(), deleteOne: vi.fn() },
   Quote: {
     create: vi.fn(),
     find: vi.fn(),
@@ -145,6 +146,8 @@ describe('MintsService execution lifecycle', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     executionRecord = null;
+    mocks.Wallet.findById.mockResolvedValue(null);
+    mocks.Wallet.deleteOne.mockResolvedValue({ deletedCount: 0 });
   });
 
   function setupExecution(stagePriceWei = '1000000000000000') {
@@ -322,5 +325,185 @@ describe('MintsService execution lifecycle', () => {
         },
       },
     ]);
+  });
+
+  it('applies the configured fee ceiling when estimating execution gas', async () => {
+    setupExecution();
+    const service = new MintsService({ ...env(), MINT_FEE_CEILING_WEI: 123n } as never, redis());
+
+    await service.executeQuote('user_1', 'quote_1');
+
+    expect(mocks.estimateMintGas).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      { feeCeilingWei: 123n },
+    );
+  });
+
+  it('maps a fee-ceiling breach to FEE_ABOVE_LIMIT', async () => {
+    setupExecution();
+    mocks.estimateMintGas.mockRejectedValue(new MintFeeCeilingExceededError(200n, 100n));
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'FEE_ABOVE_LIMIT',
+    });
+    expect(mocks.createWalletClient).not.toHaveBeenCalled();
+  });
+
+  it('burns a vault wallet after a confirmed mint when requested', async () => {
+    setupExecution();
+    mocks.Wallet.findById.mockResolvedValue({
+      _id: 'wallet_1',
+      userId: 'user_1',
+      burnAfterMint: true,
+      custody: 'generated',
+    });
+    const service = new MintsService(env(), redis());
+
+    await service.executeQuote('user_1', 'quote_1');
+
+    expect(mocks.Wallet.deleteOne).toHaveBeenCalledWith({
+      _id: 'wallet_1',
+      userId: 'user_1',
+    });
+  });
+});
+
+describe('MintsService external broadcast', () => {
+  const walletAddress = '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf';
+  const txHash = `0x${'b'.repeat(64)}`;
+  const receipt = { status: 'success' as const, blockNumber: 456n, gasUsed: 30_000n };
+  const prepared = {
+    chainId: 8453,
+    to: '0x1111111111111111111111111111111111111111' as const,
+    data: '0x1234' as const,
+    value: 2000000000000000n,
+  };
+
+  const env = () =>
+    ({
+      KMS_PROVIDER: 'local',
+      MASTER_KEY: Buffer.alloc(32, 7).toString('base64'),
+      RPC_TIMEOUT_MS: 15_000,
+      MINT_CONCURRENCY: 2,
+    }) as never;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    executionRecord = null;
+    mocks.Wallet.findById.mockResolvedValue(null);
+    mocks.Wallet.deleteOne.mockResolvedValue({ deletedCount: 0 });
+  });
+
+  function setupExternal(transaction: Record<string, unknown>) {
+    mocks.Quote.findOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(
+        quote({
+          prepared: {
+            chainId: prepared.chainId,
+            to: prepared.to,
+            data: prepared.data,
+            value: prepared.value.toString(),
+          },
+        }),
+      ),
+    });
+    mocks.Quote.findOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(quote({ consumedAt: new Date() })),
+    });
+    mocks.Drop.findById.mockResolvedValue({ _id: 'drop_1', collectionId: 'collection_1' });
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'collection_1',
+      chain: 'base',
+      contract: prepared.to,
+    });
+    mocks.Stage.findById.mockResolvedValue(stage());
+    mocks.Wallet.findOne.mockReturnValue({
+      lean: vi.fn().mockResolvedValue({
+        _id: 'wallet_1',
+        userId: 'user_1',
+        address: walletAddress,
+        custody: 'external',
+        chainScope: [],
+      }),
+    });
+    mocks.MintExecution.findOne.mockReturnValue({
+      lean: vi.fn().mockImplementation(async () => executionRecord),
+    });
+    mocks.MintExecution.create.mockImplementation(async (input: Record<string, unknown>) => {
+      executionRecord = { _id: 'execution_ext', ...input };
+      return executionRecord;
+    });
+    mocks.MintExecution.updateOne.mockImplementation(
+      async (_filter: unknown, update: { $set: Record<string, unknown> }) => {
+        if (executionRecord) Object.assign(executionRecord, update.$set);
+        return { modifiedCount: 1 };
+      },
+    );
+    mocks.createChainClient.mockReturnValue({
+      getTransaction: vi.fn().mockResolvedValue(transaction),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(receipt),
+      getTransactionReceipt: vi.fn().mockResolvedValue(receipt),
+    });
+  }
+
+  const validTransaction = {
+    from: walletAddress,
+    to: prepared.to,
+    value: prepared.value,
+    input: prepared.data,
+    chainId: 8453,
+  };
+
+  it('accepts a transaction that matches the quote', async () => {
+    setupExternal(validTransaction);
+    const service = new MintsService(env(), redis());
+
+    const result = await service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash });
+
+    expect(result).toMatchObject({
+      executionId: 'execution_ext',
+      status: 'confirmed',
+      txHash,
+    });
+    expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a transaction sent to a different target without consuming the quote', async () => {
+    setupExternal({
+      ...validTransaction,
+      to: '0x2222222222222222222222222222222222222222',
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.MintExecution.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a transaction with mismatched calldata without consuming the quote', async () => {
+    setupExternal({ ...validTransaction, input: '0xdeadbeef' });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a transaction from a different sender', async () => {
+    setupExternal({
+      ...validTransaction,
+      from: '0x3333333333333333333333333333333333333333',
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

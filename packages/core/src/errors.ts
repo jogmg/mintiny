@@ -26,6 +26,7 @@ export const ERROR_CODES = {
   STAGE_NOT_OPEN: { httpStatus: 409, retryable: true },
   STAGE_CLOSED: { httpStatus: 409, retryable: false },
   PRICE_ABOVE_LIMIT: { httpStatus: 409, retryable: false },
+  FEE_ABOVE_LIMIT: { httpStatus: 409, retryable: false },
   SIMULATION_REVERTED: { httpStatus: 409, retryable: false },
   INSUFFICIENT_FUNDS: { httpStatus: 402, retryable: false },
   NONCE_CONFLICT: { httpStatus: 409, retryable: true },

@@ -165,13 +165,30 @@ export class SeadropAdapter implements MintAdapter {
     const seaDrop = (args.drop.platformRef as `0x${string}` | undefined) ?? this.seaDropAddress;
     const publicDrop = await readSeadropPublicDrop(reader, args.collection.contract, seaDrop);
     const blockTime = await reader.getBlockTimestamp();
+    const stageStartTime = args.stage.startTime
+      ? Math.floor(args.stage.startTime.getTime() / 1000)
+      : undefined;
+    const stageEndTime = args.stage.endTime
+      ? Math.floor(args.stage.endTime.getTime() / 1000)
+      : undefined;
 
-    if (
-      publicDrop.startTime > 0 &&
-      (blockTime < publicDrop.startTime ||
-        (publicDrop.endTime > 0 && blockTime > publicDrop.endTime))
-    ) {
-      throw new Error('The SeaDrop stage is not currently open');
+    // The public window does not constrain allowlist mints; allowlist stages
+    // carry their own window (or rely on the signed mint params).
+    if (args.stage.type === 'public') {
+      if (
+        publicDrop.startTime > 0 &&
+        (blockTime < publicDrop.startTime ||
+          (publicDrop.endTime > 0 && blockTime > publicDrop.endTime))
+      ) {
+        throw new Error('The SeaDrop public stage is not currently open');
+      }
+    } else if (args.stage.type === 'allowlist') {
+      if (
+        (stageStartTime !== undefined && blockTime < stageStartTime) ||
+        (stageEndTime !== undefined && blockTime > stageEndTime)
+      ) {
+        throw new Error('The SeaDrop allowlist stage is not currently open');
+      }
     }
 
     let data: `0x${string}`;
@@ -200,17 +217,29 @@ export class SeadropAdapter implements MintAdapter {
       }
 
       const entry = resolution.entry;
+      const params = mintParamsObject(entry.mintParams);
+      const dropStats = (args.drop.raw as { stats?: { maxSupply?: bigint | string } } | undefined)
+        ?.stats;
+      const stageSupply =
+        toBigInt(args.stage.supply) ?? toBigInt(dropStats?.maxSupply) ?? 0n;
+
       const mintPrice =
-        entry.mintPrice !== undefined ? BigInt(entry.mintPrice) : publicDrop.mintPrice;
-      const maxMintable = entry.maxMintable ?? publicDrop.maxTotalMintableByWallet;
-      const startTime = args.stage.startTime
-        ? Math.floor(args.stage.startTime.getTime() / 1000)
-        : publicDrop.startTime;
-      const endTime = args.stage.endTime
-        ? Math.floor(args.stage.endTime.getTime() / 1000)
-        : publicDrop.endTime;
-      const stats = args.drop.raw as { stats?: { maxSupply?: bigint } } | undefined;
-      const supply = stats?.stats?.maxSupply ?? 0n;
+        toBigInt(params?.mintPrice) ??
+        toBigInt(entry.mintPrice) ??
+        publicDrop.mintPrice;
+      const maxMintable =
+        toBigInt(params?.maxTotalMintableByWallet) ??
+        toBigInt(entry.maxMintable) ??
+        BigInt(publicDrop.maxTotalMintableByWallet);
+      const startTime =
+        toBigInt(params?.startTime) ?? BigInt(stageStartTime ?? publicDrop.startTime);
+      const endTime = toBigInt(params?.endTime) ?? BigInt(stageEndTime ?? publicDrop.endTime);
+      const dropStageIndex = toBigInt(params?.dropStageIndex) ?? BigInt(args.stage.index);
+      const maxTokenSupplyForStage =
+        toBigInt(params?.maxTokenSupplyForStage) ?? stageSupply;
+      const feeBps = toBigInt(params?.feeBps) ?? BigInt(publicDrop.feeBps);
+      const restrictFeeRecipients =
+        toBoolean(params?.restrictFeeRecipients) ?? publicDrop.restrictFeeRecipients;
 
       data = encodeFunctionData({
         abi: SEADROP_MINT_ABI as Abi,
@@ -222,13 +251,13 @@ export class SeadropAdapter implements MintAdapter {
           BigInt(args.quantity),
           {
             mintPrice,
-            maxTotalMintableByWallet: BigInt(maxMintable),
-            startTime: BigInt(startTime),
-            endTime: BigInt(endTime),
-            dropStageIndex: BigInt(args.stage.index || 1),
-            maxTokenSupplyForStage: supply,
-            feeBps: BigInt(publicDrop.feeBps),
-            restrictFeeRecipients: publicDrop.restrictFeeRecipients,
+            maxTotalMintableByWallet: maxMintable,
+            startTime,
+            endTime,
+            dropStageIndex,
+            maxTokenSupplyForStage,
+            feeBps,
+            restrictFeeRecipients,
           },
           entry.proof,
         ],
@@ -279,4 +308,36 @@ export class SeadropAdapter implements MintAdapter {
     };
     return ids[chain] ?? 1;
   }
+}
+
+type MintParamsRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is MintParamsRecord {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function mintParamsObject(value: unknown): MintParamsRecord | undefined {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return isRecord(parsed) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return isRecord(value) ? value : undefined;
+}
+
+function toBigInt(value: unknown): bigint | undefined {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
+  if (typeof value === 'string' && /^\d+$/.test(value)) return BigInt(value);
+  return undefined;
+}
+
+function toBoolean(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
 }

@@ -257,8 +257,8 @@ export function WalletPanel() {
       {!isConnected ? (
         <div className="mt-5 space-y-4">
           <p className="text-muted text-sm">
-            Use an injected wallet such as MetaMask, Rabby, or a browser wallet. Mintiny never asks
-            for a seed phrase or private key.
+            Use an injected wallet such as MetaMask, Rabby, or a browser wallet. Connecting never
+            asks for a seed phrase or private key.
           </p>
           <button
             type="button"

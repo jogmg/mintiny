@@ -102,10 +102,10 @@ export class WalletsService {
       ephemeral: false,
       burnAfterMint,
     });
-    provisional.encryptedKey = encryptSecret(
+    provisional.encryptedKey = await this.encryptWalletKey(
       input.privateKey,
-      this.env.MASTER_KEY!,
-      `wallet:${provisional._id}|user:${userId}|v1`,
+      provisional._id,
+      userId,
     );
 
     try {

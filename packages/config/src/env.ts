@@ -28,6 +28,18 @@ function intWithDefault(defaultValue: number, min = 0, max = Number.MAX_SAFE_INT
   );
 }
 
+const optionalBigInt = z.preprocess(
+  (value) => {
+    if (value === undefined || value === '' || value === null) return undefined;
+    return typeof value === 'bigint' ? value.toString() : String(value);
+  },
+  z
+    .string()
+    .regex(/^\d+$/, 'must be a non-negative integer wei value')
+    .transform((value) => BigInt(value))
+    .optional(),
+);
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -106,6 +118,8 @@ export const envSchema = z
     MAX_WALLETS_SCALE: intWithDefault(200, 1),
     BULK_CHECK_LIMIT: intWithDefault(50, 1),
     MINT_CONCURRENCY: intWithDefault(5, 1),
+    /** Maximum wei per unit of gas; quotes and executions abort above this. */
+    MINT_FEE_CEILING_WEI: optionalBigInt,
     MAX_ACTIVE_JOBS_FREE: intWithDefault(5, 1),
     WATCH_WINDOW_SEC: intWithDefault(600, 30),
     SCHEDULE_HORIZON_DAYS: intWithDefault(30, 1),

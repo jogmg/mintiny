@@ -15,7 +15,7 @@ import {
 } from '@mintiny/adapters';
 import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
-import { decryptSecret, encryptSecret } from '@mintiny/vault';
+import { createSecretCipher } from '@mintiny/vault';
 import type IORedis from 'ioredis';
 import { isAddress } from 'viem';
 import { ENV } from '../config/env';
@@ -299,9 +299,11 @@ export class OpenSeaSessionService {
     const sealed = await this.redis.get(sessionKey(address)).catch(() => null);
     if (!sealed) return null;
     try {
-      return JSON.parse(
-        decryptSecret(sealed, this.requireMasterKey(), `opensea-siwe:${address}`),
-      ) as StoredSession;
+      const plaintext = await this.secretCipher().decrypt(
+        sealed,
+        `opensea-siwe:${address}`,
+      );
+      return JSON.parse(plaintext) as StoredSession;
     } catch (error) {
       this.logger.warn('Could not decrypt an OpenSea session', { address, error: String(error) });
       await this.redis.del(sessionKey(address)).catch(() => undefined);
@@ -310,11 +312,19 @@ export class OpenSeaSessionService {
   }
 
   private async writeSession(session: StoredSession): Promise<void> {
-    const sealed = encryptSecret(
-      JSON.stringify(session),
-      this.requireMasterKey(),
-      `opensea-siwe:${session.address}`,
-    );
+    let sealed: string;
+    try {
+      sealed = await this.secretCipher().encrypt(
+        JSON.stringify(session),
+        `opensea-siwe:${session.address}`,
+      );
+    } catch (error) {
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'OpenSea session storage is not configured',
+        { cause: error },
+      );
+    }
     const ttl = session.scopedTokenExpiresAt
       ? Math.max(60, Math.floor((Date.parse(session.scopedTokenExpiresAt) - Date.now()) / 1000))
       : SESSION_TTL_SECONDS;
@@ -337,14 +347,12 @@ export class OpenSeaSessionService {
     }
   }
 
-  private requireMasterKey(): string {
-    if (!this.env.MASTER_KEY) {
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'OpenSea session storage requires MASTER_KEY to be configured',
-      );
-    }
-    return this.env.MASTER_KEY;
+  private secretCipher() {
+    return createSecretCipher({
+      provider: this.env.KMS_PROVIDER ?? 'local',
+      masterKey: this.env.MASTER_KEY,
+      keyId: this.env.KMS_KEY_ID,
+    });
   }
 
   private assertAddress(address: string): string {

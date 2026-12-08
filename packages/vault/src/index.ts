@@ -1,3 +1,5 @@
 export { decodeMasterKey, encryptSecret, decryptSecret, constantTimeEqual } from './envelope';
-export { createKmsProvider } from './kms';
-export type { KmsProvider, KmsProviderOptions } from './kms';
+export { createKmsProvider, packKmsPlaintext, unpackKmsPlaintext } from './kms';
+export type { KmsProvider, KmsProviderOptions, CloudKmsEnvelope } from './kms';
+export { createSecretCipher } from './cipher';
+export type { SecretCipher, SecretCipherOptions } from './cipher';

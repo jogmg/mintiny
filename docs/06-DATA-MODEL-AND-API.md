@@ -641,8 +641,8 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | GET | `/collections/:chain/:address` | Cached collection |
 | GET | `/collections/:chain/:address/drop` | Cached drop + stages |
 | POST | `/collections/:chain/:address/refresh` | Force refresh |
-| POST | `/drops/:dropId/eligibility` | Check wallets against a stage/drop |
-| GET | `/drops/:dropId/eligibility?wallet=` | Cached eligibility |
+| POST | `/drops/:dropId/eligibility` | Check wallets against a stage/drop (JSON) |
+| POST | `/drops/:dropId/eligibility-stream` | Check wallets with NDJSON progress |
 | POST | `/opensea/session/challenge` | Build the exact `opensea.io` SIWE challenge for the signed-in wallet |
 | POST | `/opensea/session/verify` | Verify the wallet signature, create/read the scoped PAT, and cache the session |
 | GET | `/opensea/session` | Session status, scopes, expiry, and last entitlement error |
@@ -731,7 +731,7 @@ Authenticated users can create or import local vault wallets:
 - `PATCH /wallets/:id` updates label, chain scope, or burn-after-mint behavior.
 - `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.
 
-Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
+Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction for both generated and imported keys. `burnAfterMint` wallets are deleted after their next confirmed mint. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
 
 ### 6.4 Quotes and mints
 
@@ -995,6 +995,12 @@ For API users:
 Local vault wallets use `generated`/`imported` custody and are signed server-side.
 External wallet signing sends the exact prepared transaction from the browser, broadcasts
 it through the connected wallet, and reports the transaction hash to
-`POST /mints/external-broadcast` for persistent receipt tracking. Cloud vault encryption
-uses AWS or GCP through `KMS_PROVIDER` and `KMS_KEY_ID`; local mode binds AES-GCM
-ciphertext to `wallet:<walletId>|user:<userId>|v<keyVersion>` and never persists plaintext.
+`POST /mints/external-broadcast`. The API resolves the transaction on the expected chain
+and verifies sender, target, value, and calldata against the consumed quote before it
+records an execution. Cloud vault encryption uses AWS or GCP through `KMS_PROVIDER` and
+`KMS_KEY_ID` for both generated and imported keys; local mode binds AES-GCM ciphertext to
+`wallet:<walletId>|user:<userId>|v<keyVersion>` and never persists plaintext. GCP KMS has
+no native associated-data parameter, so the envelope embeds the AAD inside the encrypted
+plaintext and rejects a mismatch after decryption. OpenSea session envelopes use the same
+provider abstraction. `MINT_FEE_CEILING_WEI` caps the estimated wei-per-gas at quote and
+execution time.
