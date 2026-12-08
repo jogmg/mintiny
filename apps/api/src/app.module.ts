@@ -12,6 +12,7 @@ import { EligibilityModule } from './eligibility/eligibility.module';
 import { OpenSeaModule } from './opensea/opensea.module';
 import { RedisModule } from './redis/redis.module';
 import { MintsModule } from './mints/mints.module';
+import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { MintsModule } from './mints/mints.module';
     EligibilityModule,
     OpenSeaModule,
     MintsModule,
+    WalletsModule,
   ],
 })
 export class AppModule {}

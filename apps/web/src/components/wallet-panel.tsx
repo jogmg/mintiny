@@ -48,8 +48,11 @@ function errorMessage(cause: unknown): string {
 export function WalletPanel() {
   const [mounted, setMounted] = useState(false);
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'signing'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'signing' | 'vault' | 'import'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [vaultLabel, setVaultLabel] = useState('');
+  const [importKey, setImportKey] = useState('');
+  const [burnAfterMint, setBurnAfterMint] = useState(false);
 
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
@@ -172,6 +175,51 @@ export function WalletPanel() {
     }
   }
 
+  async function generateVaultWallet() {
+    setStatus('vault');
+    setError(null);
+    try {
+      await apiFetch('/v1/wallets', {
+        method: 'POST',
+        body: JSON.stringify({
+          count: 1,
+          ...(vaultLabel ? { label: vaultLabel } : {}),
+          chainScope: [],
+          burnAfterMint,
+        }),
+      });
+      setVaultLabel('');
+      await loadMe();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setStatus('idle');
+    }
+  }
+
+  async function importVaultWallet() {
+    setStatus('vault');
+    setError(null);
+    try {
+      await apiFetch('/v1/wallets/import', {
+        method: 'POST',
+        body: JSON.stringify({
+          privateKey: importKey,
+          ...(vaultLabel ? { label: vaultLabel } : {}),
+          chainScope: [],
+          burnAfterMint,
+        }),
+      });
+      setImportKey('');
+      setVaultLabel('');
+      await loadMe();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setStatus('idle');
+    }
+  }
+
   if (!mounted) {
     return (
       <div className="card p-6">
@@ -181,7 +229,7 @@ export function WalletPanel() {
     );
   }
 
-  const busy = status === 'signing' || signing || disconnecting;
+  const busy = status === 'signing' || status === 'vault' || signing || disconnecting;
 
   return (
     <div className="card p-6">
@@ -310,9 +358,130 @@ export function WalletPanel() {
         </div>
       )}
 
-      <p className="text-muted border-line mt-5 border-t pt-4 text-xs">
-        Session cookies are HttpOnly and host-only. In production they are Secure and SameSite=Lax.
-      </p>
+      <div className="border-line mt-5 border-t pt-4 text-xs">
+        <p className="text-muted">
+          Session cookies are HttpOnly and host-only. In production they are Secure and
+          SameSite=Lax.
+        </p>
+      </div>
+
+      {isConnected && me && (
+        <div className="mt-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-muted text-xs font-semibold tracking-[0.16em] uppercase">
+              Vault wallets
+            </p>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={status !== 'idle' || busy}
+              onClick={() => void generateVaultWallet()}
+            >
+              {status === 'vault' ? 'Creating…' : 'New vault wallet'}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-line">
+            <div className="flex flex-wrap gap-4 rounded-t-xl border-b border-line p-4">
+              <button
+                type="button"
+                className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+                  status === 'idle'
+                    ? 'bg-surface-muted text-ink'
+                    : 'bg-primary text-primary-foreground'
+                }`}
+                disabled={status === 'vault' || busy}
+                onClick={() => setStatus('idle')}
+              >
+                Manage wallets
+              </button>
+              <button
+                type="button"
+                className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+                  status === 'import'
+                    ? 'bg-surface-muted text-ink'
+                    : 'bg-primary text-primary-foreground'
+                }`}
+                disabled={status === 'vault' || busy}
+                onClick={() => setStatus('import')}
+              >
+                Import wallet
+              </button>
+            </div>
+
+            {status === 'vault' ? (
+              <div className="p-4">
+                <p className="text-muted text-sm">
+                  Your vault wallet is a new, secure wallet. It can only be accessed by you, and
+                  Mintiny cannot recover it.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary mt-4 w-full"
+                  disabled={busy}
+                  onClick={() => void signOut()}
+                >
+                  Sign out of vault
+                </button>
+              </div>
+            ) : status === 'import' ? (
+              <div className="p-4">
+                <p className="text-muted text-sm">
+                  Import an existing wallet to access its funds and Mintiny features.
+                </p>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <label htmlFor="import-key" className="text-sm font-medium">
+                    Private key
+                  </label>
+                  <textarea
+                    id="import-key"
+                    className="textarea-bordered textarea h-20 resize-none"
+                    placeholder="Enter your private key"
+                    value={importKey}
+                    onChange={(e) => setImportKey(e.target.value)}
+                  />
+                </div>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <label htmlFor="vault-label" className="text-sm font-medium">
+                    Label (optional)
+                  </label>
+                  <input
+                    id="vault-label"
+                    className="input-bordered input"
+                    placeholder="Enter a label for your wallet"
+                    value={vaultLabel}
+                    onChange={(e) => setVaultLabel(e.target.value)}
+                  />
+                </div>
+
+                <div className="mt-4 flex items-center gap-2">
+                  <input
+                    id="burn-after-mint"
+                    type="checkbox"
+                    className="checkbox-primary checkbox"
+                    checked={burnAfterMint}
+                    onChange={(e) => setBurnAfterMint(e.target.checked)}
+                  />
+                  <label htmlFor="burn-after-mint" className="text-sm font-medium">
+                    Burn after mint
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-primary mt-4 w-full"
+                  disabled={busy}
+                  onClick={() => void importVaultWallet()}
+                >
+                  {busy ? 'Importing…' : 'Import wallet'}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

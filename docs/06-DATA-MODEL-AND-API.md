@@ -721,6 +721,18 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | POST | `/wallets/disperse` | (v1.1) Fund wallets from one source |
 | POST | `/wallets/collect` | (v1.1) Sweep NFTs to a destination |
 
+### 6.3.1 Vault wallet onboarding
+
+Authenticated users can create or import local vault wallets:
+
+- `POST /wallets` generates one vault wallet (or up to 10) and stores only an AES-GCM envelope, never the plaintext key.
+- `POST /wallets/import` derives and verifies the address, encrypts the key under the wallet/user/version AAD, and rejects duplicate addresses.
+- `GET /wallets` and `GET /wallets/:id` are owner-scoped.
+- `PATCH /wallets/:id` updates label, chain scope, or burn-after-mint behavior.
+- `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.
+
+Generation/import requires `KMS_PROVIDER=local` and `MASTER_KEY` for the current self-host implementation. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
+
 ### 6.4 Quotes and mints
 
 | Method | Path | Description |
