@@ -21,9 +21,14 @@ export function ResolveForm() {
         method: 'POST',
         body: JSON.stringify({ input }),
       });
-      router.push(
-        `/app/drop/${encodeURIComponent(`${data.collection.chain}:${data.collection.contract}`)}`,
-      );
+      // Prefer the OpenSea slug so a reload keeps the full OpenSea timeline.
+      // Chain:contract refs fall back to on-chain probing, which loses the
+      // platform stage metadata for OpenSea drops.
+      const ref =
+        data.collection.platform === 'opensea' && data.collection.slug
+          ? data.collection.slug
+          : `${data.collection.chain}:${data.collection.contract}`;
+      router.push(`/app/drop/${encodeURIComponent(ref)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not resolve that link.');
       setLoading(false);

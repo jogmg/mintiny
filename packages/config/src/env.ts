@@ -91,6 +91,7 @@ export const envSchema = z
     RPC_AVALANCHE: optionalUrl,
     RPC_BERA: optionalUrl,
     RPC_INK: optionalUrl,
+    RPC_ROBINHOOD: optionalUrl,
     RPC_ARC: optionalUrl,
     RPC_TIMEOUT_MS: intWithDefault(15_000, 1_000),
     RPC_HEALTH_TIMEOUT_MS: intWithDefault(1_500, 250),

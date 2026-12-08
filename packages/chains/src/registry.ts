@@ -71,6 +71,15 @@ export const CHAINS = {
     rpcUrls: { default: { http: ['https://rpc-gel.inkonchain.com'] } },
     blockExplorers: { default: { name: 'Ink Explorer', url: 'https://explorer.inkonchain.com' } },
   }),
+  robinhood: defineChain({
+    id: 4663,
+    name: 'Robinhood Chain',
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: { default: { http: ['https://rpc.mainnet.chain.robinhood.com'] } },
+    blockExplorers: {
+      default: { name: 'Robinhood Chain Blockscout', url: 'https://robinhoodchain.blockscout.com' },
+    },
+  }),
 } satisfies Record<string, Chain>;
 
 export type ChainKey = keyof typeof CHAINS;
@@ -85,7 +94,8 @@ export type RpcEnvKey =
   | 'RPC_BSC'
   | 'RPC_AVALANCHE'
   | 'RPC_BERA'
-  | 'RPC_INK';
+  | 'RPC_INK'
+  | 'RPC_ROBINHOOD';
 
 export interface ChainDefinition {
   key: ChainKey;
@@ -165,6 +175,13 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     rpcEnvKey: 'RPC_INK',
     defaultRpcUrl: CHAINS.ink.rpcUrls.default.http[0] ?? '',
     explorerUrl: 'https://explorer.inkonchain.com',
+  },
+  robinhood: {
+    key: 'robinhood',
+    chain: CHAINS.robinhood,
+    rpcEnvKey: 'RPC_ROBINHOOD',
+    defaultRpcUrl: CHAINS.robinhood.rpcUrls.default.http[0] ?? '',
+    explorerUrl: 'https://robinhoodchain.blockscout.com',
   },
 };
 

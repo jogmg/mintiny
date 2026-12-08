@@ -555,6 +555,7 @@ Config-driven registry (`packages/chains/src/registry.ts`):
 | Avalanche | `avalanche` | 43114 | AVAX | |
 | Berachain | `bera` | 80094 | BERA | |
 | Ink | `ink` | 57073 | ETH | |
+| Robinhood Chain | `robinhood` | 4663 | ETH | OpenSea-supported L2 |
 | Arc | `arc` | 5042 | USDC (18 dec) | Gas token is USDC; decimals from config |
 
 Each entry: `id`, `name`, `rpcUrls[]`, `explorer`, `nativeCurrency {symbol, decimals}`, `blockTimeMs`, `supportsEip1559`, `confirmations`.

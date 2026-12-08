@@ -210,6 +210,9 @@ describe('OpenSeaClient', () => {
     expect(normalizeOpenSeaChain('matic')).toBe('polygon');
     expect(normalizeOpenSeaChain('berachain')).toBe('bera');
     expect(normalizeOpenSeaChain('8453')).toBe('base');
+    expect(normalizeOpenSeaChain('robinhood')).toBe('robinhood');
+    expect(normalizeOpenSeaChain('robinhood-chain')).toBe('robinhood');
+    expect(normalizeOpenSeaChain('4663')).toBe('robinhood');
     expect(normalizeOpenSeaChain(undefined)).toBeUndefined();
   });
 });

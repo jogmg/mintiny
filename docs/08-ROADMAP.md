@@ -50,7 +50,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] API skeleton with `/health`, error envelope, request IDs, Pino logging.
 - [x] Next.js app shell + design tokens (light/dark).
 - [x] SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
-- [x] Chain registry (10 chains) with RPC health checks.
+- [x] Chain registry (11 chains) with RPC health checks.
 - [x] Sentry + OpenTelemetry wiring.
 - [x] Instabox deploy pipeline: unified multi-target Dockerfile, production Compose with healthchecks, Caddy single-origin routing, `infra/scripts/deploy.sh`, and a GitHub Actions `deploy` workflow that runs after CI on `main`. See [`11-CI-CD.md`](11-CI-CD.md).
 - [x] Provision the Instabox machine, publish port `8090`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy. *(Live on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; the existing agent-treasury stack keeps port `8080`. The deploy workflow has run successfully from GitHub Actions.)*

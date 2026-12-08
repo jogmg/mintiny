@@ -85,7 +85,7 @@ export default function HomePage() {
 
           <dl className="mt-14 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
             {[
-              ['10', 'chains in the registry'],
+              ['11', 'chains in the registry'],
               ['1', 'shared mint engine'],
               ['3', 'surfaces at launch'],
               ['0', 'private keys in chat'],

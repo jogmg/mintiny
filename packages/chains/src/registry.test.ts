@@ -8,8 +8,8 @@ import {
 } from './registry';
 
 describe('chain registry', () => {
-  it('registers ten chains', () => {
-    expect(CHAIN_KEYS).toHaveLength(10);
+  it('registers eleven chains', () => {
+    expect(CHAIN_KEYS).toHaveLength(11);
     expect(CHAINS_HAS('base')).toBe(true);
   });
 

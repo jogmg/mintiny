@@ -126,6 +126,7 @@ export class GenericAdapter implements MintAdapter {
       avalanche: 43114,
       bera: 80094,
       ink: 57073,
+      robinhood: 4663,
     };
     return ids[chain] ?? 1;
   }
