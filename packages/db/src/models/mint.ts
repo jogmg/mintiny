@@ -56,6 +56,7 @@ export interface QuoteDoc {
   simulationOk: boolean;
   simulationErr?: string;
   expiresAt: Date;
+  consumedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,6 +83,7 @@ const QuoteSchema = new Schema<QuoteDoc>(
     simulationOk: { type: Boolean, default: false },
     simulationErr: String,
     expiresAt: { type: Date, required: true },
+    consumedAt: Date,
   },
   { ...baseSchemaOptions, collection: 'quotes' },
 );
@@ -190,7 +192,11 @@ const JobSchema = new Schema<JobDoc>(
       enum: ['auto', 'max-unit', 'max-total', 'free', 'off'],
       default: 'auto',
     },
-    gasPreset: { type: String, enum: ['calm', 'standard', 'fast', 'aggressive'], default: 'standard' },
+    gasPreset: {
+      type: String,
+      enum: ['calm', 'standard', 'fast', 'aggressive'],
+      default: 'standard',
+    },
     maxFeePerGas: String,
     priority: { type: Number, default: 0 },
     attempts: { type: Number, default: 0 },
@@ -289,10 +295,7 @@ const MintAttemptSchema = new Schema<MintAttemptDoc>(
   { ...baseSchemaOptions, collection: 'mint_attempts' },
 );
 
-MintAttemptSchema.index(
-  { jobId: 1, walletId: 1, stageId: 1, attemptNo: 1 },
-  { unique: true },
-);
+MintAttemptSchema.index({ jobId: 1, walletId: 1, stageId: 1, attemptNo: 1 }, { unique: true });
 MintAttemptSchema.index({ txHash: 1 }, { sparse: true });
 MintAttemptSchema.index({ status: 1 });
 

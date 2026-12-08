@@ -1,0 +1,353 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  createDefaultRegistry,
+  createViemReader,
+  type AdapterContext,
+  type ChainReader,
+  type MintAdapter,
+  type NormalizedDrop,
+  type ResolvedCollection,
+} from '@mintiny/adapters';
+import {
+  createChainClient,
+  estimateMintGas,
+  isChainKey,
+  simulateMintTransaction,
+  type RpcConfig,
+} from '@mintiny/chains';
+import type { Env } from '@mintiny/config';
+import { AppError, assertPriceProtection, createPriceProtection } from '@mintiny/core';
+import {
+  Drop,
+  NftCollection,
+  Quote,
+  Stage,
+  Wallet,
+  type DropDoc,
+  type NftCollectionDoc,
+  type QuoteDoc,
+  type StageDoc,
+  type WalletDoc,
+} from '@mintiny/db';
+import type IORedis from 'ioredis';
+import { ENV } from '../config/env';
+import { REDIS } from '../redis/redis.module';
+import type { CreateQuoteInput } from './mints.schemas';
+
+const QUOTE_TTL_SECONDS = 60;
+
+export interface MintQuoteView {
+  quoteId: string;
+  stage: { id: string; type: string; label: string };
+  quantity: number;
+  unitPriceWei: string;
+  totalPriceWei: string;
+  estimatedGasUnits: string;
+  estimatedGasWei: string;
+  estimatedTotalWei: string;
+  currency: { symbol: string; address?: string; decimals: number };
+  protection: unknown;
+  simulation: { ok: true };
+  expiresAt: string;
+}
+
+@Injectable()
+export class MintsService {
+  private readonly logger = new Logger('MintsService');
+  private readonly registry = createDefaultRegistry();
+  private readonly readers = new Map<string, ChainReader>();
+
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    @Inject(REDIS) private readonly redis: IORedis,
+  ) {}
+
+  async createQuote(userId: string, input: CreateQuoteInput): Promise<MintQuoteView> {
+    const protectionInput = input.protection ?? { mode: 'auto' as const };
+    const gasPreset = input.gasPreset ?? 'standard';
+
+    const stage = await Stage.findById(input.stageId);
+    if (!stage)
+      throw new AppError('NOT_FOUND', 'Mint stage not found', {
+        details: { stageId: input.stageId },
+      });
+
+    const drop = await Drop.findById(stage.dropId);
+    if (!drop) throw new AppError('NOT_FOUND', 'Mint drop not found');
+
+    const collection = await NftCollection.findById(drop.collectionId);
+    if (!collection) throw new AppError('NOT_FOUND', 'Mint collection not found');
+
+    const wallet = await Wallet.findOne({ _id: input.walletId, userId });
+    if (!wallet)
+      throw new AppError('NOT_FOUND', 'Wallet not found', {
+        details: { walletId: input.walletId },
+      });
+
+    if (!isChainKey(collection.chain)) {
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${collection.chain}"`);
+    }
+
+    const adapter = this.registry.find(drop.platform as never);
+    if (!adapter) {
+      throw new AppError(
+        'UNSUPPORTED_PLATFORM',
+        `No mint adapter is available for ${drop.platform}`,
+      );
+    }
+
+    const resolved = this.resolvedCollection(collection);
+    const normalizedDrop = this.normalizedDrop(drop, stage, await this.stageQuery(stage));
+    const ctx = this.context();
+
+    let prepared;
+    try {
+      prepared = await adapter.buildMint?.({
+        collection: resolved,
+        drop: normalizedDrop,
+        stage: normalizedDrop.stages.find((item) => item.index === stage.index)!,
+        wallet: wallet.address as `0x${string}`,
+        quantity: input.quantity,
+        ctx,
+      });
+    } catch (error) {
+      const explanation = adapter.explainError?.(error);
+      if (explanation) {
+        throw new AppError(explanation.code, explanation.message, {
+          retryable: explanation.retryable,
+          cause: error,
+        });
+      }
+      throw new AppError(
+        'SIMULATION_REVERTED',
+        error instanceof Error ? error.message : 'Mint preparation failed',
+      );
+    }
+
+    if (!prepared) {
+      throw new AppError('SIMULATION_REVERTED', 'This adapter cannot build a mint transaction');
+    }
+
+    const unitPriceWei = stage.priceWei;
+    const protection =
+      protectionInput.mode === 'auto'
+        ? createPriceProtection('auto', { baselineUnitWei: unitPriceWei })
+        : createPriceProtection(protectionInput.mode, {
+            maxUnitWei: 'maxUnitWei' in protectionInput ? protectionInput.maxUnitWei : undefined,
+            maxTotalWei: 'maxTotalWei' in protectionInput ? protectionInput.maxTotalWei : undefined,
+          });
+
+    assertPriceProtection({
+      protection,
+      quantity: input.quantity,
+      unitPriceWei,
+      actualValueWei: prepared.value,
+    });
+
+    const client = createChainClient(collection.chain, this.env as unknown as RpcConfig, {
+      timeoutMs: this.env.RPC_TIMEOUT_MS,
+      retryCount: 1,
+    });
+    const simulation = await simulateMintTransaction(
+      client,
+      {
+        account: wallet.address as `0x${string}`,
+        to: prepared.to,
+        data: prepared.data,
+        value: prepared.value,
+      },
+      { estimateBlockNumber: true },
+    );
+
+    if (!simulation.ok) {
+      const code = simulation.code;
+      throw new AppError(code, simulation.message, { retryable: simulation.retryable });
+    }
+
+    const gas = await estimateMintGas(
+      client,
+      {
+        account: wallet.address as `0x${string}`,
+        to: prepared.to,
+        data: prepared.data,
+        value: prepared.value,
+      },
+      { preset: gasPreset },
+    );
+
+    const expiresAt = new Date(Date.now() + QUOTE_TTL_SECONDS * 1000);
+    const quote = await Quote.create({
+      userId,
+      walletId: wallet._id,
+      stageId: stage._id,
+      quantity: input.quantity,
+      unitPriceWei,
+      totalPriceWei: (BigInt(unitPriceWei) * BigInt(input.quantity)).toString(),
+      gasUnits: gas.gasLimit.toString(),
+      gasWei: gas.estimatedCostWei.toString(),
+      totalWei: (gas.estimatedCostWei + prepared.value).toString(),
+      currency: stage.currency,
+      protection,
+      prepared: {
+        chainId: prepared.chainId,
+        to: prepared.to,
+        data: prepared.data,
+        value: prepared.value.toString(),
+        ...(prepared.gasLimit ? { gasLimit: prepared.gasLimit.toString() } : {}),
+        ...(prepared.approval
+          ? {
+              approval: {
+                token: prepared.approval.token,
+                spender: prepared.approval.spender,
+                amount: prepared.approval.amount.toString(),
+              },
+            }
+          : {}),
+        description: prepared.description,
+      },
+      simulationOk: true,
+      expiresAt,
+    });
+
+    await this.redis.set(
+      `quote:v1:${quote._id}`,
+      JSON.stringify({ quoteId: quote._id, userId }),
+      'EX',
+      QUOTE_TTL_SECONDS,
+    );
+    return this.quoteView(quote, stage);
+  }
+
+  async getQuote(userId: string, quoteId: string): Promise<MintQuoteView> {
+    const quote = await Quote.findOne({ _id: quoteId, userId }).lean<QuoteDoc>();
+    if (!quote) throw new AppError('NOT_FOUND', 'Quote not found');
+    if (quote.consumedAt) throw new AppError('CONFLICT', 'Quote has already been used');
+    if (quote.expiresAt <= new Date()) throw new AppError('CONFLICT', 'Quote has expired');
+
+    const stage = await Stage.findById(quote.stageId);
+    if (!stage) throw new AppError('NOT_FOUND', 'Quoted mint stage not found');
+    return this.quoteView(quote, stage);
+  }
+
+  async consumeQuote(userId: string, quoteId: string): Promise<QuoteDoc> {
+    const now = new Date();
+    const quote = await Quote.findOneAndUpdate(
+      { _id: quoteId, userId, consumedAt: { $exists: false }, expiresAt: { $gt: now } },
+      { $set: { consumedAt: now } },
+      { new: true },
+    ).lean<QuoteDoc>();
+
+    if (!quote) {
+      const existing = await Quote.findById(quoteId).lean<QuoteDoc>();
+      if (!existing) throw new AppError('NOT_FOUND', 'Quote not found');
+      if (existing.userId !== userId)
+        throw new AppError('FORBIDDEN', 'Quote belongs to another user');
+      if (existing.expiresAt <= now) throw new AppError('CONFLICT', 'Quote has expired');
+      throw new AppError('CONFLICT', 'Quote has already been used');
+    }
+
+    await this.redis.del(`quote:v1:${quoteId}`);
+    return quote;
+  }
+
+  private quoteView(quote: QuoteDoc, stage: StageDoc): MintQuoteView {
+    const totalWei = BigInt(quote.totalPriceWei);
+    const gasWei = BigInt(quote.gasWei ?? '0');
+    return {
+      quoteId: quote._id,
+      stage: { id: stage._id, type: stage.type, label: stage.label },
+      quantity: quote.quantity,
+      unitPriceWei: quote.unitPriceWei,
+      totalPriceWei: quote.totalPriceWei,
+      estimatedGasUnits: quote.gasUnits ?? '0',
+      estimatedGasWei: gasWei.toString(),
+      estimatedTotalWei: (totalWei + gasWei).toString(),
+      currency: quote.currency ?? stage.currency,
+      protection: quote.protection,
+      simulation: { ok: true },
+      expiresAt: quote.expiresAt.toISOString(),
+    };
+  }
+
+  private resolvedCollection(collection: NftCollectionDoc): ResolvedCollection {
+    return {
+      chain: collection.chain,
+      contract: collection.contract as `0x${string}`,
+      platform: collection.platform as never,
+      ...(collection.slug ? { slug: collection.slug } : {}),
+      name: collection.name,
+      ...(collection.description ? { description: collection.description } : {}),
+      ...(collection.image ? { image: collection.image } : {}),
+      ...(collection.banner ? { banner: collection.banner } : {}),
+      verified: collection.verified,
+      ...(collection.maxSupply ? { maxSupply: collection.maxSupply } : {}),
+      ...(collection.totalSupply ? { totalSupply: collection.totalSupply } : {}),
+      socials: collection.socials,
+      ...(collection.deployer ? { deployer: collection.deployer } : {}),
+      capability: collection.capability,
+    };
+  }
+
+  private normalizedDrop(drop: DropDoc, stage: StageDoc, extraRaw: unknown): NormalizedDrop {
+    return {
+      platform: drop.platform as never,
+      ...(drop.platformRef ? { platformRef: drop.platformRef } : {}),
+      capability: drop.capability,
+      stages: [
+        {
+          index: stage.index,
+          type: stage.type,
+          label: stage.label,
+          ...(stage.startTime ? { startTime: stage.startTime } : {}),
+          ...(stage.endTime ? { endTime: stage.endTime } : {}),
+          priceWei: stage.priceWei,
+          currency: stage.currency,
+          ...(stage.maxPerWallet !== undefined ? { maxPerWallet: stage.maxPerWallet } : {}),
+          ...(stage.supply ? { supply: stage.supply } : {}),
+          ...(stage.allowlistCount !== undefined ? { allowlistCount: stage.allowlistCount } : {}),
+          ...(extraRaw !== undefined ? { raw: extraRaw } : {}),
+        },
+      ],
+      ...(stage.raw !== undefined ? { raw: stage.raw } : {}),
+    };
+  }
+
+  private async stageQuery(stage: StageDoc): Promise<unknown> {
+    return stage.raw;
+  }
+
+  private context(): AdapterContext {
+    return {
+      getReader: (chain) => this.readerFor(chain),
+      fetch: (input, init) => fetch(input, init),
+      now: () => new Date(),
+      opensea: {
+        ...(this.env.OPENSEA_API_KEY ? { apiKey: this.env.OPENSEA_API_KEY } : {}),
+        apiUrl: this.env.OPENSEA_API_URL,
+      },
+      scatter: { apiUrl: this.env.SCATTER_API_URL },
+      logger: {
+        warn: (message, meta) => this.logger.warn({ ...meta }, message),
+        debug: (message, meta) => this.logger.debug({ ...meta }, message),
+      },
+      features: {
+        opensea: this.env.FEATURE_OPENSEA_ADAPTER,
+        scatter: this.env.FEATURE_SCATTER_ADAPTER,
+      },
+    };
+  }
+
+  private readerFor(chain: string): ChainReader {
+    if (!isChainKey(chain))
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${chain}"`);
+    const existing = this.readers.get(chain);
+    if (existing) return existing;
+    const client = createChainClient(chain, this.env as unknown as RpcConfig, {
+      timeoutMs: this.env.RPC_TIMEOUT_MS,
+      retryCount: 1,
+    });
+    const reader = createViemReader(client);
+    this.readers.set(chain, reader);
+    return reader;
+  }
+}

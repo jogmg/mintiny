@@ -11,6 +11,7 @@ import { HealthModule } from './health/health.module';
 import { EligibilityModule } from './eligibility/eligibility.module';
 import { OpenSeaModule } from './opensea/opensea.module';
 import { RedisModule } from './redis/redis.module';
+import { MintsModule } from './mints/mints.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { RedisModule } from './redis/redis.module';
     HealthModule,
     EligibilityModule,
     OpenSeaModule,
+    MintsModule,
   ],
 })
 export class AppModule {}

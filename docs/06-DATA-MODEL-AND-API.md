@@ -249,6 +249,7 @@ const QuoteSchema = new Schema({
   simulationOk: { type: Boolean, default: false },
   simulationErr: String,
   expiresAt: { type: Date, required: true },
+  consumedAt: Date,
 }, baseSchemaOptions);
 
 QuoteSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

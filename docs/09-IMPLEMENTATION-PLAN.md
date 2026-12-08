@@ -210,7 +210,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, fee ceilings) |
 | M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ✅ Implemented (`createPriceProtection`, `lockPriceProtection`, `evaluatePriceProtection`, `assertPriceProtection`; 5 unit tests cover auto-lock, unit/total caps, free/off, breach details, and validation) |
 | M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + tests done; import/export, KMS providers, rotation pending) |
-| M-09 | Quote endpoint | `apps/api/src/mints/quote` | Single-use, 60 s TTL | ⬜ Planned (Phase 3) |
+| M-09 | Quote endpoint | `apps/api/src/mints` | Single-use, 60 s TTL | ✅ Implemented (`POST /v1/mints/quote`, `GET /v1/quotes/:id`, atomic consumption, simulation/gas/protection, 60-second Mongo + Redis TTL) |
 | M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ⬜ Planned (Phase 3) |
 | M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ⬜ Planned (Phase 3) |
 
@@ -475,7 +475,7 @@ Database migrations remain a deliberate, separate step; they are not run by CI o
 | 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode | ✅ Done (persist + cache + capability labels + service tests) |
 | 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ◐ Partial (read-only drop page + OG; wallet panel/countdown/share card pending) |
 | 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit | ◐ Partial (local AES-256-GCM done; AWS/import/export pending) |
-| 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation | ⬜ Planned (Phase 3) |
+| 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation | ✅ Implemented (quote endpoint atomicity, simulation, gas, protection, 60s TTL) |
 
 After PR 10, the team can demo: sign in → resolve → see stages → get a quote. Scheduling and mint execution follow in the next block.
 
