@@ -4,6 +4,7 @@ import type {
   MintBuildArgs,
   MintExplanation,
   NormalizedDrop,
+  NormalizedStage,
   PreparedMint,
   ResolvedCollection,
   Socials,
@@ -122,60 +123,40 @@ export class OpenSeaAdapter implements MintAdapter {
       throw new Error('Mint quantity must be a positive integer');
     }
 
-    const source = (
-      args.drop.raw as { source?: string; probe?: unknown; seaDrop?: unknown } | undefined
-    )?.source;
-    if (source === 'seadrop' && this.seadrop.buildMint) {
-      return this.seadrop.buildMint({
-        ...args,
-        collection: { ...args.collection, platform: 'seadrop' },
-      });
-    }
+    // The OS2 timeline is display metadata. The actual mint is always the
+    // underlying SeaDrop or generic contract, so re-resolve it on-chain and
+    // delegate to the adapter that can build verified calldata.
+    const seadrop = await this.delegate(args, this.seadrop);
+    if (seadrop) return seadrop;
 
-    if (source === 'generic' && this.generic.buildMint) {
-      const probe = (args.drop.raw as { probe?: unknown }).probe;
-      return this.generic.buildMint({
-        ...args,
-        drop: { ...args.drop, raw: probe },
-        collection: { ...args.collection, platform: 'generic' },
-      });
-    }
-
-    // The OS2 timeline is display metadata. If it is also a SeaDrop or generic
-    // contract, resolve and delegate to the verified on-chain builder.
-    if (this.seadrop.buildMint) {
-      const hint: TargetHint = {
-        input: args.collection.contract,
-        chain: args.collection.chain,
-        contract: args.collection.contract,
-        platform: 'seadrop',
-      };
-      const resolved = await this.seadrop.resolve(hint, args.ctx).catch(() => null);
-      if (resolved) {
-        const drop = await this.seadrop.fetchDrop(resolved, args.ctx);
-        return this.seadrop.buildMint({
-          ...args,
-          collection: resolved,
-          drop,
-        });
-      }
-    }
-
-    if (this.generic.buildMint) {
-      const hint: TargetHint = {
-        input: args.collection.contract,
-        chain: args.collection.chain,
-        contract: args.collection.contract,
-        platform: 'generic',
-      };
-      const resolved = await this.generic.resolve(hint, args.ctx).catch(() => null);
-      if (resolved) {
-        const drop = await this.generic.fetchDrop(resolved, args.ctx);
-        return this.generic.buildMint({ ...args, collection: resolved, drop });
-      }
-    }
+    const generic = await this.delegate(args, this.generic);
+    if (generic) return generic;
 
     throw new Error('OpenSea mint is not available for this contract');
+  }
+
+  private async delegate(
+    args: MintBuildArgs,
+    adapter: MintAdapter,
+  ): Promise<PreparedMint | null> {
+    if (!adapter.buildMint) return null;
+
+    const hint: TargetHint = {
+      input: args.collection.contract,
+      chain: args.collection.chain,
+      contract: args.collection.contract,
+      platform: adapter.platform,
+    };
+    const resolved = await adapter.resolve(hint, args.ctx).catch(() => null);
+    if (!resolved) return null;
+
+    const drop = await adapter.fetchDrop(resolved, args.ctx).catch(() => null);
+    if (!drop) return null;
+
+    const stage = matchStage(drop.stages, args.stage);
+    if (!stage) return null;
+
+    return adapter.buildMint({ ...args, collection: resolved, drop, stage });
   }
 
   explainError(error: unknown): MintExplanation {
@@ -224,6 +205,22 @@ function dropMatchesCollection(
   const address = payload.contract_address;
   if (!address) return true;
   return address.toLowerCase() === collection.contract.toLowerCase();
+}
+
+/**
+ * Match the OS2 display stage to the on-chain stage built by the delegated
+ * adapter. Type is the strongest signal; index is a fallback because the OS2
+ * timeline can omit stages that exist on-chain.
+ */
+function matchStage(
+  stages: NormalizedStage[],
+  requested: NormalizedStage,
+): NormalizedStage | undefined {
+  return (
+    stages.find((stage) => stage.type === requested.type) ??
+    stages.find((stage) => stage.index === requested.index) ??
+    stages[0]
+  );
 }
 
 function socialsFor(payload: OpenSeaCollectionPayload): Socials {

@@ -73,17 +73,22 @@ export class ManifoldAdapter implements MintAdapter {
       throw new Error('Mint quantity must be a positive integer');
     }
 
-    const probe = await probeGenericDrop(
-      args.ctx.getReader(args.collection.chain),
-      args.collection.contract,
-    );
+    // Quote time receives the persisted stage raw payload; use it when it still
+    // contains a detected signature instead of re-probing the contract.
+    const probe =
+      persistedProbe(args.stage.raw) ??
+      persistedProbe(args.drop.raw) ??
+      (await probeGenericDrop(
+        args.ctx.getReader(args.collection.chain),
+        args.collection.contract,
+      ));
     if (!probe.signature) throw new Error('No verified Manifold claim mint function is available');
 
     const prepared = await new GenericAdapter().buildMint({
       ...args,
       drop: { ...args.drop, raw: probe },
     });
-    const claimId = (args.collection.raw as { claimId?: string } | undefined)?.claimId;
+    const claimId = resolveClaimId(args);
     return {
       ...prepared,
       description: `manifold claim${claimId ? ` ${claimId}` : ''} × ${args.quantity}`,
@@ -105,4 +110,31 @@ export class ManifoldAdapter implements MintAdapter {
       retryable: false,
     };
   }
+}
+
+interface PersistedProbe {
+  signature?: string;
+  priceWei?: bigint;
+}
+
+function persistedProbe(value: unknown): PersistedProbe | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (typeof record.signature !== 'string' || record.signature.length === 0) return undefined;
+  return {
+    signature: record.signature,
+    ...(typeof record.priceWei === 'bigint'
+      ? { priceWei: record.priceWei }
+      : typeof record.priceWei === 'string' && /^\d+$/.test(record.priceWei)
+        ? { priceWei: BigInt(record.priceWei) }
+        : {}),
+  };
+}
+
+function resolveClaimId(args: MintBuildArgs): string | undefined {
+  if (typeof args.drop.platformRef === 'string' && args.drop.platformRef.length > 0) {
+    return args.drop.platformRef;
+  }
+  const raw = args.collection.raw as { claimId?: unknown } | undefined;
+  return typeof raw?.claimId === 'string' && raw.claimId.length > 0 ? raw.claimId : undefined;
 }

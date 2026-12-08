@@ -35,6 +35,7 @@ export {
 } from './normalize';
 
 export { AdapterRegistry, createDefaultRegistry } from './registry';
+export { chainIdFor, isKnownChain } from './chain-id';
 export { OpenSeaAdapter } from './opensea/adapter';
 export {
   OpenSeaClient,

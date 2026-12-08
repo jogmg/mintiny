@@ -169,7 +169,7 @@ Adapter priority (most specific first):
 5. `ZoraAdapter` — Zora 1155 collect
 6. `GenericAdapter` — ERC-721/1155 `mint`/`publicMint`/`claim` probes
 
-**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop, generic contracts, OpenSea on-chain fallbacks, Scatter server payloads/generic fallback, Manifold probe-based claims, and Zora fixed-price 1155 collects. Live platform fixtures and mainnet smoke tests remain validation gates.
+**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop (public and allowlist), generic contracts, OpenSea on-chain delegation, Scatter server payloads with `erc20s[]`/`approval` parsing plus generic fallback, Manifold claims, and Zora fixed-price 1155 collects. The quote API does not yet pass a `PlatformSession` or execute the optional ERC-20 approval; OpenSea authenticated/SIWE server-built mints and live platform fixtures remain outstanding.
 
 ---
 
@@ -221,7 +221,7 @@ export interface MintAdapter {
 **Resolution:** OpenSea GraphQL (mint module / timeline queries) plus REST v2 for collection metadata.
 
 - Stages come from the mint timeline query: label, price, currency, start/end, max per wallet, stage index, stage type (type may be auth-gated; infer from label when absent).
-- Minting: the transaction is **built server-side** by OpenSea (`relayer` + `requestId`), then signed and sent by us. *(Not implemented yet: the current adapter resolves OpenSea drops and stages, but `OpenSeaAdapter` has no `buildMint`, so OpenSea-platform drops cannot be quoted. Tracked as M-03.)*
+- Minting: OpenSea's preferred flow has the transaction **built server-side** by OpenSea (`relayer` + `requestId`), then signed and sent by us. *(Not implemented yet: the authenticated server-mint resolver remains entitlement/live-API dependent. The current `buildMint` re-resolves the collection on-chain and delegates to the SeaDrop builder, then the generic builder, matching the selected OS2 stage by type, then index, then the first stage. Public on-chain mints therefore work; signed/GTD stages still need the authenticated path.)*
 - Eligibility: signed/GTD stages require an authenticated session.
 
 **Session flow (headless SIWE):**
@@ -279,21 +279,24 @@ POST /siwe/nonce
 
 - Resolve collection by slug via public API (no key required).
 - Eligibility: `eligible-invite-lists` for the wallet; pick the best list (cheapest native, else paid token; prefer free).
-- Build: API returns `{ to, data, value, erc20s[] }` with proof + signature.
-- ERC-20 payments: check allowance; approve exactly the required amount (not unlimited by default), wait for confirmation, then mint.
+- Build: the API returns a transaction payload, often nested, with `{ to, data, value, erc20s[] }` plus proof/signature. The builder walks the payload, accepts `erc20s[]` and a single `approval` object, normalizes token/spender/amount, and rejects malformed calldata or values. Multiple distinct approvals are rejected rather than silently dropping one.
+- If no transaction payload is present, the builder falls back to the generic contract probe.
+- ERC-20 payments: the prepared mint carries `approval { token, spender, amount }`. **Outstanding:** the quote/execute pipeline drops this field and does not send an approval, and the API does not yet pass an authenticated Scatter session payload; ERC-20 or session-gated Scatter mints therefore cannot execute end-to-end yet.
 - Display the selected list name and price; warn when the best list is paid vs free.
 
 ### 4.4 Manifold
 
 - Claims require the claim contract address. If a user pastes a `manifold.xyz/c/<id>` URL, resolve the claim contract when possible; otherwise ask for the contract.
-- Detect `claim`/`mint` signatures and price.
+- Detect `claim`/`mint` signatures and price. `buildMint` reuses a persisted probe (`stage.raw`/`drop.raw`) when it still contains a signature, otherwise re-probes the contract.
+- The claim ID is read from `drop.platformRef` (falling back to `collection.raw.claimId`) for the receipt description.
 - Eligibility is usually public; token-gated claims are marked unverified.
 
 ### 4.5 Zora
 
 - 1155 `collect` style mints with fixed price and quantity.
-- Resolve chain/contract/tokenId from the URL.
-- Build `mint`/`collect` calldata; simulate; send.
+- Resolve chain/contract/tokenId from the URL; the builder also accepts the token ID from `stage.raw`, `drop.raw`, or `drop.platformRef`.
+- Build: re-reads the fixed-price strategy `sale(tokenContract, tokenId)` and the collection `mintFee()`, enforces the on-chain sale window (`saleEnd == 0` is treated as ended), and sends `(pricePerToken + mintFee) × quantity` as value. Calldata is `mint(strategy, tokenId, quantity, [], abi.encode(wallet))`. Quote-time `priceWei` also includes the protocol fee so auto price protection compares against the total cost.
+- The fixed-price strategy address is `0x04E2516A2c207E84a1839755675dfd8eF6302F0a`; live fixture validation remains outstanding.
 
 ### 4.6 Generic ERC-721/1155
 
@@ -368,7 +371,7 @@ Every mint — immediate, scheduled, or watch — runs the same pipeline:
 | --- | --- |
 | Chain mismatch (drop vs provider) | Reject before building |
 | Native balance < mint value + estimated gas | Reject with top-up guidance |
-| ERC-20 balance/allowance insufficient | Reject or include approval step |
+| ERC-20 balance/allowance insufficient | Prepared approval is returned; the execute pipeline does not send it yet |
 | Stage not open and mode = now | Suggest schedule/watch |
 | Quantity > max per wallet | Clamp with user confirmation |
 | Supply exhausted | Reject |

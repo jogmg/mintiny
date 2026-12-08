@@ -10,6 +10,7 @@ import type {
   TargetHint,
 } from '../types';
 import { makeDrop, makeStage, nativeCurrency } from '../normalize';
+import { chainIdFor } from '../chain-id';
 import { MINT_CANDIDATES } from './abi';
 import { probeGenericDrop, readGenericMetadata } from './probe';
 
@@ -90,7 +91,7 @@ export class GenericAdapter implements MintAdapter {
 
     const unitPrice = BigInt(args.stage.priceWei);
     return {
-      chainId: this.chainId(args.collection.chain),
+      chainId: chainIdFor(args.collection.chain),
       to: args.collection.contract,
       data,
       value: unitPrice * BigInt(args.quantity),
@@ -112,22 +113,5 @@ export class GenericAdapter implements MintAdapter {
       message: text || 'The generic mint transaction would revert.',
       retryable: false,
     };
-  }
-
-  private chainId(chain: string): number {
-    const ids: Record<string, number> = {
-      ethereum: 1,
-      base: 8453,
-      polygon: 137,
-      arbitrum: 42161,
-      optimism: 10,
-      zora: 7777777,
-      bsc: 56,
-      avalanche: 43114,
-      bera: 80094,
-      ink: 57073,
-      robinhood: 4663,
-    };
-    return ids[chain] ?? 1;
   }
 }

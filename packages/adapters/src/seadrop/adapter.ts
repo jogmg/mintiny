@@ -10,6 +10,7 @@ import type {
   TargetHint,
 } from '../types';
 import { makeDrop, makeStage, nativeCurrency, unixToDate } from '../normalize';
+import { chainIdFor } from '../chain-id';
 import { readGenericMetadata } from '../generic/probe';
 import { SEADROP_MINT_ABI, SEADROP_STANDARD_ADDRESS } from './abi';
 import { resolveAllowlistWallet } from './allowlist';
@@ -269,7 +270,7 @@ export class SeadropAdapter implements MintAdapter {
     }
 
     return {
-      chainId: this.chainId(args.collection.chain),
+      chainId: chainIdFor(args.collection.chain),
       to: seaDrop,
       data,
       value: mintValue,
@@ -291,23 +292,6 @@ export class SeadropAdapter implements MintAdapter {
       message: text || 'The mint transaction would revert.',
       retryable: false,
     };
-  }
-
-  private chainId(chain: string): number {
-    const ids: Record<string, number> = {
-      ethereum: 1,
-      base: 8453,
-      polygon: 137,
-      arbitrum: 42161,
-      optimism: 10,
-      zora: 7777777,
-      bsc: 56,
-      avalanche: 43114,
-      bera: 80094,
-      ink: 57073,
-      robinhood: 4663,
-    };
-    return ids[chain] ?? 1;
   }
 }
 

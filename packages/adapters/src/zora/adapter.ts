@@ -1,16 +1,98 @@
+import { encodeAbiParameters, encodeFunctionData, parseAbiParameters, type Abi } from 'viem';
 import type {
   AdapterContext,
+  ChainReader,
   MintAdapter,
+  MintBuildArgs,
+  MintExplanation,
   NormalizedDrop,
+  PreparedMint,
   ResolvedCollection,
   TargetHint,
-  MintBuildArgs,
-  PreparedMint,
-  MintExplanation,
 } from '../types';
-import { makeDrop, makeStage, nativeCurrency } from '../normalize';
+import { makeDrop, makeStage, nativeCurrency, unixToDate } from '../normalize';
+import { chainIdFor } from '../chain-id';
 import { readGenericMetadata, probeGenericDrop } from '../generic/probe';
-import { encodeAbiParameters, encodeFunctionData, parseAbiParameters, type Abi } from 'viem';
+
+/**
+ * Zora's fixed-price sale strategy. The address is deployed deterministically
+ * across supported chains (verified on Base); the strategy is only valid for
+ * Zora 1155 collections that registered it as a minter.
+ */
+const ZORA_FIXED_PRICE_SALE_STRATEGY =
+  '0x04E2516A2c207E84a1839755675dfd8eF6302F0a' as const;
+
+/**
+ * `MINT_FEE` is an immutable constant in `ZoraCreator1155Impl` (0.000111 ETH
+ * per token). Read `mintFee()` first and use this only as a fallback so quotes
+ * remain buildable when a public RPC truncates the read.
+ */
+const ZORA_MINT_FEE_FALLBACK = 111_000_000_000_000n;
+
+const ZORA_SALE_ABI = [
+  {
+    type: 'function',
+    name: 'sale',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'tokenContract', type: 'address' },
+      { name: 'tokenId', type: 'uint256' },
+    ],
+    outputs: [
+      {
+        name: 'salesConfig',
+        type: 'tuple',
+        components: [
+          { name: 'saleStart', type: 'uint64' },
+          { name: 'saleEnd', type: 'uint64' },
+          { name: 'maxTokensPerAddress', type: 'uint64' },
+          { name: 'pricePerToken', type: 'uint96' },
+          { name: 'fundsRecipient', type: 'address' },
+        ],
+      },
+    ],
+  },
+] as const;
+
+const ZORA_MINT_FEE_ABI = [
+  {
+    type: 'function',
+    name: 'mintFee',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: 'fee', type: 'uint256' }],
+  },
+] as const;
+
+const ZORA_1155_MINT_ABI = [
+  {
+    type: 'function',
+    name: 'mint',
+    stateMutability: 'payable',
+    inputs: [
+      { name: 'minter', type: 'address' },
+      { name: 'tokenId', type: 'uint256' },
+      { name: 'quantity', type: 'uint256' },
+      { name: 'rewardsRecipients', type: 'address[]' },
+      { name: 'minterArguments', type: 'bytes' },
+    ],
+    outputs: [],
+  },
+] as const;
+
+interface ZoraSaleConfig {
+  saleStart: bigint;
+  saleEnd: bigint;
+  maxTokensPerAddress: bigint;
+  pricePerToken: bigint;
+  fundsRecipient?: `0x${string}`;
+}
+
+interface ZoraRaw {
+  tokenId?: string;
+  sale?: ZoraSaleConfig;
+  mintFee?: bigint;
+}
 
 export class ZoraAdapter implements MintAdapter {
   readonly platform = 'zora' as const;
@@ -46,59 +128,36 @@ export class ZoraAdapter implements MintAdapter {
   async fetchDrop(collection: ResolvedCollection, ctx: AdapterContext): Promise<NormalizedDrop> {
     const reader = ctx.getReader(collection.chain);
     const probe = await probeGenericDrop(reader, collection.contract);
-    const tokenId = (collection.raw as { tokenId?: string } | undefined)?.tokenId;
-    let zoraPrice = probe.priceWei;
-    if (tokenId && /^\d+$/.test(tokenId)) {
-      const fixedPriceMinter = '0x04E2516A2c207E84a1839755675dfd8eF6302F0a' as const;
-      try {
-        const sale = (await reader.readContract({
-          address: fixedPriceMinter,
-          abi: [
-            {
-              type: 'function',
-              name: 'sale',
-              stateMutability: 'view',
-              inputs: [
-                { name: 'tokenContract', type: 'address' },
-                { name: 'tokenId', type: 'uint256' },
-              ],
-              outputs: [
-                {
-                  name: 'salesConfig',
-                  type: 'tuple',
-                  components: [
-                    { name: 'saleStart', type: 'uint64' },
-                    { name: 'saleEnd', type: 'uint64' },
-                    { name: 'maxTokensPerAddress', type: 'uint64' },
-                    { name: 'pricePerToken', type: 'uint96' },
-                    { name: 'fundsRecipient', type: 'address' },
-                  ],
-                },
-              ],
-            },
-          ],
-          functionName: 'sale',
-          args: [collection.contract, BigInt(tokenId)],
-        })) as unknown;
-        const record =
-          sale && typeof sale === 'object' ? (sale as Record<string, unknown>) : undefined;
-        const price = record?.pricePerToken ?? (Array.isArray(sale) ? sale[3] : undefined);
-        if (typeof price === 'bigint') zoraPrice = price;
-        if (typeof price === 'number') zoraPrice = BigInt(price);
-        if (typeof price === 'string' && /^\d+$/.test(price)) zoraPrice = BigInt(price);
-      } catch {
-        // Fall back to the generic probe price.
-      }
-    }
-    const stages = probe.signature
+    const tokenId = normalizeTokenId((collection.raw as ZoraRaw | undefined)?.tokenId);
+
+    const [sale, mintFee]: [ZoraSaleConfig | undefined, bigint] = tokenId
+      ? await Promise.all([
+          readSale(reader, collection.contract, BigInt(tokenId)),
+          readMintFee(reader, collection.contract),
+        ])
+      : [undefined, ZORA_MINT_FEE_FALLBACK];
+
+    // A fixed-price sale with `saleEnd == 0` can never mint (the strategy
+    // reverts once `block.timestamp > saleEnd`), so it is not a live stage.
+    const hasConfiguredSale = sale !== undefined && sale.saleEnd > 0n;
+    const hasStage = hasConfiguredSale || Boolean(probe.signature);
+    const pricePerToken = sale?.pricePerToken ?? probe.priceWei ?? 0n;
+    const unitPrice = pricePerToken + mintFee;
+
+    const stages = hasStage
       ? [
           makeStage({
             index: 0,
             type: 'public',
             label: tokenId ? `Collect #${tokenId}` : 'Collect',
-            priceWei: zoraPrice ?? 0n,
+            startTime: unixToDate(sale?.saleStart),
+            endTime: unixToDate(sale?.saleEnd),
+            priceWei: unitPrice,
             currency: nativeCurrency(collection.chain),
-            raw: { ...probe, tokenId },
+            ...(sale && sale.maxTokensPerAddress > 0n && sale.maxTokensPerAddress <= MAX_SAFE_BIGINT
+              ? { maxPerWallet: Number(sale.maxTokensPerAddress) }
+              : {}),
+            raw: { ...probe, tokenId, sale, mintFee },
           }),
         ]
       : [];
@@ -107,8 +166,8 @@ export class ZoraAdapter implements MintAdapter {
       platform: 'zora',
       platformRef: tokenId,
       stages,
-      capability: probe.signature ? 'best-effort' : 'experimental',
-      raw: { ...probe, tokenId },
+      capability: hasStage ? 'best-effort' : 'experimental',
+      raw: { ...probe, tokenId, sale, mintFee },
     });
   }
 
@@ -117,45 +176,45 @@ export class ZoraAdapter implements MintAdapter {
       throw new Error('Mint quantity must be a positive integer');
     }
 
-    const tokenIdText = (args.collection.raw as { tokenId?: string } | undefined)?.tokenId;
-    if (!tokenIdText || !/^\d+$/.test(tokenIdText)) {
+    const tokenIdText = resolveTokenId(args);
+    if (!tokenIdText) {
       throw new Error('A Zora token ID is required');
     }
     const tokenId = BigInt(tokenIdText);
-    const fixedPriceMinter = '0x04E2516A2c207E84a1839755675dfd8eF6302F0a' as const;
-    const zeroAddress = '0x0000000000000000000000000000000000000000' as const;
-    const minterArguments = encodeAbiParameters(parseAbiParameters('address'), [args.wallet]);
+    const reader = args.ctx.getReader(args.collection.chain);
 
-    const value =
-      BigInt(args.stage.priceWei) * BigInt(args.quantity) +
-      111000000000000n * BigInt(args.quantity);
+    const [sale, mintFee, blockTime] = await Promise.all([
+      readSale(reader, args.collection.contract, tokenId),
+      readMintFee(reader, args.collection.contract),
+      reader
+        .getBlockTimestamp()
+        .then((value) => value)
+        .catch(() => undefined),
+    ]);
+
+    assertSaleWindow(sale, blockTime, args.stage.startTime, args.stage.endTime);
+
+    const quantity = BigInt(args.quantity);
+    const value = sale
+      ? (sale.pricePerToken + mintFee) * quantity
+      : BigInt(args.stage.priceWei) * quantity;
+
+    const minterArguments = encodeAbiParameters(parseAbiParameters('address'), [args.wallet]);
     let data: `0x${string}`;
     try {
       data = encodeFunctionData({
-        abi: [
-          {
-            type: 'function',
-            name: 'mint',
-            stateMutability: 'payable',
-            inputs: [
-              { name: 'minter', type: 'address' },
-              { name: 'tokenId', type: 'uint256' },
-              { name: 'quantity', type: 'uint256' },
-              { name: 'rewardsRecipients', type: 'address[]' },
-              { name: 'minterArguments', type: 'bytes' },
-            ],
-            outputs: [],
-          },
-        ] as Abi,
+        abi: ZORA_1155_MINT_ABI as Abi,
         functionName: 'mint',
-        args: [fixedPriceMinter, tokenId, BigInt(args.quantity), [zeroAddress], minterArguments],
+        // An empty rewards array avoids taking a mint referral cut; the
+        // strategy defaults referrals to Zora's reward recipient.
+        args: [ZORA_FIXED_PRICE_SALE_STRATEGY, tokenId, quantity, [], minterArguments],
       });
     } catch {
       throw new Error('Zora 1155 mint calldata could not be prepared');
     }
 
     return {
-      chainId: chainId(args.collection.chain),
+      chainId: chainIdFor(args.collection.chain),
       to: args.collection.contract,
       data,
       value,
@@ -180,19 +239,140 @@ export class ZoraAdapter implements MintAdapter {
   }
 }
 
-function chainId(chain: string): number {
-  const ids: Record<string, number> = {
-    ethereum: 1,
-    base: 8453,
-    polygon: 137,
-    arbitrum: 42161,
-    optimism: 10,
-    zora: 7777777,
-    bsc: 56,
-    avalanche: 43114,
-    bera: 80094,
-    ink: 57073,
-    robinhood: 4663,
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+function normalizeTokenId(value: unknown): string | undefined {
+  if (typeof value === 'bigint') return value >= 0n ? value.toString() : undefined;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+    return String(value);
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value)) return value;
+  return undefined;
+}
+
+/**
+ * The quote flow only persists `drop.platformRef` and `stage.raw`; it does not
+ * persist `collection.raw`. Accept every location so the builder works from
+ * both a fresh resolve and a stored quote.
+ */
+function resolveTokenId(args: MintBuildArgs): string | undefined {
+  const raws = [
+    args.stage.raw as ZoraRaw | undefined,
+    args.drop.raw as ZoraRaw | undefined,
+    args.collection.raw as ZoraRaw | undefined,
+  ];
+  for (const raw of raws) {
+    const tokenId = normalizeTokenId(raw?.tokenId);
+    if (tokenId) return tokenId;
+  }
+  return normalizeTokenId(args.drop.platformRef);
+}
+
+async function readSale(
+  reader: ChainReader,
+  contract: `0x${string}`,
+  tokenId: bigint,
+): Promise<ZoraSaleConfig | undefined> {
+  try {
+    const result = await reader.readContract({
+      address: ZORA_FIXED_PRICE_SALE_STRATEGY,
+      abi: ZORA_SALE_ABI,
+      functionName: 'sale',
+      args: [contract, tokenId],
+    });
+    return parseSale(result);
+  } catch {
+    return undefined;
+  }
+}
+
+async function readMintFee(reader: ChainReader, contract: `0x${string}`): Promise<bigint> {
+  try {
+    const result = await reader.readContract({
+      address: contract,
+      abi: ZORA_MINT_FEE_ABI,
+      functionName: 'mintFee',
+    });
+    const fee = toBigInt(result);
+    return fee !== undefined && fee >= 0n ? fee : ZORA_MINT_FEE_FALLBACK;
+  } catch {
+    return ZORA_MINT_FEE_FALLBACK;
+  }
+}
+
+function parseSale(value: unknown): ZoraSaleConfig | undefined {
+  const record = Array.isArray(value)
+    ? {
+        saleStart: value[0],
+        saleEnd: value[1],
+        maxTokensPerAddress: value[2],
+        pricePerToken: value[3],
+        fundsRecipient: value[4],
+      }
+    : value && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : undefined;
+  if (!record) return undefined;
+
+  const saleStart = toBigInt(record.saleStart);
+  const saleEnd = toBigInt(record.saleEnd);
+  const maxTokensPerAddress = toBigInt(record.maxTokensPerAddress);
+  const pricePerToken = toBigInt(record.pricePerToken);
+  if (
+    saleStart === undefined ||
+    saleEnd === undefined ||
+    maxTokensPerAddress === undefined ||
+    pricePerToken === undefined
+  ) {
+    return undefined;
+  }
+
+  const fundsRecipient =
+    typeof record.fundsRecipient === 'string' &&
+    /^0x[0-9a-fA-F]{40}$/.test(record.fundsRecipient)
+      ? (record.fundsRecipient.toLowerCase() as `0x${string}`)
+      : undefined;
+
+  return {
+    saleStart,
+    saleEnd,
+    maxTokensPerAddress,
+    pricePerToken,
+    ...(fundsRecipient ? { fundsRecipient } : {}),
   };
-  return ids[chain] ?? 7777777;
+}
+
+function assertSaleWindow(
+  sale: ZoraSaleConfig | undefined,
+  blockTime: number | undefined,
+  stageStart: Date | undefined,
+  stageEnd: Date | undefined,
+): void {
+  if (sale && blockTime !== undefined) {
+    if (blockTime < Number(sale.saleStart)) {
+      throw new Error('The Zora fixed-price sale has not started');
+    }
+    // `saleEnd == 0` is an ended/unconfigured sale: the strategy reverts for
+    // every block after zero.
+    if (blockTime > Number(sale.saleEnd)) {
+      throw new Error('The Zora fixed-price sale has ended');
+    }
+    return;
+  }
+
+  const start = stageStart ? Math.floor(stageStart.getTime() / 1_000) : undefined;
+  const end = stageEnd ? Math.floor(stageEnd.getTime() / 1_000) : undefined;
+  if (blockTime !== undefined && start !== undefined && blockTime < start) {
+    throw new Error('The Zora fixed-price sale has not started');
+  }
+  if (blockTime !== undefined && end !== undefined && blockTime > end) {
+    throw new Error('The Zora fixed-price sale has ended');
+  }
+}
+
+function toBigInt(value: unknown): bigint | undefined {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value);
+  if (typeof value === 'string' && /^\d+$/.test(value)) return BigInt(value);
+  return undefined;
 }

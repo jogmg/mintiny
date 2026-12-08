@@ -3,6 +3,7 @@ import type {
   AdapterContext,
   MintAdapter,
   MintBuildArgs,
+  MintExplanation,
   NormalizedDrop,
   PreparedMint,
   ResolvedCollection,
@@ -10,6 +11,7 @@ import type {
 } from '../types';
 import { probeGenericDrop } from '../generic/probe';
 import { GenericAdapter } from '../generic/adapter';
+import { chainIdFor } from '../chain-id';
 
 import { fetchScatterInviteLists, isScatterPublicList } from './eligibility';
 
@@ -246,17 +248,23 @@ export class ScatterAdapter implements MintAdapter {
       args.collection.raw as unknown,
     ];
     for (const candidate of candidates) {
-      const payload = findTransactionPayload(candidate);
-      if (payload) {
-        const value = payload.value
-          ? BigInt(payload.value)
-          : BigInt(args.stage.priceWei) * BigInt(args.quantity);
+      const transaction = findTransactionPayload(candidate);
+      if (transaction) {
+        const approvals = collectApprovals(candidates, transaction.to);
+        if (approvals.length > 1) {
+          throw new Error(
+            'Scatter requires multiple ERC-20 approvals, which this builder cannot yet prepare',
+          );
+        }
+        const value =
+          transaction.value ??
+          BigInt(args.stage.priceWei) * BigInt(args.quantity);
         return {
-          chainId: chainId(args.collection.chain),
-          to: payload.to,
-          data: payload.data,
+          chainId: chainIdFor(args.collection.chain),
+          to: transaction.to,
+          data: transaction.data,
           value,
-          ...(payload.approval ? { approval: payload.approval } : {}),
+          ...(approvals[0] ? { approval: approvals[0] } : {}),
           description: `scatter ${args.stage.label} × ${args.quantity}`,
         };
       }
@@ -277,75 +285,180 @@ export class ScatterAdapter implements MintAdapter {
     });
     return { ...prepared, description: `scatter ${prepared.description}` };
   }
+
+  explainError(error: unknown): MintExplanation {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/insufficient funds/i.test(text)) {
+      return {
+        code: 'INSUFFICIENT_FUNDS',
+        message: 'The wallet does not have enough native currency for this mint.',
+        retryable: false,
+      };
+    }
+    if (/allowance|erc-?20|transfer amount exceeds balance/i.test(text)) {
+      return {
+        code: 'SIMULATION_REVERTED',
+        message:
+          'The wallet has not approved the required ERC-20 amount for this mint.',
+        retryable: false,
+      };
+    }
+    return {
+      code: 'SIMULATION_REVERTED',
+      message: text || 'The Scatter mint transaction would revert.',
+      retryable: false,
+    };
+  }
 }
 
-interface ScatterTransactionPayload {
+interface ScatterTransaction {
   to: `0x${string}`;
   data: `0x${string}`;
-  value?: string;
-  approval?: PreparedMint['approval'];
+  value?: bigint;
 }
 
-function findTransactionPayload(value: unknown): ScatterTransactionPayload | undefined {
+function isCalldata(value: unknown): value is `0x${string}` {
+  // Reject `0x` and odd-length blobs: a mint must call a contract, not send an
+  // empty payload.
+  return typeof value === 'string' && /^0x(?:[0-9a-fA-F]{2})+$/.test(value);
+}
+
+function parseInteger(value: unknown, label: string): bigint | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'bigint') {
+    if (value < 0n) throw new Error(`Scatter returned a negative ${label}`);
+    return value;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`Scatter returned an invalid ${label}`);
+    }
+    return BigInt(value);
+  }
+  if (typeof value === 'string') {
+    if (/^\d+$/.test(value) || /^0x[0-9a-fA-F]+$/.test(value)) return BigInt(value);
+    throw new Error(`Scatter returned an invalid ${label}`);
+  }
+  throw new Error(`Scatter returned an invalid ${label}`);
+}
+
+function findTransactionPayload(value: unknown): ScatterTransaction | undefined {
   const seen = new Set<unknown>();
   const queue: unknown[] = [value];
   while (queue.length) {
     const current = queue.shift();
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
+
+    if (Array.isArray(current)) {
+      queue.push(...current);
+      continue;
+    }
+
     const record = current as Record<string, unknown>;
-    const to =
-      typeof record.to === 'string' && /^0x[0-9a-fA-F]{40}$/.test(record.to)
-        ? (record.to.toLowerCase() as `0x${string}`)
-        : undefined;
-    const data =
-      typeof record.data === 'string' && /^0x[0-9a-fA-F]*$/.test(record.data)
-        ? (record.data as `0x${string}`)
-        : undefined;
-    if (to && data) {
-      const approvalRecord =
-        record.approval && typeof record.approval === 'object'
-          ? (record.approval as Record<string, unknown>)
-          : undefined;
-      const approval =
-        approvalRecord &&
-        typeof approvalRecord.token === 'string' &&
-        typeof approvalRecord.spender === 'string'
-          ? {
-              token: approvalRecord.token.toLowerCase() as `0x${string}`,
-              spender: approvalRecord.spender.toLowerCase() as `0x${string}`,
-              amount: BigInt(String(approvalRecord.amount ?? '0')),
-            }
-          : undefined;
+    if (isAddress(record.to) && 'data' in record) {
+      if (!isCalldata(record.data)) {
+        throw new Error('Scatter returned malformed mint calldata');
+      }
+      const parsedValue = parseInteger(record.value, 'transaction value');
       return {
-        to,
-        data,
-        ...(typeof record.value === 'string' || typeof record.value === 'number'
-          ? { value: String(record.value) }
-          : {}),
-        ...(approval ? { approval } : {}),
+        to: record.to.toLowerCase() as `0x${string}`,
+        data: record.data,
+        ...(parsedValue !== undefined ? { value: parsedValue } : {}),
       };
     }
-    for (const key of ['transaction', 'mint', 'prepared', 'payload']) {
-      if (record[key]) queue.push(record[key]);
+
+    for (const child of Object.values(record)) {
+      if (child && typeof child === 'object') queue.push(child);
     }
   }
   return undefined;
 }
 
-function chainId(chain: string): number {
-  const ids: Record<string, number> = {
-    ethereum: 1,
-    base: 8453,
-    polygon: 137,
-    arbitrum: 42161,
-    optimism: 10,
-    zora: 7777777,
-    bsc: 56,
-    avalanche: 43114,
-    bera: 80094,
-    ink: 57073,
-    robinhood: 4663,
+function collectApprovals(
+  roots: unknown[],
+  defaultSpender: `0x${string}`,
+): NonNullable<PreparedMint['approval']>[] {
+  const approvals: NonNullable<PreparedMint['approval']>[] = [];
+  const seen = new Set<unknown>();
+  const seenApprovals = new Set<string>();
+  const queue: unknown[] = [...roots];
+
+  const add = (value: unknown) => {
+    const approval = parseApproval(value, defaultSpender);
+    if (!approval) return;
+    const key = `${approval.token}:${approval.spender}`;
+    if (seenApprovals.has(key)) return;
+    seenApprovals.add(key);
+    approvals.push(approval);
   };
-  return ids[chain] ?? 1;
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      queue.push(...current);
+      continue;
+    }
+
+    const record = current as Record<string, unknown>;
+    if ('approval' in record) add(record.approval);
+    for (const key of ['erc20s', 'approvals', 'erc20Approvals', 'requiredApprovals']) {
+      const list = record[key];
+      if (Array.isArray(list)) {
+        for (const item of list) add(item);
+      }
+    }
+    for (const child of Object.values(record)) {
+      if (child && typeof child === 'object') queue.push(child);
+    }
+  }
+
+  return approvals;
 }
+
+function parseApproval(
+  value: unknown,
+  defaultSpender: `0x${string}`,
+): NonNullable<PreparedMint['approval']> | undefined {
+  // A bare address cannot carry an amount, so it is not actionable yet.
+  if (isAddress(value)) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+
+  const record = value as Record<string, unknown>;
+  const token = firstAddress(record, ['token', 'address', 'contract', 'tokenAddress', 'erc20']);
+  if (!token) return undefined;
+  const spender =
+    firstAddress(record, ['spender', 'to', 'operator', 'target']) ?? defaultSpender;
+  const amount = parseInteger(
+    firstPresent(record, ['amount', 'value', 'quantity', 'requiredAmount', 'allowance', 'minAmount']),
+    'approval amount',
+  );
+  if (amount === undefined) return undefined;
+
+  return { token, spender, amount };
+}
+
+function firstAddress(
+  record: Record<string, unknown>,
+  keys: string[],
+): `0x${string}` | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (isAddress(value)) return value.toLowerCase() as `0x${string}`;
+  }
+  return undefined;
+}
+
+function firstPresent(
+  record: Record<string, unknown>,
+  keys: string[],
+): unknown {
+  for (const key of keys) {
+    if (record[key] !== undefined) return record[key];
+  }
+  return undefined;
+}
+
