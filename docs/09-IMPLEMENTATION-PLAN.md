@@ -204,16 +204,16 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | --- | --- | --- | --- | --- |
 | M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` | ✅ Implemented |
 | M-02 | Seadrop builders | `adapters/src/seadrop/adapter.ts` | Public + allowlist; active check | ✅ Implemented |
-| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Not implemented (OpenSea drops resolve, but quotes fail with `SIMULATION_REVERTED`: "This adapter cannot build a mint transaction") |
+| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ◐ Implemented (`buildMint` delegates OS2 fallbacks to SeaDrop/generic; authenticated server-mint resolver remains entitlement/live-API dependent) |
 | M-04 | Generic builder | `adapters/src/generic/adapter.ts` | Args synthesis, value | ✅ Implemented |
-| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Not implemented (resolution/eligibility only) |
+| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ◐ Implemented (server `{ to, data, value, approval }` payload parsing plus generic fallback; live fixture pending) |
 | M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, `MINT_FEE_CEILING_WEI` wired into quote and execution) |
 | M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ✅ Implemented (`createPriceProtection`, `lockPriceProtection`, `evaluatePriceProtection`, `assertPriceProtection`; 5 unit tests cover auto-lock, unit/total caps, free/off, breach details, and validation) |
 | M-08 | Vault | `packages/vault`, `apps/api/src/wallets` | Encrypt/decrypt/export/rotate; KMS test | ✅ Implemented (AES-256-GCM envelope + AWS/GCP KMS used by generated/imported wallets and OpenSea sessions; browser external signing; fresh-SIWE export with one-time no-store links and audit events; versioned, conditional rotation; unit coverage for AAD/address mismatch, one-time/expiry, and concurrent rotation) |
 | M-09 | Quote endpoint | `apps/api/src/mints` | Single-use, 60 s TTL | ✅ Implemented (`POST /v1/mints/quote`, `GET /v1/quotes/:id`, atomic consumption, simulation/gas/protection, fee ceiling, 60-second Mongo + Redis TTL) |
 | M-10 | Execute + receipts | `apps/api/src/mints` | Per-wallet results; explorer links | ✅ Implemented (atomic consumption, re-simulation, local signing, verified external broadcasts, bounded fan-out, receipt recovery, burn-after-mint; execution runs in the API, not the worker) |
 | M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ✅ Implemented (vault/external wallet selection, quote summary, confirmation, live receipt page) |
-| M-12 | Manifold/Zora builders | `adapters/src/manifold`, `adapters/src/zora` | Claim/collect calldata | ⬜ Not implemented (adapters resolve and display stages only) |
+| M-12 | Manifold/Zora builders | `adapters/src/manifold`, `adapters/src/zora` | Claim/collect calldata | ◐ Implemented (Manifold generic signature probe; Zora fixed-price 1155 calldata and mint fee; live fixture pending) |
 
 ### 4.6 Jobs/scheduler
 

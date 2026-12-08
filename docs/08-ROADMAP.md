@@ -15,7 +15,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist resolution, Scatter live list checks, OpenSea SIWE, the 60-second cache, 20/50-wallet bulk checks with NDJSON progress, cache invalidation on stage refresh, and drop-detail UI are implemented. Exit validation is complete locally; five-drop OpenSea UI matching remains blocked by an entitled account. |
-| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, vault key export/rotation, and the web confirmation/receipt flow are implemented for **SeaDrop and generic contracts**. OpenSea/Scatter/Manifold/Zora mint builders and mainnet smoke tests remain. |
+| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, vault key export/rotation, and the web confirmation/receipt flow are implemented for SeaDrop, generic contracts, OpenSea on-chain fallbacks, Scatter, Manifold, and Zora. Live mainnet smoke tests remain. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
@@ -39,9 +39,9 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 **Outstanding**
 | Item | Status | Notes |
 | --- | --- | --- |
-| OpenSea Drop `buildMint` | ⬜ Not implemented | OpenSea-platform drops resolve, but quotes fail with `SIMULATION_REVERTED` ("This adapter cannot build a mint transaction"). |
-| Scatter `buildMint` | ⬜ Not implemented | Resolution/eligibility only; ERC-20 approval path still to build. |
-| Manifold/Zora `buildMint` | ⬜ Not implemented | Resolution only. |
+| OpenSea Drop `buildMint` | ◐ Partial | OS2 timeline drops delegate to SeaDrop/generic on-chain builders when resolved; authenticated server-built mint calldata still depends on platform API support. |
+| Scatter `buildMint` | ◐ Partial | Accepts server-provided `{ to, data, value, approval }` payloads and falls back to a generic contract probe. Live Scatter transaction fixtures remain to validate. |
+| Manifold/Zora `buildMint` | ◐ Partial | Manifold uses detected claim/mint signatures; Zora 1155 uses the fixed-price strategy and protocol mint fee, pending live fixture validation. |
 | Durable scheduling (Phase 4) | ⬜ Not started | Only the job state-machine types exist; no job repo, BullMQ delayed jobs, sweeper, at/open modes, job UI, or notifications. |
 | Discord/Telegram bots (Phases 5–6) | ⬜ Not started | Scaffolds only; no commands, linking, modals, or key-paste protection. |
 | Rate limits/abuse controls | ◐ Partial | Wallet count quota is enforced; no global API/worker rate limiting or plan quotas. |

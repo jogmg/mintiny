@@ -169,7 +169,7 @@ Adapter priority (most specific first):
 5. `ZoraAdapter` — Zora 1155 collect
 6. `GenericAdapter` — ERC-721/1155 `mint`/`publicMint`/`claim` probes
 
-**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop and generic contracts only; OpenSea, Scatter, Manifold, and Zora are resolution-only, so quoting/minting those drops returns `SIMULATION_REVERTED` until their builders land.
+**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop, generic contracts, OpenSea on-chain fallbacks, Scatter server payloads/generic fallback, Manifold probe-based claims, and Zora fixed-price 1155 collects. Live platform fixtures and mainnet smoke tests remain validation gates.
 
 ---
 

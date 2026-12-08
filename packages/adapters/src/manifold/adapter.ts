@@ -4,9 +4,13 @@ import type {
   NormalizedDrop,
   ResolvedCollection,
   TargetHint,
+  MintBuildArgs,
+  PreparedMint,
+  MintExplanation,
 } from '../types';
 import { makeDrop, makeStage, nativeCurrency } from '../normalize';
 import { readGenericMetadata, probeGenericDrop } from '../generic/probe';
+import { GenericAdapter } from '../generic/adapter';
 
 export class ManifoldAdapter implements MintAdapter {
   readonly platform = 'manifold' as const;
@@ -62,5 +66,43 @@ export class ManifoldAdapter implements MintAdapter {
       capability: probe.signature ? 'best-effort' : 'experimental',
       raw: probe,
     });
+  }
+
+  async buildMint(args: MintBuildArgs): Promise<PreparedMint> {
+    if (!Number.isInteger(args.quantity) || args.quantity < 1) {
+      throw new Error('Mint quantity must be a positive integer');
+    }
+
+    const probe = await probeGenericDrop(
+      args.ctx.getReader(args.collection.chain),
+      args.collection.contract,
+    );
+    if (!probe.signature) throw new Error('No verified Manifold claim mint function is available');
+
+    const prepared = await new GenericAdapter().buildMint({
+      ...args,
+      drop: { ...args.drop, raw: probe },
+    });
+    const claimId = (args.collection.raw as { claimId?: string } | undefined)?.claimId;
+    return {
+      ...prepared,
+      description: `manifold claim${claimId ? ` ${claimId}` : ''} × ${args.quantity}`,
+    };
+  }
+
+  explainError(error: unknown): MintExplanation {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/insufficient funds/i.test(text)) {
+      return {
+        code: 'INSUFFICIENT_FUNDS',
+        message: 'The wallet does not have enough native currency for this claim.',
+        retryable: false,
+      };
+    }
+    return {
+      code: 'SIMULATION_REVERTED',
+      message: text || 'The Manifold claim transaction would revert.',
+      retryable: false,
+    };
   }
 }

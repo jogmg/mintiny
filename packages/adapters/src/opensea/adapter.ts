@@ -1,7 +1,10 @@
 import type {
   AdapterContext,
   MintAdapter,
+  MintBuildArgs,
+  MintExplanation,
   NormalizedDrop,
+  PreparedMint,
   ResolvedCollection,
   Socials,
   TargetHint,
@@ -111,6 +114,83 @@ export class OpenSeaAdapter implements MintAdapter {
       ...drop,
       capability: drop.capability === 'verified' ? 'best-effort' : drop.capability,
       raw: { source: 'generic', probe: drop.raw },
+    };
+  }
+
+  async buildMint(args: MintBuildArgs): Promise<PreparedMint> {
+    if (!Number.isInteger(args.quantity) || args.quantity < 1) {
+      throw new Error('Mint quantity must be a positive integer');
+    }
+
+    const source = (
+      args.drop.raw as { source?: string; probe?: unknown; seaDrop?: unknown } | undefined
+    )?.source;
+    if (source === 'seadrop' && this.seadrop.buildMint) {
+      return this.seadrop.buildMint({
+        ...args,
+        collection: { ...args.collection, platform: 'seadrop' },
+      });
+    }
+
+    if (source === 'generic' && this.generic.buildMint) {
+      const probe = (args.drop.raw as { probe?: unknown }).probe;
+      return this.generic.buildMint({
+        ...args,
+        drop: { ...args.drop, raw: probe },
+        collection: { ...args.collection, platform: 'generic' },
+      });
+    }
+
+    // The OS2 timeline is display metadata. If it is also a SeaDrop or generic
+    // contract, resolve and delegate to the verified on-chain builder.
+    if (this.seadrop.buildMint) {
+      const hint: TargetHint = {
+        input: args.collection.contract,
+        chain: args.collection.chain,
+        contract: args.collection.contract,
+        platform: 'seadrop',
+      };
+      const resolved = await this.seadrop.resolve(hint, args.ctx).catch(() => null);
+      if (resolved) {
+        const drop = await this.seadrop.fetchDrop(resolved, args.ctx);
+        return this.seadrop.buildMint({
+          ...args,
+          collection: resolved,
+          drop,
+        });
+      }
+    }
+
+    if (this.generic.buildMint) {
+      const hint: TargetHint = {
+        input: args.collection.contract,
+        chain: args.collection.chain,
+        contract: args.collection.contract,
+        platform: 'generic',
+      };
+      const resolved = await this.generic.resolve(hint, args.ctx).catch(() => null);
+      if (resolved) {
+        const drop = await this.generic.fetchDrop(resolved, args.ctx);
+        return this.generic.buildMint({ ...args, collection: resolved, drop });
+      }
+    }
+
+    throw new Error('OpenSea mint is not available for this contract');
+  }
+
+  explainError(error: unknown): MintExplanation {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/insufficient funds/i.test(text)) {
+      return {
+        code: 'INSUFFICIENT_FUNDS',
+        message: 'The wallet does not have enough native currency for this mint.',
+        retryable: false,
+      };
+    }
+    return {
+      code: 'SIMULATION_REVERTED',
+      message: text || 'The OpenSea mint transaction would revert.',
+      retryable: false,
     };
   }
 

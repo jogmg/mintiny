@@ -2,10 +2,15 @@ import { makeDrop, makeStage, nativeCurrency } from '../normalize';
 import type {
   AdapterContext,
   MintAdapter,
+  MintBuildArgs,
   NormalizedDrop,
+  PreparedMint,
   ResolvedCollection,
   TargetHint,
 } from '../types';
+import { probeGenericDrop } from '../generic/probe';
+import { GenericAdapter } from '../generic/adapter';
+
 import { fetchScatterInviteLists, isScatterPublicList } from './eligibility';
 
 const DEFAULT_SCATTER_API_URL = 'https://api.scatter.art/v1';
@@ -105,9 +110,7 @@ export class ScatterAdapter implements MintAdapter {
     if (!hint.slug || ctx.features?.scatter === false) return null;
 
     const base = ctx.scatter?.apiUrl ?? DEFAULT_SCATTER_API_URL;
-    const candidates = [
-      `${base.replace(/\/$/, '')}/collection/${encodeURIComponent(hint.slug)}`,
-    ];
+    const candidates = [`${base.replace(/\/$/, '')}/collection/${encodeURIComponent(hint.slug)}`];
 
     for (const url of candidates) {
       const response = await ctx.fetch(url, { headers: { Accept: 'application/json' } });
@@ -230,4 +233,119 @@ export class ScatterAdapter implements MintAdapter {
       raw,
     });
   }
+
+  async buildMint(args: MintBuildArgs): Promise<PreparedMint> {
+    if (!Number.isInteger(args.quantity) || args.quantity < 1) {
+      throw new Error('Mint quantity must be a positive integer');
+    }
+
+    const candidates = [
+      args.session?.raw,
+      args.stage.raw,
+      args.drop.raw,
+      args.collection.raw as unknown,
+    ];
+    for (const candidate of candidates) {
+      const payload = findTransactionPayload(candidate);
+      if (payload) {
+        const value = payload.value
+          ? BigInt(payload.value)
+          : BigInt(args.stage.priceWei) * BigInt(args.quantity);
+        return {
+          chainId: chainId(args.collection.chain),
+          to: payload.to,
+          data: payload.data,
+          value,
+          ...(payload.approval ? { approval: payload.approval } : {}),
+          description: `scatter ${args.stage.label} × ${args.quantity}`,
+        };
+      }
+    }
+
+    const probe = await probeGenericDrop(
+      args.ctx.getReader(args.collection.chain),
+      args.collection.contract,
+    );
+    if (!probe.signature)
+      throw new Error(
+        'No verified Scatter mint transaction or contract mint function is available',
+      );
+
+    const prepared = await new GenericAdapter().buildMint({
+      ...args,
+      drop: { ...args.drop, raw: probe },
+    });
+    return { ...prepared, description: `scatter ${prepared.description}` };
+  }
+}
+
+interface ScatterTransactionPayload {
+  to: `0x${string}`;
+  data: `0x${string}`;
+  value?: string;
+  approval?: PreparedMint['approval'];
+}
+
+function findTransactionPayload(value: unknown): ScatterTransactionPayload | undefined {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [value];
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const to =
+      typeof record.to === 'string' && /^0x[0-9a-fA-F]{40}$/.test(record.to)
+        ? (record.to.toLowerCase() as `0x${string}`)
+        : undefined;
+    const data =
+      typeof record.data === 'string' && /^0x[0-9a-fA-F]*$/.test(record.data)
+        ? (record.data as `0x${string}`)
+        : undefined;
+    if (to && data) {
+      const approvalRecord =
+        record.approval && typeof record.approval === 'object'
+          ? (record.approval as Record<string, unknown>)
+          : undefined;
+      const approval =
+        approvalRecord &&
+        typeof approvalRecord.token === 'string' &&
+        typeof approvalRecord.spender === 'string'
+          ? {
+              token: approvalRecord.token.toLowerCase() as `0x${string}`,
+              spender: approvalRecord.spender.toLowerCase() as `0x${string}`,
+              amount: BigInt(String(approvalRecord.amount ?? '0')),
+            }
+          : undefined;
+      return {
+        to,
+        data,
+        ...(typeof record.value === 'string' || typeof record.value === 'number'
+          ? { value: String(record.value) }
+          : {}),
+        ...(approval ? { approval } : {}),
+      };
+    }
+    for (const key of ['transaction', 'mint', 'prepared', 'payload']) {
+      if (record[key]) queue.push(record[key]);
+    }
+  }
+  return undefined;
+}
+
+function chainId(chain: string): number {
+  const ids: Record<string, number> = {
+    ethereum: 1,
+    base: 8453,
+    polygon: 137,
+    arbitrum: 42161,
+    optimism: 10,
+    zora: 7777777,
+    bsc: 56,
+    avalanche: 43114,
+    bera: 80094,
+    ink: 57073,
+    robinhood: 4663,
+  };
+  return ids[chain] ?? 1;
 }
