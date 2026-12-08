@@ -15,7 +15,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist resolution, Scatter live list checks, OpenSea SIWE, the 60-second cache, 20/50-wallet bulk checks with NDJSON progress, cache invalidation on stage refresh, and drop-detail UI are implemented. Exit validation is complete locally; five-drop OpenSea UI matching remains blocked by an entitled account. |
-| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault-wallet onboarding, execution, bounded fan-out, receipt retrieval, and the web confirmation/receipt flow are implemented for local vault records. Cloud KMS and external signing remain. |
+| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, and the web confirmation/receipt flow are implemented. Mainnet smoke tests remain. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
@@ -130,9 +130,9 @@ The bulk endpoint now supports 50 wallets, a deduplicated per-target loop, per-r
 - [x] Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings. *(`estimateMintGas` supports low/standard/fast presets and aborts when a proposed fee exceeds `feeCeilingWei`.)*
 - [x] Price protection (auto, max-unit, max-total, free, off).
 - [x] Quote endpoint + single-use quotes.
-- Vault wallet generate/import (local KMS envelope encryption). External/export support remains.
-- Mint execution, bounded per-wallet fan-out, and receipt retrieval for existing local vault wallet records.
-- Web confirm flow, wallet selection, quote summary, and receipt page.
+- [x] Vault wallet generate/import (AES-GCM local, AWS/GCP KMS provider abstraction). External/export support remains.
+- [x] Mint execution, external browser signing, bounded per-wallet fan-out, and receipt retrieval/recovery.
+- [x] Web confirm flow, vault/external wallet selection, quote summary, and receipt page.
 - ⬜ Mainnet smoke tests with small amounts on 3 chains.
 
 **Exit criteria**

@@ -4,7 +4,12 @@ import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators';
 import { parseInput } from '../common/zod';
 import { MintsService } from './mints.service';
-import { createQuoteSchema, executeQuotesSchema, quoteParamsSchema } from './mints.schemas';
+import {
+  createQuoteSchema,
+  executeQuotesSchema,
+  quoteParamsSchema,
+  submitExternalMintSchema,
+} from './mints.schemas';
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -39,5 +44,11 @@ export class MintsController {
   getExecution(@Param() params: unknown, @CurrentUser() user: AuthUser) {
     const input = parseInput(quoteParamsSchema, params);
     return this.mints.getExecution(user.userId, input.id);
+  }
+
+  @Post('mints/external-broadcast')
+  submitExternalMint(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    const input = parseInput(submitExternalMintSchema, body ?? {});
+    return this.mints.submitExternalMint(user.userId, input);
   }
 }

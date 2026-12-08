@@ -41,11 +41,11 @@ import {
   type StageDoc,
   type WalletDoc,
 } from '@mintiny/db';
-import { decryptSecret } from '@mintiny/vault';
+import { createKmsProvider, decryptSecret } from '@mintiny/vault';
 import type IORedis from 'ioredis';
 import { ENV } from '../config/env';
 import { REDIS } from '../redis/redis.module';
-import type { CreateQuoteInput } from './mints.schemas';
+import type { CreateQuoteInput, SubmitExternalMintInput } from './mints.schemas';
 
 const QUOTE_TTL_SECONDS = 60;
 
@@ -62,6 +62,7 @@ export interface MintQuoteView {
   protection: unknown;
   simulation: { ok: true };
   expiresAt: string;
+  prepared?: { chainId: number; to: `0x${string}`; data: `0x${string}`; value: string };
 }
 
 export interface MintExecutionView {
@@ -317,11 +318,11 @@ export class MintsService {
     if (wallet.chainScope.length > 0 && !wallet.chainScope.includes(collection.chain)) {
       throw new AppError('FORBIDDEN', 'Wallet is not enabled for this chain');
     }
-    if (this.env.KMS_PROVIDER !== 'local' || !this.env.MASTER_KEY) {
-      throw new AppError(
-        'UNSUPPORTED_PLATFORM',
-        'The configured KMS provider cannot sign mints yet',
-      );
+    if (this.env.KMS_PROVIDER === 'local' && !this.env.MASTER_KEY) {
+      throw new AppError('UNSUPPORTED_PLATFORM', 'Local KMS is missing MASTER_KEY');
+    }
+    if (this.env.KMS_PROVIDER !== 'local' && !this.env.KMS_KEY_ID) {
+      throw new AppError('UNSUPPORTED_PLATFORM', 'Cloud KMS is missing KMS_KEY_ID');
     }
 
     const transaction = this.preparedTransaction(quote.prepared, wallet.address, collection.chain);
@@ -365,7 +366,7 @@ export class MintsService {
         ...transaction,
       });
       const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
-      const privateKey = decryptSecret(wallet.encryptedKey, this.env.MASTER_KEY, aad) as Hex;
+      const privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
       const account = privateKeyToAccount(privateKey);
       if (account.address.toLowerCase() !== wallet.address.toLowerCase()) {
         throw new AppError('CONFLICT', 'The wallet key does not match its stored address');
@@ -606,6 +607,16 @@ export class MintsService {
       protection: quote.protection,
       simulation: { ok: true },
       expiresAt: quote.expiresAt.toISOString(),
+      ...(quote.prepared && typeof quote.prepared === 'object'
+        ? {
+            prepared: {
+              chainId: (quote.prepared as { chainId: number }).chainId,
+              to: (quote.prepared as { to: `0x${string}` }).to,
+              data: (quote.prepared as { data: `0x${string}` }).data,
+              value: (quote.prepared as { value: string }).value,
+            },
+          }
+        : {}),
     };
   }
 
@@ -689,5 +700,92 @@ export class MintsService {
     const reader = createViemReader(client);
     this.readers.set(chain, reader);
     return reader;
+  }
+
+  async submitExternalMint(
+    userId: string,
+    input: SubmitExternalMintInput,
+  ): Promise<MintExecutionView> {
+    const existing = await MintExecution.findOne({
+      userId,
+      quoteId: input.quoteId,
+    }).lean<MintExecutionDoc>();
+    if (existing?.txHash) return this.executionView(existing);
+
+    const quote = await this.consumeQuote(userId, input.quoteId);
+    if (!quote.simulationOk || !quote.prepared) {
+      throw new AppError('CONFLICT', 'Quote has no executable simulated transaction');
+    }
+
+    const stage = await Stage.findById(quote.stageId);
+    if (!stage) throw new AppError('NOT_FOUND', 'Quoted mint stage not found');
+    const drop = await Drop.findById(stage.dropId);
+    if (!drop) throw new AppError('NOT_FOUND', 'Mint drop not found');
+    const collection = await NftCollection.findById(drop.collectionId);
+    if (!collection) throw new AppError('NOT_FOUND', 'Mint collection not found');
+    if (!isChainKey(collection.chain)) {
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${collection.chain}"`);
+    }
+
+    const wallet = await Wallet.findOne({ _id: quote.walletId, userId }).lean<WalletDoc>();
+    if (!wallet || wallet.custody !== 'external') {
+      throw new AppError(
+        'UNSUPPORTED_PLATFORM',
+        'External signing requires the connected external wallet',
+      );
+    }
+
+    const transaction = this.preparedTransaction(quote.prepared, wallet.address, collection.chain);
+    const execution = await MintExecution.create({
+      userId,
+      quoteId: quote._id,
+      walletId: wallet._id,
+      chain: collection.chain,
+      contract: collection.contract,
+      walletAddress: wallet.address,
+      quantity: quote.quantity,
+      unitPriceWei: quote.unitPriceWei,
+      valueWei: transaction.value.toString(),
+      status: 'sent',
+      txHash: input.txHash,
+      explorer: explorerTxUrl(collection.chain, input.txHash as Hex),
+      startedAt: new Date(),
+    });
+
+    try {
+      const receipt = await this.chainClient(collection.chain).waitForTransactionReceipt({
+        hash: input.txHash as Hex,
+        timeout: this.env.RPC_TIMEOUT_MS * 8,
+      });
+      await this.saveReceipt(execution._id, receipt);
+    } catch {
+      // The transaction is broadcast; receipt polling can recover the result later.
+    }
+
+    return this.getExecution(userId, execution._id);
+  }
+
+  private async decryptWalletKey(wallet: WalletDoc, aad: string): Promise<string> {
+    if (this.env.KMS_PROVIDER === 'local') {
+      return decryptSecret(wallet.encryptedKey!, this.env.MASTER_KEY!, aad);
+    }
+
+    if (!this.env.KMS_KEY_ID) {
+      throw new AppError('UNSUPPORTED_PLATFORM', 'Cloud KMS is missing KMS_KEY_ID');
+    }
+
+    if (!wallet.encryptedKey?.startsWith(`${this.env.KMS_PROVIDER}:v1:`)) {
+      throw new AppError(
+        'CONFLICT',
+        'Wallet key envelope does not match the configured KMS provider',
+      );
+    }
+    const provider = createKmsProvider({
+      provider: this.env.KMS_PROVIDER,
+      keyId: wallet.kmsKeyId ?? this.env.KMS_KEY_ID,
+    });
+    const prefix = `${this.env.KMS_PROVIDER}:v1:`;
+    const ciphertext = Buffer.from(wallet.encryptedKey.slice(prefix.length), 'base64url');
+    return (await provider.decrypt(ciphertext, aad)).toString('utf8');
   }
 }

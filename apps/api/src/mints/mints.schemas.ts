@@ -32,5 +32,11 @@ export const executeQuotesSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, 'Quote IDs must be unique'),
 });
 
+export const submitExternalMintSchema = z.object({
+  quoteId: z.string().trim().min(1).max(200),
+  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+});
+
 export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
 export type ExecuteQuotesInput = z.infer<typeof executeQuotesSchema>;
+export type SubmitExternalMintInput = z.infer<typeof submitExternalMintSchema>;

@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { formatUnits } from 'viem';
+import { formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
+import { useAccount, useSendTransaction, useSwitchChain } from 'wagmi';
 
 interface WalletSummary {
   id: string;
@@ -32,6 +33,7 @@ interface MintQuote {
   currency: { symbol: string; address?: string; decimals: number };
   simulation: { ok: true };
   expiresAt: string;
+  prepared: { chainId: number; to: Hex; data: Hex; value: string };
 }
 
 interface MintExecution {
@@ -48,6 +50,14 @@ interface MintExecution {
   errorMessage?: string;
 }
 
+const chainIds: Record<string, number> = {
+  ethereum: 1,
+  base: 8453,
+  polygon: 137,
+  arbitrum: 42161,
+  optimism: 10,
+};
+
 export function MintPanel({
   collectionChain,
   stages,
@@ -58,6 +68,10 @@ export function MintPanel({
   const vaultWallet = (wallet: WalletSummary) =>
     (wallet.custody === 'generated' || wallet.custody === 'imported') &&
     (wallet.chainScope.length === 0 || wallet.chainScope.includes(collectionChain));
+
+  const { address: connectedAddress, isConnected } = useAccount();
+  const { sendTransactionAsync } = useSendTransaction();
+  const { switchChainAsync } = useSwitchChain();
 
   const [me, setMe] = useState<MeResponse | null>(null);
   const [stageId, setStageId] = useState(stages[0]?.id ?? '');
@@ -73,11 +87,18 @@ export function MintPanel({
     void apiFetch<MeResponse>('/v1/auth/me')
       .then((response) => {
         setMe(response);
-        const eligible = response.wallets.filter(vaultWallet);
+        const eligible = response.wallets.filter(
+          (wallet) =>
+            vaultWallet(wallet) ||
+            (wallet.custody === 'external' &&
+              wallet.address.toLowerCase() === response.session?.address?.toLowerCase() &&
+              isConnected &&
+              connectedAddress?.toLowerCase() === response.session?.address?.toLowerCase()),
+        );
         setWalletId(eligible[0]?.id ?? '');
       })
       .catch(() => setMe(null));
-  }, [collectionChain]);
+  }, [collectionChain, connectedAddress, isConnected]);
 
   useEffect(() => {
     if (!execution || ['confirmed', 'reverted', 'failed'].includes(execution.status)) return;
@@ -98,7 +119,15 @@ export function MintPanel({
   }, [execution?.executionId, execution?.status]);
 
   const selectedStage = stages.find((stage) => stage.id === stageId);
-  const eligibleWallets = me?.wallets.filter(vaultWallet) ?? [];
+  const eligibleWallets =
+    me?.wallets.filter(
+      (wallet) =>
+        vaultWallet(wallet) ||
+        (wallet.custody === 'external' &&
+          wallet.address.toLowerCase() === me.session?.address?.toLowerCase() &&
+          isConnected &&
+          connectedAddress?.toLowerCase() === me.session?.address?.toLowerCase()),
+    ) ?? [];
 
   async function createQuote() {
     if (!selectedStage || !walletId) return;
@@ -130,10 +159,28 @@ export function MintPanel({
     setBusy(true);
     setError(null);
     try {
-      const result = await apiFetch<MintExecution>(`/v1/quotes/${quote.quoteId}/execute`, {
-        method: 'POST',
-      });
-      setExecution(result);
+      const wallet = eligibleWallets.find((item) => item.id === walletId);
+      if (wallet?.custody === 'external') {
+        const chainId = chainIds[collectionChain];
+        if (!chainId) throw new Error(`Unsupported external signing chain: ${collectionChain}`);
+        await switchChainAsync({ chainId });
+        const txHash = await sendTransactionAsync({
+          to: quote.prepared.to,
+          data: quote.prepared.data,
+          value: BigInt(quote.prepared.value),
+          chainId,
+        });
+        const result = await apiFetch<MintExecution>('/v1/mints/external-broadcast', {
+          method: 'POST',
+          body: JSON.stringify({ quoteId: quote.quoteId, txHash }),
+        });
+        setExecution(result);
+      } else {
+        const result = await apiFetch<MintExecution>(`/v1/quotes/${quote.quoteId}/execute`, {
+          method: 'POST',
+        });
+        setExecution(result);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Mint execution failed');
     } finally {
@@ -160,7 +207,8 @@ export function MintPanel({
       <div>
         <h2 className="text-sm font-semibold">Mint now</h2>
         <p className="text-muted mt-2 text-sm">
-          Generate or import a vault wallet before minting on {collectionChain}.
+          Connect a matching external wallet or generate/import a vault wallet before minting on{' '}
+          {collectionChain}.
         </p>
         <Link className="btn btn-primary mt-5 w-full" href="/connect">
           Manage vault wallets
@@ -195,7 +243,7 @@ export function MintPanel({
             </select>
           </label>
           <label className="block text-xs font-medium">
-            Vault wallet
+            Signing wallet
             <select
               className="input mt-1 w-full"
               value={walletId}
@@ -306,8 +354,8 @@ export function MintPanel({
 
       <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
         <p>
-          Execution uses an encrypted local vault wallet. Reverted or failed sends do not retry
-          automatically.
+          Execution signs with the selected connected or encrypted vault wallet. Reverted or failed
+          sends do not retry automatically.
         </p>
       </div>
     </div>

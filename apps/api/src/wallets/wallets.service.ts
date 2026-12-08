@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
 import { Wallet, type WalletDoc } from '@mintiny/db';
-import { encryptSecret } from '@mintiny/vault';
+import { createKmsProvider, encryptSecret } from '@mintiny/vault';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { isAddress, type Hex } from 'viem';
 import { ENV } from '../config/env';
@@ -35,7 +35,7 @@ export class WalletsService {
   }
 
   async create(userId: string, input: CreateVaultWalletsInput): Promise<{ wallets: WalletView[] }> {
-    this.requireMasterKey();
+    this.requireKmsKey();
     const count = input.count ?? 1;
     const chainScope = input.chainScope ?? [];
     const burnAfterMint = input.burnAfterMint ?? false;
@@ -61,8 +61,7 @@ export class WalletsService {
         burnAfterMint,
       });
 
-      const aad = `wallet:${provisional._id}|user:${userId}|v1`;
-      provisional.encryptedKey = encryptSecret(privateKey, this.env.MASTER_KEY!, aad);
+      provisional.encryptedKey = await this.encryptWalletKey(privateKey, provisional._id, userId);
 
       try {
         await provisional.save();
@@ -76,7 +75,7 @@ export class WalletsService {
   }
 
   async import(userId: string, input: ImportVaultWalletInput): Promise<WalletView> {
-    this.requireMasterKey();
+    this.requireKmsKey();
     if (!isAddress(privateKeyToAccount(input.privateKey as Hex).address)) {
       throw new AppError('VALIDATION_ERROR', 'The private key is invalid');
     }
@@ -151,12 +150,14 @@ export class WalletsService {
     }
   }
 
-  private requireMasterKey(): void {
-    if (this.env.KMS_PROVIDER !== 'local' || !this.env.MASTER_KEY) {
-      throw new AppError(
-        'UNSUPPORTED_PLATFORM',
-        'Vault wallet onboarding requires the local KMS provider',
-      );
+  private requireKmsKey(): void {
+    if (this.env.KMS_PROVIDER === 'local') {
+      if (!this.env.MASTER_KEY)
+        throw new AppError('UNSUPPORTED_PLATFORM', 'Vault wallet onboarding requires MASTER_KEY');
+      return;
+    }
+    if (!this.env.KMS_KEY_ID) {
+      throw new AppError('UNSUPPORTED_PLATFORM', 'Vault wallet onboarding requires KMS_KEY_ID');
     }
   }
 
@@ -183,5 +184,23 @@ export class WalletsService {
       createdAt: wallet.createdAt.toISOString(),
       updatedAt: wallet.updatedAt.toISOString(),
     };
+  }
+
+  private async encryptWalletKey(
+    privateKey: string,
+    walletId: string,
+    userId: string,
+  ): Promise<string> {
+    const aad = `wallet:${walletId}|user:${userId}|v1`;
+    if (this.env.KMS_PROVIDER === 'local') {
+      return encryptSecret(privateKey, this.env.MASTER_KEY!, aad);
+    }
+
+    const provider = createKmsProvider({
+      provider: this.env.KMS_PROVIDER,
+      keyId: this.env.KMS_KEY_ID,
+    });
+    const result = await provider.encrypt(Buffer.from(privateKey, 'utf8'), aad);
+    return `${this.env.KMS_PROVIDER}:v1:${result.ciphertext.toString('base64url')}`;
   }
 }

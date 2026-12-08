@@ -731,7 +731,7 @@ Authenticated users can create or import local vault wallets:
 - `PATCH /wallets/:id` updates label, chain scope, or burn-after-mint behavior.
 - `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.
 
-Generation/import requires `KMS_PROVIDER=local` and `MASTER_KEY` for the current self-host implementation. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
+Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
 
 ### 6.4 Quotes and mints
 
@@ -987,3 +987,14 @@ For API users:
   5. Remove old fields in a later release.
 - Never rely on Mongoose `strict: false` for user input; validate with zod and keep schema validation on.
 - API responses never expose `encryptedKey`, `raw`, `refreshHash`, `keyHash`, or internal error stacks.
+
+---
+
+## 11. External and cloud KMS
+
+Local vault wallets use `generated`/`imported` custody and are signed server-side.
+External wallet signing sends the exact prepared transaction from the browser, broadcasts
+it through the connected wallet, and reports the transaction hash to
+`POST /mints/external-broadcast` for persistent receipt tracking. Cloud vault encryption
+uses AWS or GCP through `KMS_PROVIDER` and `KMS_KEY_ID`; local mode binds AES-GCM
+ciphertext to `wallet:<walletId>|user:<userId>|v<keyVersion>` and never persists plaintext.
