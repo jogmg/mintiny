@@ -7,6 +7,7 @@ import type { CollectionResponse, StageStatus, StageView } from '@/lib/collectio
 import { getDropForRef } from '@/lib/server-collections';
 import { Countdown } from '@/components/countdown';
 import { EligibilityPanel } from '@/components/eligibility-panel';
+import { MintPanel } from '@/components/mint-panel';
 
 const loadDrop = cache(getDropForRef);
 
@@ -174,23 +175,7 @@ export default async function DropPage({ params }: PageProps) {
           </div>
 
           <aside className="card flex flex-col p-6">
-            <h2 className="text-sm font-semibold">Next actions</h2>
-            <p className="text-muted mt-2 text-sm leading-relaxed">
-              This page is the read-only resolver slice. Wallet quotes, simulation, and execution
-              arrive in Phase 3.
-            </p>
-
-            <div className="mt-5 grid gap-2">
-              <button className="btn btn-primary" type="button" disabled>
-                Mint now — Phase 3
-              </button>
-              <button className="btn btn-secondary" type="button" disabled>
-                Schedule — Phase 4
-              </button>
-              <Link className="btn btn-ghost" href="/connect">
-                Connect a wallet
-              </Link>
-            </div>
+            <MintPanel collectionChain={collection.chain} stages={drop.stages} />
 
             <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
               <p>
@@ -234,7 +219,7 @@ export default async function DropPage({ params }: PageProps) {
 
 function StageRow({ stage }: { stage: StageView }) {
   return (
-    <li className="border-line flex items-start justify-between gap-4 border-t py-4 first:border-t-0 first:pt-0">
+    <li className="border-line flex items-start justify-between gap-4 border-t py-4">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{stage.label}</span>
