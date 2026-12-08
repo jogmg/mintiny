@@ -208,7 +208,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | M-04 | Generic builder | `adapters/src/generic/adapter.ts` | Args synthesis, value | ✅ Implemented |
 | M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Planned (Phase 3) |
 | M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, fee ceilings) |
-| M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ⬜ Planned (Phase 3) |
+| M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ✅ Implemented (`createPriceProtection`, `lockPriceProtection`, `evaluatePriceProtection`, `assertPriceProtection`; 5 unit tests cover auto-lock, unit/total caps, free/off, breach details, and validation) |
 | M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + tests done; import/export, KMS providers, rotation pending) |
 | M-09 | Quote endpoint | `apps/api/src/mints/quote` | Single-use, 60 s TTL | ⬜ Planned (Phase 3) |
 | M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ⬜ Planned (Phase 3) |

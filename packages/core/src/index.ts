@@ -26,3 +26,14 @@ export {
   type ParsedTime,
   type TimeSource,
 } from './time';
+export {
+  assertPriceProtection,
+  createPriceProtection,
+  evaluatePriceProtection,
+  lockPriceProtection,
+  type EvaluatePriceProtectionArgs,
+  type PriceProtection,
+  type PriceProtectionMode,
+  type PriceProtectionResult,
+  type WeiValue,
+} from './protection';
