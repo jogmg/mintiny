@@ -15,14 +15,41 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist resolution, Scatter live list checks, OpenSea SIWE, the 60-second cache, 20/50-wallet bulk checks with NDJSON progress, cache invalidation on stage refresh, and drop-detail UI are implemented. Exit validation is complete locally; five-drop OpenSea UI matching remains blocked by an entitled account. |
-| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, and the web confirmation/receipt flow are implemented. Mainnet smoke tests remain. |
+| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, and the web confirmation/receipt flow are implemented for **SeaDrop and generic contracts**. OpenSea/Scatter/Manifold/Zora mint builders, vault key export/rotation, and mainnet smoke tests remain. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** continue Phase 3 with cloud KMS/external signing, stronger execution failure/recovery, and mainnet smoke tests. The local-vault web confirmation and receipt flow are implemented. Phase 1 and Phase 0 are complete; the Free-plan scheduling caveat is tracked under Phase 4.
+**Immediate next phase:** finish Phase 3 by adding `buildMint` for OpenSea Drops, Scatter, Manifold, and Zora, plus vault key export/rotation, then run the mainnet smoke tests. OpenSea signed/GTD eligibility parity remains blocked on an entitled account. Phase 4 (durable scheduling) follows.
+
+### 0.1 Implemented vs outstanding (2026-12-08)
+
+**Implemented**
+- **Foundations:** monorepo/CI, env validation, cloud MongoDB models + migrations, Redis/BullMQ ping, SIWE auth, health/RPC/adapter checks, single-origin Instabox deploy.
+- **Chains:** 11 registered (Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain). Robinhood Chain (`4663`) added 2026-12-08.
+- **Resolution:** OpenSea REST v2 + HTML fallback + OS2 timeline, SeaDrop reads, Scatter/Manifold/Zora resolution, generic probes, normalized stages, MongoDB/Redis caching, degrade labels, drop page, countdown, OG/share card.
+- **Eligibility:** SeaDrop Merkle allowlist, Scatter invite lists, OpenSea SIWE session + authenticated eligibility, 60-second cache, 50-wallet bulk + NDJSON progress, eligibility UI. SeaDrop/Scatter verified; OpenSea UI parity still needs an entitled account.
+- **Mint engine:** SeaDrop public/allowlist and generic `buildMint`; simulation gate, gas presets/fee ceiling, price protection, single-use quotes, vault and external-browser signing, bounded fan-out, receipts/recovery, burn-after-mint.
+- **Wallets/KMS:** generate, import, list/update/delete, encrypted local envelope, AWS/GCP KMS, external-wallet verification.
+- **Web:** sign-in, resolve, drop detail, eligibility, quote/confirm, mint receipt.
+- **Ops:** push-to-deploy, production Compose/Caddy, `/health`, authenticated `/ws` gateway.
+
+**Outstanding**
+| Item | Status | Notes |
+| --- | --- | --- |
+| OpenSea Drop `buildMint` | ⬜ Not implemented | OpenSea-platform drops resolve, but quotes fail with `SIMULATION_REVERTED` ("This adapter cannot build a mint transaction"). |
+| Scatter `buildMint` | ⬜ Not implemented | Resolution/eligibility only; ERC-20 approval path still to build. |
+| Manifold/Zora `buildMint` | ⬜ Not implemented | Resolution only. |
+| Vault key export/rotation | ⬜ Not implemented | Generate/import/delete and KMS are done. |
+| Durable scheduling (Phase 4) | ⬜ Not started | Only the job state-machine types exist; no job repo, BullMQ delayed jobs, sweeper, at/open modes, job UI, or notifications. |
+| Discord/Telegram bots (Phases 5–6) | ⬜ Not started | Scaffolds only; no commands, linking, modals, or key-paste protection. |
+| Rate limits/abuse controls | ◐ Partial | Wallet count quota is enforced; no global API/worker rate limiting or plan quotas. |
+| Mainnet smoke tests | ⬜ Not started | Needs funded wallets and RPC endpoints; no testnet/fork E2E yet. |
+| OpenSea signed/GTD parity | ◐ Partial | Implementation done; five-drop UI comparison blocked on an entitled account. |
+| Arc chain | ⬜ Not registered | `RPC_ARC` is accepted by the env schema but Arc is not in the registry. |
+| Observability end-to-end | ◐ Partial | Sentry/OTel wiring exists; trace-to-worker not verified. |
 
 ---
 
@@ -125,12 +152,13 @@ The bulk endpoint now supports 50 wallets, a deduplicated per-target loop, per-r
 **Progress (2026-12-08):** Shared `PreparedMint` contracts and SeaDrop public/allowlist builders are implemented. The generic adapter now synthesizes calldata for detected public mint signatures, uses the connected wallet for address-taking variants, and calculates native-currency value from the detected unit price. Unit coverage verifies quantity validation, calldata, wallet recipients, total value, and insufficient-funds explanations. Simulation and gas provide a mandatory pre-send `eth_call` gate, low/standard/fast presets, EIP-1559 and legacy pricing, timeout classification, and fee ceilings. Price protection provides auto-lock baselines, per-NFT and per-total caps, free-only enforcement, explicit off mode, and structured `PRICE_ABOVE_LIMIT` breaches. M-09 quotes have 60-second MongoDB/Redis expiry, mandatory simulation and gas estimation, and atomic single-use consumption. M-10 consumes quotes atomically, re-checks protection, re-simulates, signs with local encrypted vault wallets, supports bounded per-wallet fan-out with isolated results, broadcasts, and persists receipt/explorer metadata. Vault-wallet onboarding now generates or imports encrypted local wallets through authenticated owner-scoped APIs and the signed-in web wallet panel. The drop page now provides vault-wallet selection, staged quantity/protection controls, quote simulation, confirmation, broadcast, and live receipt refresh. A dedicated mint receipt route shows status, transaction, block, gas, explorer, and terminal error details. External wallet signing now verifies the broadcast transaction’s chain, sender, target, value, and calldata against the quote before recording an execution. AWS/GCP KMS covers generated and imported wallets, with AAD binding preserved on GCP, and OpenSea session envelopes use the same provider abstraction. `MINT_FEE_CEILING_WEI` is enforced during quote and execution gas estimation, and `burnAfterMint` wallets are deleted after a confirmed mint.
 
 **Deliverables**
-- `PreparedMint` builders for Seadrop public/allowlist, OpenSea Drop, generic, Scatter.
+- [x] `PreparedMint` builders for SeaDrop public/allowlist and generic contracts.
+- ⬜ `PreparedMint` builders for OpenSea Drops, Scatter, Manifold, and Zora. These platforms currently resolve and display stages but cannot be quoted/minted.
 - [x] Simulation gate + error decoding (`explainError` per adapter). *(`simulateMintTransaction` performs `call` before `estimateGas` and classifies reverts, insufficient funds, and RPC failures.)*
 - [x] Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings. *(`estimateMintGas` supports low/standard/fast presets and aborts when a proposed fee exceeds `feeCeilingWei`.)*
 - [x] Price protection (auto, max-unit, max-total, free, off).
 - [x] Quote endpoint + single-use quotes.
-- [x] Vault wallet generate/import (AES-GCM local, AWS/GCP KMS provider abstraction). External/export support remains.
+- [x] Vault wallet generate/import (AES-GCM local, AWS/GCP KMS provider abstraction). External browser signing is implemented; vault key export and rotation remain.
 - [x] Mint execution, external browser signing, bounded per-wallet fan-out, and receipt retrieval/recovery.
 - [x] Web confirm flow, vault/external wallet selection, quote summary, and receipt page.
 - ⬜ Mainnet smoke tests with small amounts on 3 chains.

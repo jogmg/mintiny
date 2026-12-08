@@ -2,7 +2,11 @@
 
 > Multi-surface NFT minting platform — web app, Discord bot, and Telegram bot sharing one mint engine and one job queue.
 
-**Status:** `v0.2 — Phase 1 in progress`. The monorepo, shared packages, API, web shell, worker, bot scaffolds, SIWE sign-in, health reporting, cloud MongoDB migrations/seed, the worker queue round-trip, a full `pnpm dev` run, and the automated Instabox deploy pipeline are in place. **Live:** [https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech](https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech) on the shared `agent-browser-1` machine; the existing agent-treasury stack keeps port `8080`. Phase 0 is complete, including an authenticated `/ws` WebSocket gateway (access cookie or bearer token, `ready` frame, ping/pong heartbeat, `1008` rejection for missing/invalid/revoked sessions). Phase 1 has the input parser (OpenSea/Scatter/Zora/Manifold/raw contract, chain/quantity tails), the time parser (ISO, Unix, relative, `HH:MM` with time zones), and a working resolver: OpenSea REST v2 metadata with an HTML fallback, the OpenSea OS2 timeline (v2 `/drops/{slug}` with `X-API-KEY`, `best-effort` capability, SeaDrop/generic fallback), SeaDrop on-chain stages (public, allowlist, signed, token-gated), generic mint/price probes, a priority adapter registry and normalizer, `POST /v1/collections/resolve` with MongoDB persistence and Redis caching, and a read-only web drop page. **Next: Scatter/Manifold/Zora adapters, adapter health checks, job topics on `/ws`, and the 20-collection sweep.** See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/11-CI-CD.md`](docs/11-CI-CD.md).
+**Status:** Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete; Phase 2 (eligibility) and Phase 3 (mint engine) are partial. **Live:** [https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech](https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech) on the shared `agent-browser-1` machine; the existing agent-treasury stack keeps port `8080`. The deployed origin serves the web app, API, secure cookies, and an authenticated `/ws` gateway; every push to `main` deploys after CI.
+
+Implemented today: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), the input/time parsers, OpenSea REST v2/HTML resolution plus the OpenSea OS2 timeline, SeaDrop/Scatter/Manifold/Zora/generic resolution, MongoDB/Redis caching, adapter health checks, the shareable drop page with countdown, SeaDrop/Scatter/OpenSea-SIWE eligibility with 50-wallet NDJSON bulk checks, quotes and execution for **SeaDrop and generic contracts** (simulation, gas/fee ceilings, price protection, vault and external-browser signing, receipts), and local/AWS/GCP KMS for generated and imported wallets.
+
+Outstanding: `buildMint` for **OpenSea Drops, Scatter, Manifold, and Zora** (these resolve but cannot be quoted/minted yet), vault key export/rotation, durable scheduling (Phase 4), Discord/Telegram commands, rate limits/abuse controls, and Phase 3 mainnet smoke tests. OpenSea signed/GTD eligibility parity is blocked on an entitled OpenSea account. See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/09-IMPLEMENTATION-PLAN.md`](docs/09-IMPLEMENTATION-PLAN.md#4-work-breakdown-structure).
 
 ---
 
@@ -22,6 +26,8 @@ All three surfaces read and write the **same account, the same wallets, and the 
 
 ## Core capabilities (v1)
 
+> Target v1 scope — see the status block above and [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#01-implemented-vs-outstanding-2026-12-08) for what is implemented today.
+
 | Area | Capability |
 | --- | --- |
 | **Resolution** | Parse OpenSea collection/asset URLs, Scatter links, Zora links, and raw `0x…` contracts. Resolve collection metadata, chain, contract, supply, socials, and deployer. |
@@ -32,7 +38,7 @@ All three surfaces read and write the **same account, the same wallets, and the 
 | **Protection** | Price auto-lock and per-unit/total caps to stop bait-and-switch price raises. Balance/gas/eligibility preflight before a job is accepted. |
 | **Wallets** | Generate vault wallets, import existing keys through a secure web flow, export at any time, multi-wallet fan-out, balance overview, optional disperse/collect. |
 | **Operations** | Job timeline, per-wallet receipts with explorer links, retries with backoff, cancellation, notifications on every terminal state. |
-| **Multi-chain** | Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, plus a config-driven chain registry. |
+| **Multi-chain** | Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain, plus a config-driven chain registry. |
 
 ---
 

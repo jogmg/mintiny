@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-06):** ✅ Foundations (§4.1) is implemented and verified against the cloud MongoDB, including a full `pnpm dev` run (web, API, worker, bots). The automated Instabox deploy pipeline is implemented (unified Docker build, production Compose, deploy script, and GitHub Actions workflow) and deployed to the shared `agent-browser-1` machine. Phase 0 is complete, including an authenticated `/ws` WebSocket gateway (access cookie or bearer token, `ready` frame, heartbeat, `1008` rejection) and a verified production SIWE flow. **Phase 1 is in progress (resolver slice working):** the input/time parsers, OpenSea REST v2 client with HTML fallback, SeaDrop + generic adapters, the OpenSea OS2 timeline adapter (v2 `GET /drops/{slug}` with `X-API-KEY`, `best-effort` capability), registry/normalizer, `POST /v1/collections/resolve` with MongoDB persistence + Redis cache, and a read-only drop page are implemented and tested. Next: Scatter/Manifold/Zora adapters, adapter health checks, job topics on `/ws`, and the 20-collection sweep. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-08):** ✅ Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete. ◐ Phase 2 (eligibility) and Phase 3 (mint engine) are partial. Implemented: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), parsing, OpenSea/SeaDrop/Scatter/Manifold/Zora/generic resolution, OS2 timelines, caching, adapter health, drop page/countdown/share, SeaDrop/Scatter/OpenSea-SIWE eligibility with bulk checks, SeaDrop + generic quotes/execution (simulation, gas/fee ceiling, price protection, vault and external-browser signing, receipts), vault generate/import, local/AWS/GCP KMS, and the Instabox deploy pipeline. **Outstanding:** `buildMint` for OpenSea Drops, Scatter, Manifold, and Zora; vault key export/rotation; durable scheduling (Phase 4); Discord/Telegram commands (Phases 5–6); rate limits; mainnet smoke tests. OpenSea signed/GTD UI parity is blocked on an entitled account. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -164,7 +164,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
 | F-08 | Chain registry | `packages/chains/src/registry.ts` | 11 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
 | F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
-| F-10 | Public origin | `infra/caddy`, `infra/docker/Dockerfile`, `infra/docker/docker-compose.prod.yml`, `infra/scripts/deploy.sh`, `.github/workflows/deploy.yml` | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ◐ Partial (build, Compose, deploy script, and workflow present; machine provisioning + first deploy pending) |
+| F-10 | Public origin | `infra/caddy`, `infra/docker/Dockerfile`, `infra/docker/docker-compose.prod.yml`, `infra/scripts/deploy.sh`, `.github/workflows/deploy.yml` | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ✅ Done (Caddy, Compose, deploy script, and GitHub Actions workflow live; first deploy and manual dispatch both verified) |
 
 ### 4.2 Imports + parser
 
@@ -185,17 +185,17 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | R-04 | Normalizer | `adapters/src/normalize.ts` | Platform payload → `Drop` + `Stage[]` | ✅ Done |
 | R-05 | Generic probes | `adapters/src/generic/probe.ts` | Detects 8 signatures + price | ✅ Done (8 signatures, price probes, revert-data handling) |
 | R-06 | Resolve endpoint + cache | `apps/api/src/collections` | Fast path + async fallback | ✅ Done (`/v1/collections/*`, Redis 300 s/120 s, Mongo upserts, 7 tests) |
-| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card | ◐ Partial (read-only stages/metadata + OG; mint/schedule, countdown, share card pending) |
+| R-07 | Drop page | `apps/web/src/app/app/drop/[ref]` | Renders real data, share card | ✅ Done (stages/metadata, countdown, eligibility, wallet panel, quote/confirm, receipt page, OG/share card; scheduling UI belongs to Phase 4) |
 
 ### 4.4 Eligibility
 
 | ID | Task | Files | Done when | Status |
 | --- | --- | --- | --- | --- |
-| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached | ◐ Implemented (root/event/URI/proof; live fixture pending) |
+| E-01 | Merkle resolver | `adapters/src/seadrop/allowlist.ts` | Root → URI → tree → proof; cached | ✅ Implemented (root/event/URI/proof, IPFS/HTTPS fetch, cache; unit coverage; no recorded live fixture yet) |
 | E-02 | OpenSea SIWE session | `adapters/src/opensea/session.ts`, `apps/api/src/opensea` | Cache, refresh, prewarm | ◐ Implemented (challenge/verify/PAT/JWT with encrypted Redis; entitlement limitation documented) |
 | E-03 | Authenticated eligibility | `adapters/src/opensea/eligibility.ts` | Matches OpenSea UI on samples | ◐ Implemented (`GET /drops/{slug}/eligibility` mapped by `stage_uuid`; live 5-drop match blocked by account entitlement) |
 | E-04 | Scatter lists | `adapters/src/scatter/eligibility.ts` | Cheapest eligible list | ✅ Implemented (live `api.scatter.art/v1` invite lists; best-effort membership) |
-| E-05 | Bulk endpoint | `apps/api/src/drops/eligibility` | 50 wallets, streamed results | ✅ Implemented (authenticated up to 50 wallets; NDJSON progress; 20-wallet test coverage) |
+| E-05 | Bulk endpoint | `apps/api/src/eligibility` | 50 wallets, streamed results | ✅ Implemented (authenticated up to 50 wallets; NDJSON progress; 20-wallet test coverage) |
 | E-06 | Eligibility UI | `apps/web` | Per-wallet, per-stage, reasons | ✅ Implemented (signed-in wallet, stage reasons, public fallback, OpenSea verification status) |
 
 ### 4.5 Mint engine
@@ -204,15 +204,16 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | --- | --- | --- | --- | --- |
 | M-01 | Adapter interface | `adapters/src/types.ts` | `buildMint`, `explainError` | ✅ Implemented |
 | M-02 | Seadrop builders | `adapters/src/seadrop/adapter.ts` | Public + allowlist; active check | ✅ Implemented |
-| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Planned (Phase 3) |
+| M-03 | OpenSea builder | `adapters/src/opensea/build.ts` | Authenticated → public fallback | ⬜ Not implemented (OpenSea drops resolve, but quotes fail with `SIMULATION_REVERTED`: "This adapter cannot build a mint transaction") |
 | M-04 | Generic builder | `adapters/src/generic/adapter.ts` | Args synthesis, value | ✅ Implemented |
-| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Planned (Phase 3) |
+| M-05 | Scatter builder | `adapters/src/scatter/build.ts` | ERC-20 approval path | ⬜ Not implemented (resolution/eligibility only) |
 | M-06 | Simulation + gas | `packages/chains/src/gas.ts` | Revert blocks send; presets | ✅ Implemented (`call` simulation gate, gas estimation, fee presets, EIP-1559/legacy fallback, `MINT_FEE_CEILING_WEI` wired into quote and execution) |
 | M-07 | Price protection | `packages/core/src/protection.ts` | Auto/unit/total/free/off + tests | ✅ Implemented (`createPriceProtection`, `lockPriceProtection`, `evaluatePriceProtection`, `assertPriceProtection`; 5 unit tests cover auto-lock, unit/total caps, free/off, breach details, and validation) |
-| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + AWS/GCP KMS providers used by generated/imported wallets and OpenSea sessions; key export/rotation pending) |
+| M-08 | Vault | `packages/vault` | Encrypt/decrypt/export; KMS test | ◐ Partial (AES-256-GCM envelope + AWS/GCP KMS used by generated/imported wallets and OpenSea sessions; browser external signing implemented; key export/rotation pending) |
 | M-09 | Quote endpoint | `apps/api/src/mints` | Single-use, 60 s TTL | ✅ Implemented (`POST /v1/mints/quote`, `GET /v1/quotes/:id`, atomic consumption, simulation/gas/protection, fee ceiling, 60-second Mongo + Redis TTL) |
-| M-10 | Execute + receipts | `apps/api/src/mints`, `worker/src/mint` | Per-wallet results; explorer links | ✅ Implemented (atomic consumption, re-simulation, local signing, verified external broadcasts, bounded fan-out, receipt recovery, burn-after-mint) |
+| M-10 | Execute + receipts | `apps/api/src/mints` | Per-wallet results; explorer links | ✅ Implemented (atomic consumption, re-simulation, local signing, verified external broadcasts, bounded fan-out, receipt recovery, burn-after-mint; execution runs in the API, not the worker) |
 | M-11 | Mint UI | `apps/web/src/app/app/drop/[ref]` | Confirm sheet + success state | ✅ Implemented (vault/external wallet selection, quote summary, confirmation, live receipt page) |
+| M-12 | Manifold/Zora builders | `adapters/src/manifold`, `adapters/src/zora` | Claim/collect calldata | ⬜ Not implemented (adapters resolve and display stages only) |
 
 ### 4.6 Jobs/scheduler
 
@@ -303,7 +304,7 @@ RPC_BSC=
 RPC_AVALANCHE=
 RPC_BERA=
 RPC_INK=
-RPC_ARC=
+RPC_ROBINHOOD=
 RPC_TIMEOUT_MS=15000
 
 # ── Platforms ────────────────────────────────────────
@@ -313,7 +314,7 @@ OS_HASH_MINT_MODULE=
 OS_HASH_MINT_TIMELINE=
 OS_HASH_DROP_ELIGIBILITY=
 OS_HASH_MINT_QUERY=
-SCATTER_API_URL=https://scatter.art/api
+SCATTER_API_URL=https://api.scatter.art/v1
 IPFS_GATEWAYS=https://ipfs.io/ipfs/,https://cloudflare-ipfs.com/ipfs/
 
 # ── Bots ─────────────────────────────────────────────
@@ -332,6 +333,7 @@ MAX_WALLETS_PRO=50
 MAX_WALLETS_SCALE=200
 BULK_CHECK_LIMIT=50
 MINT_CONCURRENCY=5
+MINT_FEE_CEILING_WEI=
 MAX_ACTIVE_JOBS_FREE=5
 WATCH_WINDOW_SEC=600
 SCHEDULE_HORIZON_DAYS=30
@@ -351,6 +353,7 @@ FEATURE_POWER_MODE=false
 
 Rules:
 - `.env.example` is committed; `.env` is gitignored.
+- Arc is not registered yet; `RPC_ARC` is accepted by the env schema for a future USDC-gas chain but is not in the chain registry.
 - Production secrets come from the platform secret manager, never `.env` files in images.
 - Boot validates with zod and refuses insecure defaults in production (e.g., `MASTER_KEY` missing, weak JWT secret).
 - `NEXT_PUBLIC_*` vars are limited to non-secret values (API URL, chain IDs, WalletConnect project ID).
@@ -473,13 +476,13 @@ Database migrations remain a deliberate, separate step; they are not run by CI o
 | 5 | `feat(core): parser + time + errors` | Parse/quantity/chain/time, taxonomy | Table tests, edge cases | ✅ Done (parser + time + error taxonomy) |
 | 6 | `feat(adapters): seadrop reads + generic probe` | Public drop, root, mechanisms, probe | Fork fixtures | ✅ Done (SeaDrop + generic + OpenSea client, registry, normalizer) |
 | 7 | `feat(api): collections resolve + cache` | Endpoint, TTL, async fallback | Degraded mode | ✅ Done (persist + cache + capability labels + service tests) |
-| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ◐ Partial (read-only drop page + OG; wallet panel/countdown/share card pending) |
-| 9 | `feat(vault): envelope encryption` | KMS local + AWS, import/export | AAD, zeroization, audit | ◐ Partial (local AES-256-GCM done; AWS/import/export pending) |
+| 8 | `feat(web): drop detail page` | Route, stages, wallets panel, share card | Accessibility, mobile | ✅ Done (stages/metadata, countdown, eligibility, wallet panel, quote/confirm, receipt, OG/share card) |
+| 9 | `feat(vault): envelope encryption` | KMS local + AWS/GCP, import/export | AAD, zeroization, audit | ◐ Partial (local AES-256-GCM + AWS/GCP KMS + private-key import done; vault key export/rotation pending) |
 | 10 | `feat(core): quote + simulate + protection` | Quote, gas, protection, pipeline | No broadcast without simulation | ✅ Implemented (quote endpoint atomicity, simulation, gas, protection, 60s TTL) |
 
 After PR 10, the team can demo: sign in → resolve → see stages → get a quote. Scheduling and mint execution follow in the next block.
 
-**PRs 1–7 are complete; PR 8 is partial.** Phase 1 now has parser/time/errors, the OpenSea client, SeaDrop + generic adapters, the registry/normalizer, the resolve endpoint with persistence and caching, and a read-only drop page. The remaining Phase 1 work is the OpenSea OS2 timeline, Scatter/Manifold/Zora adapters, adapter health checks, and the interactive mint/schedule actions that belong to Phase 3–4.
+**PRs 1–10 are complete for their Phase 0–3 scope; PR 9 remains partial because vault key export/rotation is not implemented.** Phase 1 now has parser/time/errors, the OpenSea client + OS2 timeline, SeaDrop/Scatter/Manifold/Zora/generic resolution, the registry/normalizer, adapter health, the resolve endpoint with persistence and caching, and the full drop page. Minting works end-to-end for SeaDrop and generic contracts; OpenSea, Scatter, Manifold, and Zora builders and the Phase 3 mainnet smoke tests are the remaining mint-engine work. Scheduling and bots are Phase 4–6.
 
 ---
 
@@ -549,8 +552,9 @@ Full setup, workflow behavior, and rollback commands are in [`11-CI-CD.md`](11-C
 
 1. ✅ Confirm the repository location (`mintiny/`) and the Mintiny name. Deployed on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; `/data/mintiny/.env` is in place, `INSTABOX_API_KEY` is set, and the GitHub Actions deploy has run successfully. No custom domain is required. See [`11-CI-CD.md`](11-CI-CD.md).
 2. ✅ Decide v1 custody default (vault for scheduling, external for mint-now) — recorded in [`05-WALLETS-AND-SECURITY.md`](05-WALLETS-AND-SECURITY.md).
-3. ◐ Provision an Atlas `MONGODB_URI` (done; migrations and seed applied). Production RPC overrides are in place (`RPC_ETHEREUM=https://rpc.flashbots.net`, `RPC_POLYGON=https://polygon.drpc.org`) and `/health` is `ok`. **Still to do:** OpenSea API key, Discord app, Telegram bot.
+3. ✅ Provision an Atlas `MONGODB_URI` (migrations and seed applied), production RPC overrides, and the OpenSea API key (production resolution returns OS2 timelines). **Still to do:** Discord app and Telegram bot tokens.
 4. ✅ Execute PRs 1–4 (foundations + auth).
-5. ⬜ **Next:** build the Seadrop + generic adapters before OpenSea Drops to de-risk the engine with fewer external dependencies.
-6. ⬜ Schedule a Phase 3 demo with real testnet transactions before starting the scheduler.
-7. ◐ Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker. The Free plan auto-suspends after 1800 idle seconds and refuses `auto-suspend 0` with `spec_not_allowed`. An external Cloudflare Worker wakes `agent-browser-1` every 30 minutes, so manual wake is no longer needed; the scheduler still reports `best_effort` because a job can fall between wakes and max-run cooldowns still apply.
+5. ✅ Completed: parser/time/errors, the OpenSea client + OS2 timeline, SeaDrop/Scatter/Manifold/Zora/generic resolution, adapter health, and the full drop page.
+6. ⬜ **Next:** add `buildMint` for OpenSea Drops, Scatter, Manifold, and Zora; add vault key export/rotation; then run the Phase 3 demo and mainnet smoke tests before starting the Phase 4 scheduler.
+7. ⬜ After Phase 3: durable scheduling (jobs/sweeper/at+open modes/job UI), then Discord/Telegram commands, then hardening (rate limits, authz/SSRF audits, load tests, legal pages).
+8. ◐ Test the Instabox free-plan pause/max-run behavior and document whether beta runs on a paid always-on machine or a split always-on worker. The Free plan auto-suspends after 1800 idle seconds and refuses `auto-suspend 0` with `spec_not_allowed`. An external Cloudflare Worker wakes `agent-browser-1` every 30 minutes, so manual wake is no longer needed; the scheduler still reports `best_effort` because a job can fall between wakes and max-run cooldowns still apply.

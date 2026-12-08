@@ -742,6 +742,7 @@ Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS a
 | POST | `/quotes/:id/execute` | Atomically consume and execute one quote |
 | POST | `/mints/execute` | Fan out up to 50 quotes across distinct wallets |
 | GET | `/mints/:id` | Read execution state and refresh its receipt |
+| POST | `/mints/external-broadcast` | Submit a browser-signed external-wallet transaction for verification and recording |
 | POST | `/mints/:id/speed-up` | (v1.1) Replace a stuck tx |
 
 **Quote request**
@@ -779,10 +780,13 @@ Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS a
 re-checks price protection, re-simulates, estimates gas, signs with an owned local
 vault wallet, broadcasts, and waits briefly for a receipt. A pending transaction
 returns with `status: "sent"`; poll `GET /mints/:executionId` for its receipt.
-Only `KMS_PROVIDER=local` and `generated`/`imported` wallets are currently supported.
-The wallet ciphertext is decrypted with AAD
+Quotes support `KMS_PROVIDER=local`, `aws`, and `gcp` for `generated`/`imported`
+vault wallets. The wallet ciphertext is decrypted with AAD
 `wallet:<walletId>|user:<userId>|v<keyVersion>` and is never logged or persisted in
-plaintext. External WalletConnect signing and cloud KMS providers are not implemented.
+plaintext. External wallets sign in the browser and submit the broadcast
+transaction through `POST /mints/external-broadcast`; the API verifies the chain,
+sender, target, value, and calldata against the quote before recording the
+execution. Vault key export and rotation are not implemented yet.
 For fan-out, send `{ "quoteIds": ["qte_…", "qte_…"] }` to `POST /mints/execute`.
 The endpoint limits concurrent sends, requires a different wallet per quote, and
 returns an independent execution or error result for each quote.
@@ -804,6 +808,10 @@ returns an independent execution or error result for each quote.
 ```
 
 ### 6.5 Jobs
+
+> **Not implemented yet (Phase 4).** Only the job state-machine types exist; there
+> is no job repository, BullMQ delayed enqueue, sweeper, at/open-mode runner, job
+> UI, or notification delivery. The endpoints below are the planned contract.
 
 | Method | Path | Description |
 | --- | --- | --- |

@@ -169,6 +169,8 @@ Adapter priority (most specific first):
 5. `ZoraAdapter` — Zora 1155 collect
 6. `GenericAdapter` — ERC-721/1155 `mint`/`publicMint`/`claim` probes
 
+**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop and generic contracts only; OpenSea, Scatter, Manifold, and Zora are resolution-only, so quoting/minting those drops returns `SIMULATION_REVERTED` until their builders land.
+
 ---
 
 ## 3. Adapter interface
@@ -219,7 +221,7 @@ export interface MintAdapter {
 **Resolution:** OpenSea GraphQL (mint module / timeline queries) plus REST v2 for collection metadata.
 
 - Stages come from the mint timeline query: label, price, currency, start/end, max per wallet, stage index, stage type (type may be auth-gated; infer from label when absent).
-- Minting: the transaction is **built server-side** by OpenSea (`relayer` + `requestId`), then signed and sent by us.
+- Minting: the transaction is **built server-side** by OpenSea (`relayer` + `requestId`), then signed and sent by us. *(Not implemented yet: the current adapter resolves OpenSea drops and stages, but `OpenSeaAdapter` has no `buildMint`, so OpenSea-platform drops cannot be quoted. Tracked as M-03.)*
 - Eligibility: signed/GTD stages require an authenticated session.
 
 **Session flow (headless SIWE):**
@@ -555,10 +557,11 @@ Config-driven registry (`packages/chains/src/registry.ts`):
 | Avalanche | `avalanche` | 43114 | AVAX | |
 | Berachain | `bera` | 80094 | BERA | |
 | Ink | `ink` | 57073 | ETH | |
-| Robinhood Chain | `robinhood` | 4663 | ETH | OpenSea-supported L2 |
-| Arc | `arc` | 5042 | USDC (18 dec) | Gas token is USDC; decimals from config |
+| Robinhood Chain | `robinhood` | 4663 | ETH | OpenSea-supported L2; added 2026-12-08 |
 
 Each entry: `id`, `name`, `rpcUrls[]`, `explorer`, `nativeCurrency {symbol, decimals}`, `blockTimeMs`, `supportsEip1559`, `confirmations`.
+
+Arc-style USDC-gas chains are not registered yet. `RPC_ARC` is accepted by the env schema for a future addition, but `arc` is not in the chain registry.
 
 RPC strategy:
 - Primary + fallback per chain; health-scored.

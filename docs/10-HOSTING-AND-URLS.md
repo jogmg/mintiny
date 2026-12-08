@@ -36,7 +36,7 @@ Related: [`03-ARCHITECTURE.md`](03-ARCHITECTURE.md) · [`05-WALLETS-AND-SECURITY
 | Plan | Free: 4 vCPU / 8 GiB / 20 GiB, auto-suspends after 1800 idle seconds |
 | Keepalive | External Cloudflare Worker wakes `agent-browser-1` every 30 minutes |
 
-The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and all eleven chains respond. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches the authenticated WebSocket gateway: a valid access-cookie session receives a `ready` frame and answers `ping` with `pong`, while missing or invalid sessions close with `1008`. Production resolution of `koi-no-yokan` returned the OpenSea OS2 timeline with four stages, confirming `OPENSEA_API_KEY` is active.
+The first deploy and a GitHub Actions `workflow_dispatch` deploy both succeeded. `/`, `/app/drop`, `/api/health`, `/api/v1/collections/resolve`, and the full SIWE nonce → sign → verify → `/auth/me` flow were verified through the public origin. The auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and host-only. Health is `ok`: MongoDB, Redis, and every chain registered at verification time (ten) responded. Robinhood Chain was added on 2026-12-08 and will be health-checked on the next deploy. The machine's `.env` overrides the broken public defaults with `RPC_ETHEREUM=https://rpc.flashbots.net` and `RPC_POLYGON=https://polygon.drpc.org`. The `/ws` path reaches the authenticated WebSocket gateway: a valid access-cookie session receives a `ready` frame and answers `ping` with `pong`, while missing or invalid sessions close with `1008`. Production resolution of `koi-no-yokan` returned the OpenSea OS2 timeline with four stages, confirming `OPENSEA_API_KEY` is active.
 
 ---
 
@@ -546,7 +546,7 @@ No application code should change in this migration. If it does, a hostname was 
 - [x] Caddy routes `/api`, `/ws`, optional `/webhooks`, and `/`.
 - [x] Caddy forces `X-Forwarded-Proto https`.
 - [x] Web rebuilt with the current `NEXT_PUBLIC_*` values.
-- [x] `https://<host>/api/health` returns healthy dependencies. *(MongoDB, Redis, and all eleven chains report `ok`; Ethereum and Polygon use the overrides above.)*
+- [x] `https://<host>/api/health` returns healthy dependencies. *(MongoDB, Redis, and every chain registered at verification time respond; Ethereum and Polygon use the overrides above. Robinhood Chain was added after this check and reports on the next deploy.)*
 - [x] SIWE login works; cookie is `Secure`, `HttpOnly`, host-only. *(Production nonce → sign → verify → `/auth/me` verified; both auth cookies are `HttpOnly`, `Secure`, `SameSite=Lax`, and have no `Domain` attribute.)*
 - [x] WebSocket connects through `/ws`. *(Authenticated gateway live: the access cookie or bearer token is validated, a `ready` frame is sent, and missing/invalid/revoked sessions close with `1008`.)*
 - [ ] WalletConnect allowed origin updated. *(Injected-wallet flow is live; WalletConnect is not enabled yet.)*

@@ -2,6 +2,12 @@
 
 > The trust story. If this document is wrong, nothing else matters.
 
+> **Implementation status (2026-12-08):** generate/import/list/update/delete, encrypted
+> local envelopes, AWS/GCP KMS, SIWE-created external wallets, and browser
+> external-wallet signing are implemented. Vault key export, rotation, step-up export
+> tokens, and export notifications are **not** implemented yet; watch-only onboarding
+> is not exposed through the API. The export flows below are the target design.
+
 ---
 
 ## 1. Custody models
