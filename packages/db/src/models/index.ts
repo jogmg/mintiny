@@ -12,14 +12,7 @@ export type {
   Socials,
   Platform,
 } from './collection';
-export {
-  EligibilityCheck,
-  Quote,
-  Job,
-  JobEvent,
-  MintAttempt,
-  Mint,
-} from './mint';
+export { EligibilityCheck, Quote, Job, JobEvent, MintAttempt, Mint, MintExecution } from './mint';
 export type {
   EligibilityCheckDoc,
   QuoteDoc,
@@ -27,6 +20,7 @@ export type {
   JobEventDoc,
   MintAttemptDoc,
   MintDoc,
+  MintExecutionDoc,
   JobStatus,
   TargetSnapshot,
 } from './mint';

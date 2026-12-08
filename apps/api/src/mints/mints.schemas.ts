@@ -24,4 +24,13 @@ export const quoteParamsSchema = z.object({
   id: z.string().trim().min(1).max(200),
 });
 
+export const executeQuotesSchema = z.object({
+  quoteIds: z
+    .array(z.string().trim().min(1).max(200))
+    .min(1)
+    .max(50)
+    .refine((ids) => new Set(ids).size === ids.length, 'Quote IDs must be unique'),
+});
+
 export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
+export type ExecuteQuotesInput = z.infer<typeof executeQuotesSchema>;

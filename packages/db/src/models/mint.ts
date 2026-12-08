@@ -344,3 +344,62 @@ MintSchema.index({ userId: 1, createdAt: -1 });
 MintSchema.index({ contract: 1, chain: 1 });
 
 export const Mint = defineModel<MintDoc>('Mint', MintSchema);
+
+export interface MintExecutionDoc {
+  _id: string;
+  userId: string;
+  quoteId: string;
+  walletId: string;
+  chain: string;
+  contract: string;
+  walletAddress: string;
+  quantity: number;
+  unitPriceWei: string;
+  valueWei: string;
+  gasUsed?: string;
+  txHash?: string;
+  blockNumber?: number;
+  status: 'preparing' | 'sent' | 'confirmed' | 'reverted' | 'failed';
+  explorer?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  startedAt: Date;
+  finishedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const MintExecutionSchema = new Schema<MintExecutionDoc>(
+  {
+    _id: { type: String, default: newId },
+    userId: { type: String, required: true },
+    quoteId: { type: String, required: true },
+    walletId: { type: String, required: true },
+    chain: { type: String, required: true },
+    contract: { type: String, required: true, lowercase: true },
+    walletAddress: { type: String, required: true, lowercase: true },
+    quantity: { type: Number, required: true },
+    unitPriceWei: { type: String, required: true },
+    valueWei: { type: String, required: true },
+    gasUsed: String,
+    txHash: String,
+    blockNumber: Number,
+    status: {
+      type: String,
+      enum: ['preparing', 'sent', 'confirmed', 'reverted', 'failed'],
+      required: true,
+    },
+    explorer: String,
+    errorCode: String,
+    errorMessage: String,
+    startedAt: { type: Date, default: Date.now },
+    finishedAt: Date,
+  },
+  { ...baseSchemaOptions, collection: 'mint_executions' },
+);
+
+MintExecutionSchema.index({ quoteId: 1 }, { unique: true });
+MintExecutionSchema.index({ userId: 1, createdAt: -1 });
+MintExecutionSchema.index({ txHash: 1 }, { sparse: true });
+
+export const MintExecution = defineModel<MintExecutionDoc>('MintExecution', MintExecutionSchema);

@@ -7,10 +7,21 @@ const mocks = vi.hoisted(() => ({
   Wallet: { findOne: vi.fn() },
   Quote: {
     create: vi.fn(),
+    find: vi.fn(),
     findOne: vi.fn(),
     findById: vi.fn(),
     findOneAndUpdate: vi.fn(),
   },
+  MintExecution: {
+    create: vi.fn(),
+    findOne: vi.fn(),
+    updateOne: vi.fn(),
+  },
+  createChainClient: vi.fn(),
+  simulateMintTransaction: vi.fn(),
+  estimateMintGas: vi.fn(),
+  createWalletClient: vi.fn(),
+  decryptSecret: vi.fn(),
 }));
 
 vi.mock('@mintiny/db', () => mocks);
@@ -20,10 +31,22 @@ vi.mock('@mintiny/adapters', async (importOriginal) => {
 });
 vi.mock('@mintiny/chains', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mintiny/chains')>();
-  return { ...actual, createChainClient: vi.fn() };
+  return {
+    ...actual,
+    createChainClient: mocks.createChainClient,
+    simulateMintTransaction: mocks.simulateMintTransaction,
+    estimateMintGas: mocks.estimateMintGas,
+  };
+});
+vi.mock('@mintiny/vault', () => ({ decryptSecret: mocks.decryptSecret }));
+vi.mock('viem', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('viem')>();
+  return { ...actual, createWalletClient: mocks.createWalletClient };
 });
 
 import { MintsService } from './mints.service';
+
+let executionRecord: Record<string, unknown> | null = null;
 
 function redis() {
   const values = new Map<string, string>();
@@ -74,6 +97,7 @@ function quote(overrides: Record<string, unknown> = {}) {
 describe('MintsService quote lifecycle', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    executionRecord = null;
   });
 
   it('retrieves an unexpired quote for its owner', async () => {
@@ -110,5 +134,193 @@ describe('MintsService quote lifecycle', () => {
     await expect(service.consumeQuote('user_1', 'quote_1')).rejects.toMatchObject({
       code: 'CONFLICT',
     });
+  });
+});
+
+describe('MintsService execution lifecycle', () => {
+  const privateKey = `0x${'0'.repeat(63)}1`;
+  const walletAddress = '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf';
+  const receipt = { status: 'success', blockNumber: 123n, gasUsed: 21_000n };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    executionRecord = null;
+  });
+
+  function setupExecution(stagePriceWei = '1000000000000000') {
+    mocks.Quote.findOneAndUpdate.mockReturnValue({
+      lean: vi.fn().mockResolvedValue(
+        quote({
+          prepared: {
+            chainId: 8453,
+            to: '0x1111111111111111111111111111111111111111',
+            data: '0x1234',
+            value: '2000000000000000',
+          },
+        }),
+      ),
+    });
+    mocks.Drop.findById.mockResolvedValue({ _id: 'drop_1', collectionId: 'collection_1' });
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'collection_1',
+      chain: 'base',
+      contract: '0x1111111111111111111111111111111111111111',
+    });
+    mocks.Stage.findById.mockResolvedValue({ ...stage(), priceWei: stagePriceWei });
+    mocks.Wallet.findOne.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        lean: vi.fn().mockResolvedValue({
+          _id: 'wallet_1',
+          userId: 'user_1',
+          address: walletAddress,
+          custody: 'generated',
+          chainScope: [],
+          encryptedKey: 'encrypted-key',
+          keyVersion: 1,
+        }),
+      }),
+    });
+    mocks.MintExecution.findOne.mockReturnValue({
+      lean: vi.fn().mockImplementation(async () => executionRecord),
+    });
+    mocks.MintExecution.create.mockImplementation(async (input: Record<string, unknown>) => {
+      executionRecord = { _id: 'execution_1', ...input };
+      return executionRecord;
+    });
+    mocks.MintExecution.updateOne.mockImplementation(
+      async (_filter: unknown, update: { $set: Record<string, unknown> }) => {
+        if (executionRecord) Object.assign(executionRecord, update.$set);
+        return { modifiedCount: 1 };
+      },
+    );
+    mocks.createChainClient.mockReturnValue({
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(receipt),
+      getTransactionReceipt: vi.fn().mockResolvedValue(receipt),
+    });
+    mocks.simulateMintTransaction.mockResolvedValue({ ok: true, gasLimit: 30_000n });
+    mocks.estimateMintGas.mockResolvedValue({
+      mode: 'legacy',
+      gasLimit: 30_000n,
+      gasPrice: 1_000_000_000n,
+      estimatedCostWei: 30_000_000_000_000n,
+    });
+    mocks.decryptSecret.mockReturnValue(privateKey);
+    mocks.createWalletClient.mockReturnValue({
+      sendTransaction: vi.fn().mockResolvedValue(`0x${'a'.repeat(64)}`),
+    });
+  }
+
+  const env = () =>
+    ({
+      KMS_PROVIDER: 'local',
+      MASTER_KEY: Buffer.alloc(32, 7).toString('base64'),
+      RPC_TIMEOUT_MS: 15_000,
+      MINT_CONCURRENCY: 2,
+    }) as never;
+
+  it('simulates, signs once, and stores the successful receipt', async () => {
+    setupExecution();
+    const service = new MintsService(env(), redis());
+
+    const result = await service.executeQuote('user_1', 'quote_1');
+
+    expect(result).toMatchObject({
+      executionId: 'execution_1',
+      quoteId: 'quote_1',
+      status: 'confirmed',
+      txHash: `0x${'a'.repeat(64)}`,
+      blockNumber: 123,
+      gasUsed: '21000',
+    });
+    expect(mocks.simulateMintTransaction).toHaveBeenCalledOnce();
+    expect(mocks.decryptSecret).toHaveBeenCalledWith(
+      'encrypted-key',
+      env().MASTER_KEY,
+      'wallet:wallet_1|user:user_1|v1',
+    );
+    expect(mocks.createWalletClient).toHaveBeenCalledOnce();
+  });
+
+  it('returns the existing execution instead of broadcasting twice', async () => {
+    setupExecution();
+    const service = new MintsService(env(), redis());
+    await service.executeQuote('user_1', 'quote_1');
+
+    const second = await service.executeQuote('user_1', 'quote_1');
+
+    expect(second.status).toBe('confirmed');
+    expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+    expect(mocks.createWalletClient).toHaveBeenCalledOnce();
+  });
+
+  it('consumes and rejects a quote when the current price exceeds protection', async () => {
+    setupExecution('2000000000000000');
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'PRICE_ABOVE_LIMIT',
+    });
+    expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+    expect(mocks.createWalletClient).not.toHaveBeenCalled();
+    expect(executionRecord).toMatchObject({ status: 'failed', errorCode: 'PRICE_ABOVE_LIMIT' });
+  });
+
+  it('does not broadcast when execution-time simulation fails', async () => {
+    setupExecution();
+    mocks.simulateMintTransaction.mockResolvedValue({
+      ok: false,
+      code: 'SIMULATION_REVERTED',
+      message: 'Mint would revert',
+      retryable: false,
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'SIMULATION_REVERTED',
+    });
+    expect(mocks.createWalletClient).not.toHaveBeenCalled();
+    expect(executionRecord).toMatchObject({ status: 'failed', errorCode: 'SIMULATION_REVERTED' });
+  });
+
+  it('fans out across distinct wallets and isolates each quote result', async () => {
+    mocks.Quote.find.mockReturnValue({
+      lean: vi.fn().mockResolvedValue([
+        { _id: 'quote_a', walletId: 'wallet_a' },
+        { _id: 'quote_b', walletId: 'wallet_b' },
+      ]),
+    });
+    const service = new MintsService(env(), redis());
+    vi.spyOn(service, 'executeQuote').mockImplementation(async (_userId, quoteId) => {
+      if (quoteId === 'quote_b') throw new Error('RPC unavailable');
+      return {
+        executionId: 'execution_a',
+        quoteId,
+        walletId: 'wallet_a',
+        chain: 'base',
+        status: 'confirmed',
+      };
+    });
+
+    const results = await service.executeQuotes('user_1', ['quote_a', 'quote_b']);
+
+    expect(results).toEqual([
+      {
+        quoteId: 'quote_a',
+        execution: {
+          executionId: 'execution_a',
+          quoteId: 'quote_a',
+          walletId: 'wallet_a',
+          chain: 'base',
+          status: 'confirmed',
+        },
+      },
+      {
+        quoteId: 'quote_b',
+        error: {
+          code: 'MINT_EXECUTION_FAILED',
+          message: 'Mint execution failed before broadcast',
+        },
+      },
+    ]);
   });
 });

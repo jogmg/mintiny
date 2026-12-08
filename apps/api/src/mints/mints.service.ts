@@ -1,34 +1,47 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { createWalletClient, http, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import {
   createDefaultRegistry,
   createViemReader,
   type AdapterContext,
   type ChainReader,
-  type MintAdapter,
   type NormalizedDrop,
   type ResolvedCollection,
 } from '@mintiny/adapters';
 import {
   createChainClient,
   estimateMintGas,
+  explorerTxUrl,
+  getChain,
   isChainKey,
+  resolveRpcUrl,
   simulateMintTransaction,
+  type ChainKey,
   type RpcConfig,
 } from '@mintiny/chains';
 import type { Env } from '@mintiny/config';
-import { AppError, assertPriceProtection, createPriceProtection } from '@mintiny/core';
+import {
+  AppError,
+  assertPriceProtection,
+  createPriceProtection,
+  type PriceProtection,
+} from '@mintiny/core';
 import {
   Drop,
+  MintExecution,
   NftCollection,
   Quote,
   Stage,
   Wallet,
   type DropDoc,
+  type MintExecutionDoc,
   type NftCollectionDoc,
   type QuoteDoc,
   type StageDoc,
   type WalletDoc,
 } from '@mintiny/db';
+import { decryptSecret } from '@mintiny/vault';
 import type IORedis from 'ioredis';
 import { ENV } from '../config/env';
 import { REDIS } from '../redis/redis.module';
@@ -49,6 +62,31 @@ export interface MintQuoteView {
   protection: unknown;
   simulation: { ok: true };
   expiresAt: string;
+}
+
+export interface MintExecutionView {
+  executionId: string;
+  quoteId: string;
+  walletId: string;
+  chain: string;
+  status: MintExecutionDoc['status'];
+  txHash?: string;
+  explorer?: string;
+  blockNumber?: number;
+  gasUsed?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export type MintBatchItem =
+  | { quoteId: string; execution: MintExecutionView }
+  | { quoteId: string; error: { code: string; message: string } };
+
+interface StoredPreparedMint {
+  chainId: number;
+  to: `0x${string}`;
+  data: `0x${string}`;
+  value: bigint;
 }
 
 @Injectable()
@@ -248,6 +286,308 @@ export class MintsService {
 
     await this.redis.del(`quote:v1:${quoteId}`);
     return quote;
+  }
+
+  async executeQuote(userId: string, quoteId: string): Promise<MintExecutionView> {
+    const previous = await MintExecution.findOne({ userId, quoteId }).lean<MintExecutionDoc>();
+    if (previous) return this.executionView(previous);
+
+    const quote = await this.consumeQuote(userId, quoteId);
+    if (!quote.simulationOk || !quote.prepared) {
+      throw new AppError('CONFLICT', 'Quote has no executable simulated transaction');
+    }
+
+    const stage = await Stage.findById(quote.stageId);
+    if (!stage) throw new AppError('NOT_FOUND', 'Quoted mint stage not found');
+    const drop = await Drop.findById(stage.dropId);
+    if (!drop) throw new AppError('NOT_FOUND', 'Mint drop not found');
+    const collection = await NftCollection.findById(drop.collectionId);
+    if (!collection) throw new AppError('NOT_FOUND', 'Mint collection not found');
+    if (!isChainKey(collection.chain)) {
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${collection.chain}"`);
+    }
+
+    const walletQuery = Wallet.findOne({ _id: quote.walletId, userId });
+    const wallet = await walletQuery.select('+encryptedKey').lean<WalletDoc>();
+    if (!wallet) throw new AppError('NOT_FOUND', 'Wallet not found');
+    if (wallet.custody !== 'generated' && wallet.custody !== 'imported') {
+      throw new AppError('UNSUPPORTED_PLATFORM', 'Only vault-custodied wallets can sign mint-now');
+    }
+    if (!wallet.encryptedKey) throw new AppError('CONFLICT', 'Wallet has no encrypted signing key');
+    if (wallet.chainScope.length > 0 && !wallet.chainScope.includes(collection.chain)) {
+      throw new AppError('FORBIDDEN', 'Wallet is not enabled for this chain');
+    }
+    if (this.env.KMS_PROVIDER !== 'local' || !this.env.MASTER_KEY) {
+      throw new AppError(
+        'UNSUPPORTED_PLATFORM',
+        'The configured KMS provider cannot sign mints yet',
+      );
+    }
+
+    const transaction = this.preparedTransaction(quote.prepared, wallet.address, collection.chain);
+    const execution = await MintExecution.create({
+      userId,
+      quoteId,
+      walletId: wallet._id,
+      chain: collection.chain,
+      contract: collection.contract,
+      walletAddress: wallet.address,
+      quantity: quote.quantity,
+      unitPriceWei: quote.unitPriceWei,
+      valueWei: transaction.value.toString(),
+      status: 'preparing',
+      startedAt: new Date(),
+    });
+
+    let txHash: Hex | undefined;
+    try {
+      assertPriceProtection({
+        protection: quote.protection as PriceProtection,
+        quantity: quote.quantity,
+        unitPriceWei: stage.priceWei,
+        actualValueWei: transaction.value,
+      });
+
+      const client = this.chainClient(collection.chain);
+      const simulation = await simulateMintTransaction(
+        client,
+        { account: wallet.address as `0x${string}`, ...transaction },
+        { estimateBlockNumber: true },
+      );
+      if (!simulation.ok) {
+        throw new AppError(simulation.code, simulation.message, {
+          retryable: simulation.retryable,
+        });
+      }
+
+      const gas = await estimateMintGas(client, {
+        account: wallet.address as `0x${string}`,
+        ...transaction,
+      });
+      const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
+      const privateKey = decryptSecret(wallet.encryptedKey, this.env.MASTER_KEY, aad) as Hex;
+      const account = privateKeyToAccount(privateKey);
+      if (account.address.toLowerCase() !== wallet.address.toLowerCase()) {
+        throw new AppError('CONFLICT', 'The wallet key does not match its stored address');
+      }
+
+      const chain = getChain(collection.chain as ChainKey);
+      const walletClient = createWalletClient({
+        account,
+        chain: chain.chain,
+        transport: http(
+          resolveRpcUrl(collection.chain as ChainKey, this.env as unknown as RpcConfig),
+          {
+            timeout: this.env.RPC_TIMEOUT_MS,
+            retryCount: 1,
+          },
+        ),
+      });
+      txHash = await walletClient.sendTransaction({
+        account,
+        chain: chain.chain,
+        ...transaction,
+        gas: gas.gasLimit,
+        ...(gas.mode === 'eip1559'
+          ? {
+              maxFeePerGas: gas.maxFeePerGas,
+              maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
+            }
+          : { gasPrice: gas.gasPrice }),
+      });
+
+      await MintExecution.updateOne(
+        { _id: execution._id },
+        {
+          $set: {
+            status: 'sent',
+            txHash,
+            explorer: explorerTxUrl(collection.chain as ChainKey, txHash),
+          },
+        },
+      );
+
+      try {
+        const receipt = await client.waitForTransactionReceipt({
+          hash: txHash,
+          timeout: this.env.RPC_TIMEOUT_MS * 8,
+        });
+        await this.saveReceipt(execution._id, receipt);
+      } catch {
+        // The transaction may still be pending; the receipt endpoint can refresh it later.
+      }
+    } catch (error) {
+      const safeError =
+        error instanceof AppError
+          ? error
+          : new AppError(
+              'CONFLICT',
+              txHash
+                ? 'The transaction was broadcast, but receipt tracking is still pending.'
+                : 'Mint execution failed. Create a new quote before retrying.',
+              {
+                cause: error,
+                details: { executionId: execution._id, ...(txHash ? { txHash } : {}) },
+              },
+            );
+      await MintExecution.updateOne(
+        { _id: execution._id },
+        {
+          $set: {
+            status: txHash ? 'sent' : 'failed',
+            ...(txHash ? { txHash } : {}),
+            ...(!txHash
+              ? {
+                  errorCode: safeError.code,
+                  errorMessage: safeError.message,
+                  finishedAt: new Date(),
+                }
+              : {}),
+          },
+        },
+      );
+      throw safeError;
+    }
+
+    return this.getExecution(userId, execution._id);
+  }
+
+  async executeQuotes(userId: string, quoteIds: string[]): Promise<MintBatchItem[]> {
+    const quotes = await Quote.find({ _id: { $in: quoteIds }, userId }).lean<QuoteDoc[]>();
+    if (quotes.length !== quoteIds.length)
+      throw new AppError('NOT_FOUND', 'One or more quotes were not found');
+    if (new Set(quotes.map((quote) => quote.walletId)).size !== quoteIds.length) {
+      throw AppError.validation('Only one quote per wallet may be executed in a batch.');
+    }
+
+    const results: Array<MintBatchItem | undefined> = new Array(quoteIds.length);
+    let cursor = 0;
+    const concurrency = Math.max(1, Math.min(this.env.MINT_CONCURRENCY, quoteIds.length));
+
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursor < quoteIds.length) {
+          const index = cursor++;
+          const quoteId = quoteIds[index]!;
+          try {
+            const execution = await this.executeQuote(userId, quoteId);
+            results[index] = { quoteId, execution };
+          } catch (error) {
+            results[index] = {
+              quoteId,
+              error: {
+                code: error instanceof AppError ? error.code : 'MINT_EXECUTION_FAILED',
+                message:
+                  error instanceof AppError
+                    ? error.message
+                    : 'Mint execution failed before broadcast',
+              },
+            };
+          }
+        }
+      }),
+    );
+
+    return results as MintBatchItem[];
+  }
+
+  async getExecution(userId: string, executionId: string): Promise<MintExecutionView> {
+    let execution = await MintExecution.findOne({
+      _id: executionId,
+      userId,
+    }).lean<MintExecutionDoc>();
+    if (!execution) throw new AppError('NOT_FOUND', 'Mint execution not found');
+
+    if (execution.status === 'sent' && execution.txHash && isChainKey(execution.chain)) {
+      try {
+        const receipt = await this.chainClient(execution.chain).getTransactionReceipt({
+          hash: execution.txHash as Hex,
+        });
+        await this.saveReceipt(execution._id, receipt);
+        execution = {
+          ...execution,
+          status: receipt.status === 'success' ? 'confirmed' : 'reverted',
+          blockNumber: Number(receipt.blockNumber),
+          gasUsed: receipt.gasUsed.toString(),
+          finishedAt: new Date(),
+        };
+      } catch {
+        // A missing receipt is expected while a transaction is pending.
+      }
+    }
+
+    return this.executionView(execution);
+  }
+
+  private async saveReceipt(
+    executionId: string,
+    receipt: { status: 'success' | 'reverted'; blockNumber: bigint; gasUsed: bigint },
+  ): Promise<void> {
+    await MintExecution.updateOne(
+      { _id: executionId },
+      {
+        $set: {
+          status: receipt.status === 'success' ? 'confirmed' : 'reverted',
+          blockNumber: Number(receipt.blockNumber),
+          gasUsed: receipt.gasUsed.toString(),
+          finishedAt: new Date(),
+        },
+      },
+    );
+  }
+
+  private executionView(execution: MintExecutionDoc): MintExecutionView {
+    return {
+      executionId: execution._id,
+      quoteId: execution.quoteId,
+      walletId: execution.walletId,
+      chain: execution.chain,
+      status: execution.status,
+      ...(execution.txHash ? { txHash: execution.txHash } : {}),
+      ...(execution.explorer ? { explorer: execution.explorer } : {}),
+      ...(execution.blockNumber !== undefined ? { blockNumber: execution.blockNumber } : {}),
+      ...(execution.gasUsed ? { gasUsed: execution.gasUsed } : {}),
+      ...(execution.errorCode ? { errorCode: execution.errorCode } : {}),
+      ...(execution.errorMessage ? { errorMessage: execution.errorMessage } : {}),
+    };
+  }
+
+  private preparedTransaction(
+    value: unknown,
+    walletAddress: string,
+    chainKey: string,
+  ): StoredPreparedMint {
+    if (!value || typeof value !== 'object' || !isChainKey(chainKey)) {
+      throw new AppError('CONFLICT', 'Quote transaction is malformed');
+    }
+    const prepared = value as Record<string, unknown>;
+    if (
+      prepared.chainId !== getChain(chainKey).chain.id ||
+      typeof prepared.to !== 'string' ||
+      !/^0x[\da-f]{40}$/i.test(prepared.to) ||
+      typeof prepared.data !== 'string' ||
+      !/^0x(?:[\da-f]{2})*$/i.test(prepared.data) ||
+      typeof prepared.value !== 'string' ||
+      !/^\d+$/.test(prepared.value)
+    ) {
+      throw new AppError('CONFLICT', 'Quote transaction is malformed or targets another chain');
+    }
+    if (!/^0x[\da-f]{40}$/i.test(walletAddress)) {
+      throw new AppError('CONFLICT', 'Wallet address is malformed');
+    }
+    return {
+      chainId: prepared.chainId as number,
+      to: prepared.to as `0x${string}`,
+      data: prepared.data as `0x${string}`,
+      value: BigInt(prepared.value),
+    };
+  }
+
+  private chainClient(chain: ChainKey) {
+    return createChainClient(chain, this.env as unknown as RpcConfig, {
+      timeoutMs: this.env.RPC_TIMEOUT_MS,
+      retryCount: 1,
+    });
   }
 
   private quoteView(quote: QuoteDoc, stage: StageDoc): MintQuoteView {

@@ -256,6 +256,42 @@ QuoteSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 QuoteSchema.index({ userId: 1, createdAt: -1 });
 ```
 
+`consumedAt` is set atomically before quote execution. MongoDB is authoritative for
+single-use semantics; Redis only holds disposable quote hot state.
+
+### 2.7.1 `mint_executions`
+
+```ts
+const MintExecutionSchema = new Schema({
+  _id: { type: String, default: uuidv7 },
+  userId: { type: String, required: true },
+  quoteId: { type: String, required: true },
+  walletId: { type: String, required: true },
+  chain: { type: String, required: true },
+  contract: { type: String, required: true },
+  walletAddress: { type: String, required: true },
+  quantity: { type: Number, required: true },
+  unitPriceWei: { type: String, required: true },
+  valueWei: { type: String, required: true },
+  txHash: String,
+  blockNumber: Number,
+  gasUsed: String,
+  status: { type: String, enum: ['preparing', 'sent', 'confirmed', 'reverted', 'failed'] },
+  explorer: String,
+  errorCode: String,
+  errorMessage: String,
+  startedAt: Date,
+  finishedAt: Date,
+}, baseSchemaOptions);
+
+MintExecutionSchema.index({ quoteId: 1 }, { unique: true });
+MintExecutionSchema.index({ userId: 1, createdAt: -1 });
+MintExecutionSchema.index({ txHash: 1 }, { sparse: true });
+```
+
+There is one execution record per quote. It contains transaction/receipt metadata only;
+private keys and signed transaction payloads are never persisted.
+
 ### 2.8 `jobs`
 
 ```ts
@@ -691,9 +727,9 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | --- | --- | --- |
 | POST | `/mints/quote` | Build a priced, simulated plan |
 | GET | `/quotes/:id` | Retrieve an unexpired quote |
-| POST | `/mints` | Execute a quote (or direct mint with confirm) |
-| GET | `/mints` | History (filters: chain, status, wallet) |
-| GET | `/mints/:id` | Mint + receipt |
+| POST | `/quotes/:id/execute` | Atomically consume and execute one quote |
+| POST | `/mints/execute` | Fan out up to 50 quotes across distinct wallets |
+| GET | `/mints/:id` | Read execution state and refresh its receipt |
 | POST | `/mints/:id/speed-up` | (v1.1) Replace a stuck tx |
 
 **Quote request**
@@ -727,22 +763,31 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 }
 ```
 
-**Execute request**
-
-```json
-{ "quoteId": "qte_…", "confirm": true }
-```
+`POST /quotes/:id/execute` has no request body. It consumes the quote once,
+re-checks price protection, re-simulates, estimates gas, signs with an owned local
+vault wallet, broadcasts, and waits briefly for a receipt. A pending transaction
+returns with `status: "sent"`; poll `GET /mints/:executionId` for its receipt.
+Only `KMS_PROVIDER=local` and `generated`/`imported` wallets are currently supported.
+The wallet ciphertext is decrypted with AAD
+`wallet:<walletId>|user:<userId>|v<keyVersion>` and is never logged or persisted in
+plaintext. External WalletConnect signing and cloud KMS providers are not implemented.
+For fan-out, send `{ "quoteIds": ["qte_…", "qte_…"] }` to `POST /mints/execute`.
+The endpoint limits concurrent sends, requires a different wallet per quote, and
+returns an independent execution or error result for each quote.
 
 **Execute response**
 
 ```json
 {
-  "mintId": "mnt_…",
-  "status": "success",
+  "executionId": "mex_…",
+  "quoteId": "qte_…",
+  "walletId": "wal_…",
+  "chain": "base",
+  "status": "confirmed",
   "txHash": "0x…",
   "explorer": "https://basescan.org/tx/0x…",
-  "block": 21884102,
-  "quantity": 2
+  "blockNumber": 21884102,
+  "gasUsed": "42000"
 }
 ```
 

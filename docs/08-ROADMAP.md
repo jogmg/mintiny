@@ -6,7 +6,7 @@
 
 ## 0. Status at a glance
 
-_Last updated: 2026-12-06._
+_Last updated: 2026-12-08._
 
 Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -15,14 +15,14 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 0 — Foundations** | ✅ **Complete** | Monorepo, config, DB models/migrations, Redis/BullMQ, API shell, web shell, SIWE auth, chain registry, observability wiring, CI, the automated Instabox deploy pipeline, and a full `pnpm dev` run are implemented and verified against the cloud MongoDB. The deployed origin serves web, API, secure cookies, and an authenticated WebSocket gateway at `/ws`. The only open operational caveat is Free-plan scheduling, which is tracked under Phase 4. |
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist resolution, Scatter live list checks, OpenSea SIWE, the 60-second cache, 20/50-wallet bulk checks with NDJSON progress, cache invalidation on stage refresh, and drop-detail UI are implemented. Exit validation is complete locally; five-drop OpenSea UI matching remains blocked by an entitled account. |
-| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Shared mint types and SeaDrop public/allowlist preparation exist; the generic ERC-721/1155-style builder is implemented. Simulation, gas, quotes, execution, vault providers, and mint UI remain. |
+| **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, and single-use quotes are implemented. Authenticated execution, bounded per-wallet fan-out, and receipt retrieval work for local vault wallet records; cloud KMS/external signing, wallet onboarding, and mint UI remain. |
 | **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** finish [Phase 1 — Resolution and drop detail](#phase-1--resolution-and-drop-detail-weeks-23) with Scatter/Manifold/Zora adapters, adapter health checks, and the 20-collection sweep. Phase 0 is complete, including the deployed WebSocket gateway; the Free-plan scheduling caveat is tracked under Phase 4.
+**Immediate next phase:** continue Phase 3 with vault-backed wallet onboarding, stronger execution failure/receipt recovery, and the web confirmation flow. Phase 1 and Phase 0 are complete; the Free-plan scheduling caveat is tracked under Phase 4.
 
 ---
 
@@ -122,16 +122,16 @@ The bulk endpoint now supports 50 wallets, a deduplicated per-target loop, per-r
 
 ### Phase 3 — Mint engine and mint-now (Weeks 5–6)
 
-**Progress (2026-12-07):** Shared `PreparedMint` contracts and SeaDrop public/allowlist builders are implemented. The generic adapter now synthesizes calldata for detected public mint signatures, uses the connected wallet for address-taking variants, and calculates native-currency value from the detected unit price. Unit coverage verifies quantity validation, calldata, wallet recipients, total value, and insufficient-funds explanations. The simulation and gas slice now provides a mandatory pre-send `eth_call` gate, estimation, low/standard/fast presets, EIP-1559 and legacy fallback pricing, retryable timeout classification, and fee ceilings. Price protection now provides auto-lock baselines, per-NFT and per-total caps, free-only enforcement, explicit off mode, and structured `PRICE_ABOVE_LIMIT` breaches with old/new unit and total details. M-09 quote infrastructure is implemented in the authenticated API with 60-second MongoDB/Redis expiry, mandatory simulation and gas estimation, protection re-checking, quote retrieval, and atomic single-use consumption.
+**Progress (2026-12-08):** Shared `PreparedMint` contracts and SeaDrop public/allowlist builders are implemented. The generic adapter now synthesizes calldata for detected public mint signatures, uses the connected wallet for address-taking variants, and calculates native-currency value from the detected unit price. Unit coverage verifies quantity validation, calldata, wallet recipients, total value, and insufficient-funds explanations. Simulation and gas provide a mandatory pre-send `eth_call` gate, low/standard/fast presets, EIP-1559 and legacy pricing, timeout classification, and fee ceilings. Price protection provides auto-lock baselines, per-NFT and per-total caps, free-only enforcement, explicit off mode, and structured `PRICE_ABOVE_LIMIT` breaches. M-09 quotes have 60-second MongoDB/Redis expiry, mandatory simulation and gas estimation, and atomic single-use consumption. M-10 now consumes quotes atomically, re-checks protection, re-simulates, signs with local encrypted vault wallets, supports bounded per-wallet fan-out with isolated results, broadcasts, and persists receipt/explorer metadata. External wallet signing, cloud KMS, wallet onboarding, and user-facing mint UI remain unimplemented.
 
 **Deliverables**
 - `PreparedMint` builders for Seadrop public/allowlist, OpenSea Drop, generic, Scatter.
 - [x] Simulation gate + error decoding (`explainError` per adapter). *(`simulateMintTransaction` performs `call` before `estimateGas` and classifies reverts, insufficient funds, and RPC failures.)*
 - [x] Gas estimation, presets, EIP-1559 + legacy, per-chain config, fee ceilings. *(`estimateMintGas` supports low/standard/fast presets and aborts when a proposed fee exceeds `feeCeilingWei`.)*
-- Price protection (auto, max-unit, max-total, free, off).
-- Quote endpoint + single-use quotes.
+- [x] Price protection (auto, max-unit, max-total, free, off).
+- [x] Quote endpoint + single-use quotes.
 - Vault wallet generate/import/export (KMS envelope encryption).
-- Mint-now execution with per-wallet fan-out and receipts.
+- ◐ Mint execution, bounded per-wallet fan-out, and receipt retrieval for existing local vault wallet records.
 - Web confirm flow, wallet selection, quote summary, receipt page.
 - Mainnet smoke tests with small amounts on 3 chains.
 

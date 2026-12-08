@@ -4,7 +4,7 @@ import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators';
 import { parseInput } from '../common/zod';
 import { MintsService } from './mints.service';
-import { createQuoteSchema, quoteParamsSchema } from './mints.schemas';
+import { createQuoteSchema, executeQuotesSchema, quoteParamsSchema } from './mints.schemas';
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -21,5 +21,23 @@ export class MintsController {
   getQuote(@Param() params: unknown, @CurrentUser() user: AuthUser) {
     const input = parseInput(quoteParamsSchema, params);
     return this.mints.getQuote(user.userId, input.id);
+  }
+
+  @Post('quotes/:id/execute')
+  executeQuote(@Param() params: unknown, @CurrentUser() user: AuthUser) {
+    const input = parseInput(quoteParamsSchema, params);
+    return this.mints.executeQuote(user.userId, input.id);
+  }
+
+  @Post('mints/execute')
+  executeQuotes(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    const input = parseInput(executeQuotesSchema, body ?? {});
+    return this.mints.executeQuotes(user.userId, input.quoteIds);
+  }
+
+  @Get('mints/:id')
+  getExecution(@Param() params: unknown, @CurrentUser() user: AuthUser) {
+    const input = parseInput(quoteParamsSchema, params);
+    return this.mints.getExecution(user.userId, input.id);
   }
 }
