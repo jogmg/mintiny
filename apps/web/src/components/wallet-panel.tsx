@@ -53,6 +53,9 @@ export function WalletPanel() {
   const [vaultLabel, setVaultLabel] = useState('');
   const [importKey, setImportKey] = useState('');
   const [burnAfterMint, setBurnAfterMint] = useState(false);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
@@ -220,6 +223,72 @@ export function WalletPanel() {
     }
   }
 
+  async function exportVaultWallet(wallet: WalletSummary) {
+    if (!address) return;
+    setExportingId(wallet.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const nonce = await apiFetch<NonceResponse>(
+        `/v1/wallets/${encodeURIComponent(wallet.id)}/export/challenge`,
+        { method: 'POST' },
+      );
+
+      const message = new SiweMessage({
+        domain: nonce.domain,
+        address,
+        statement: nonce.statement,
+        uri: nonce.uri,
+        version: '1',
+        chainId,
+        nonce: nonce.nonce,
+        issuedAt: nonce.issuedAt,
+      });
+      const prepared = message.prepareMessage();
+      const signature = await signMessageAsync({ message: prepared });
+
+      const grant = await apiFetch<{ token: string; expiresAt: string }>(
+        `/v1/wallets/${encodeURIComponent(wallet.id)}/export`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ message: prepared, signature }),
+        },
+      );
+
+      window.location.assign(`/export/${encodeURIComponent(grant.token)}`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setExportingId(null);
+    }
+  }
+
+  async function rotateVaultWallet(wallet: WalletSummary) {
+    if (
+      !window.confirm(
+        `Rotate the encryption key for ${shortAddress(wallet.address)}? The key itself does not change.`,
+      )
+    ) {
+      return;
+    }
+
+    setRotatingId(wallet.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await apiFetch(`/v1/wallets/${encodeURIComponent(wallet.id)}/rotate`, {
+        method: 'POST',
+      });
+      setNotice(`Rotated the encryption key for ${shortAddress(wallet.address)}.`);
+      await loadMe();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setRotatingId(null);
+    }
+  }
+
   if (!mounted) {
     return (
       <div className="card p-6">
@@ -229,7 +298,13 @@ export function WalletPanel() {
     );
   }
 
-  const busy = status === 'signing' || status === 'vault' || signing || disconnecting;
+  const busy =
+    status === 'signing' ||
+    status === 'vault' ||
+    signing ||
+    disconnecting ||
+    exportingId !== null ||
+    rotatingId !== null;
 
   return (
     <div className="card p-6">
@@ -301,18 +376,48 @@ export function WalletPanel() {
               </div>
 
               <ul className="space-y-2">
-                {me.wallets.map((wallet) => (
-                  <li
-                    key={wallet.id}
-                    className="border-line flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
-                  >
-                    <span className="font-mono text-xs">{shortAddress(wallet.address)}</span>
-                    <span className="text-muted text-xs">
-                      {wallet.label ?? wallet.custody ?? 'wallet'}
-                    </span>
-                  </li>
-                ))}
+                {me.wallets.map((wallet) => {
+                  const vaultWallet =
+                    wallet.custody === 'generated' || wallet.custody === 'imported';
+
+                  return (
+                    <li
+                      key={wallet.id}
+                      className="border-line flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs">{shortAddress(wallet.address)}</p>
+                        <p className="text-muted mt-0.5 text-xs">
+                          {wallet.label ?? wallet.custody ?? 'wallet'}
+                          {vaultWallet ? ' · vault' : ''}
+                        </p>
+                      </div>
+                      {vaultWallet ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-ghost text-xs"
+                            disabled={busy}
+                            onClick={() => void exportVaultWallet(wallet)}
+                          >
+                            {exportingId === wallet.id ? 'Signing…' : 'Export'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost text-xs"
+                            disabled={busy}
+                            onClick={() => void rotateVaultWallet(wallet)}
+                          >
+                            {rotatingId === wallet.id ? 'Rotating…' : 'Rotate'}
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
+
+              {notice ? <p className="text-success text-sm">{notice}</p> : null}
 
               <button
                 type="button"

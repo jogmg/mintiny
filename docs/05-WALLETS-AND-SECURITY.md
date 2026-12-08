@@ -3,10 +3,11 @@
 > The trust story. If this document is wrong, nothing else matters.
 
 > **Implementation status (2026-12-08):** generate/import/list/update/delete, encrypted
-> local envelopes, AWS/GCP KMS, SIWE-created external wallets, and browser
-> external-wallet signing are implemented. Vault key export, rotation, step-up export
-> tokens, and export notifications are **not** implemented yet; watch-only onboarding
-> is not exposed through the API. The export flows below are the target design.
+> local envelopes, AWS/GCP KMS, SIWE-created external wallets, browser
+> external-wallet signing, fresh-SIWE key export with one-time no-store links and
+> audit events, and versioned key rotation are implemented. Automatic/scheduled
+> rotation, export notifications, and watch-only onboarding are **not** implemented
+> yet; the notification and scheduled-rotation notes below are target design.
 
 ---
 
@@ -35,6 +36,12 @@ Mintiny supports four custody models. The user chooses during onboarding; the ch
 - Export produces a one-time HTTPS page with the key, `Cache-Control: no-store`, and auto-clears after 60 seconds or on navigation.
 - Export events are written to the audit log and trigger an email/DM notification ("Your key was exported at …").
 - Account deletion requires exporting or explicitly acknowledging that unexported vault keys will be destroyed.
+
+The web client implements the export flow today: it requests a wallet-bound SIWE
+challenge, exchanges the fresh signature for a single-use token, and opens
+`/export/<token>`. The key is revealed once with `Cache-Control: no-store` and
+cleared from the page after 60 seconds. Audit events are written for both the
+authorization and the reveal. Export notifications are not implemented yet.
 
 ---
 
@@ -79,10 +86,14 @@ Properties:
 
 ### 2.3 Rotation
 
-- DEK rotation: decrypt + re-encrypt with a new DEK, update record atomically.
-- KEK rotation: KMS re-wrap of DEKs; no plaintext exposure.
-- Scheduled quarterly and on suspicion.
-- Rotation jobs are idempotent and resumable.
+- Version rotation: decrypt + re-encrypt under `v<n+1>` AAD, conditionally update
+  the record only if `keyVersion` still matches, verify the derived address, and
+  write an audit event. Implemented at `POST /wallets/:id/rotate`.
+- KEK rotation: set the new `KMS_KEY_ID`, then rotate each wallet. Cloud decryption
+  uses the envelope's stored `kmsKeyId`; re-encryption uses the current one. Local
+  mode rotates the AAD version but still uses the single `MASTER_KEY`.
+- Scheduled quarterly and on suspicion. Rotation jobs are idempotent and resumable.
+  Automatic/scheduled rotation is not implemented yet.
 
 ### 2.4 Temporary mint storage (optional)
 
@@ -134,6 +145,13 @@ If client-side encryption is not feasible in an environment, the fallback is TLS
   → key is displayed once, auto-cleared
   → audit event + notification
 ```
+
+The current web flow uses the same steps without the bot deep-link:
+`POST /v1/wallets/:id/export/challenge` → SIWE signature →
+`POST /v1/wallets/:id/export` → open `/export/<token>`. The token is single-use,
+expires after `WALLET_EXPORT_TTL_SEC` (default 120 s), and is consumed before
+decryption. The bot will deep-link to this web flow rather than carrying key
+material in chat.
 
 ### 3.3 Chat input protection
 

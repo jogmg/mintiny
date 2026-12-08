@@ -708,16 +708,17 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/wallets` | List wallets with balances summary |
+| GET | `/wallets` | List owner-scoped vault and linked wallets |
 | POST | `/wallets` | Generate N vault wallets (body: `{ count, label? }`) |
-| POST | `/wallets/import-intent` | Create a secure import token (web) |
-| POST | `/wallets/import` | Consume token + encrypted envelope |
+| POST | `/wallets/import` | Import a private key from the authenticated web flow |
 | GET | `/wallets/:id` | Wallet detail |
 | PATCH | `/wallets/:id` | Rename, set burn-after-mint |
 | DELETE | `/wallets/:id` | Delete (requires confirmation; keeps history) |
-| POST | `/wallets/:id/export-intent` | Step-up SIWE challenge |
-| POST | `/wallets/:id/export` | Consume challenge, return one-time key page token |
-| GET | `/wallets/:id/balance?chains=` | Native balances |
+| POST | `/wallets/:id/export/challenge` | Issue a wallet-bound step-up SIWE challenge |
+| POST | `/wallets/:id/export` | Consume the challenge, return a one-time key-page token |
+| POST | `/wallets/export/reveal` | Consume the one-time token and return the key (`no-store`) |
+| POST | `/wallets/:id/rotate` | Re-encrypt the wallet under the next AAD version |
+| GET | `/wallets/:id/balance?chains=` | (v1.1) Native balances |
 | POST | `/wallets/disperse` | (v1.1) Fund wallets from one source |
 | POST | `/wallets/collect` | (v1.1) Sweep NFTs to a destination |
 
@@ -732,6 +733,34 @@ Authenticated users can create or import local vault wallets:
 - `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.
 
 Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction for both generated and imported keys. `burnAfterMint` wallets are deleted after their next confirmed mint. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
+
+### 6.3.2 Vault key export and rotation
+
+Export is a three-step, owner-scoped flow:
+
+1. `POST /wallets/:id/export/challenge` returns a SIWE challenge bound to the
+   session address, user id, and wallet id. Challenges live for 120 seconds.
+2. `POST /wallets/:id/export` verifies the fresh signature and returns
+   `{ token, expiresAt }`. The token is 32 random bytes, stored in Redis only as a
+   SHA-256 hash, and is single-use with a `WALLET_EXPORT_TTL_SEC` lifetime
+   (default 120 seconds). No key material is returned yet.
+3. `POST /wallets/export/reveal` consumes the token atomically (`GETDEL`) before
+   decryption, verifies the derived address against the stored wallet address,
+   writes an audit event, and returns
+   `{ walletId, address, privateKey }`. Responses set
+   `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`,
+   and `Expires: 0`. The web page clears the key after 60 seconds or on navigation.
+
+`POST /wallets/:id/rotate` decrypts with the current AAD, verifies the derived
+address, re-encrypts with the next `keyVersion` (and the currently configured
+`KMS_KEY_ID`), and updates `{ encryptedKey, keyVersion, kmsKeyId }` only when the
+old `keyVersion` still matches. Concurrent rotations return `CONFLICT` rather than
+overwriting each other. Both export and rotation write `AuditLog` events
+(`wallet.export.authorized`, `wallet.export.revealed`, `wallet.rotated`).
+
+Export and rotation reject `external` and `watch` custody. The key is never
+returned from `GET /wallets`, `PATCH /wallets/:id`, or `/auth/me`. Export
+notifications and scheduled rotation are not implemented yet.
 
 ### 6.4 Quotes and mints
 
@@ -786,7 +815,8 @@ vault wallets. The wallet ciphertext is decrypted with AAD
 plaintext. External wallets sign in the browser and submit the broadcast
 transaction through `POST /mints/external-broadcast`; the API verifies the chain,
 sender, target, value, and calldata against the quote before recording the
-execution. Vault key export and rotation are not implemented yet.
+execution. Vault key export and rotation are implemented in §6.3.2 with fresh-SIWE
+step-up, one-time no-store reveal links, audit events, and versioned rotation.
 For fan-out, send `{ "quoteIds": ["qte_…", "qte_…"] }` to `POST /mints/execute`.
 The endpoint limits concurrent sends, requires a different wallet per quote, and
 returns an independent execution or error result for each quote.

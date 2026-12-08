@@ -31,6 +31,8 @@ export interface RefreshResult {
   expiresAt: string;
 }
 
+const STEP_UP_TTL_SECONDS = 120;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -60,6 +62,113 @@ export class AuthService {
       issuedAt: new Date().toISOString(),
       statement: 'Sign in to Mintiny. This signature does not move funds.',
     };
+  }
+
+  /**
+   * Issue a short-lived SIWE challenge for a sensitive action. The challenge is
+   * stored under a purpose/resource key so it cannot be replayed against a
+   * different wallet or a normal sign-in nonce.
+   */
+  async createStepUpChallenge(
+    address: string,
+    key: string,
+    statement: string,
+  ): Promise<NonceResponse> {
+    if (!isAddress(address)) {
+      throw new AppError('VALIDATION_ERROR', 'A valid EVM address is required');
+    }
+
+    const nonce = generateNonce();
+    try {
+      await this.redis.set(`stepup:${key}`, nonce, 'EX', STEP_UP_TTL_SECONDS);
+    } catch (error) {
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'Re-authentication is temporarily unavailable', {
+        cause: error,
+      });
+    }
+
+    return {
+      nonce,
+      domain: this.env.SIWE_DOMAIN,
+      uri: this.env.SIWE_URI,
+      issuedAt: new Date().toISOString(),
+      statement,
+    };
+  }
+
+  /**
+   * Verify a step-up SIWE signature and consume its challenge. The signature
+   * must come from the address that owns the current authenticated session.
+   */
+  async verifyStepUp(input: VerifyInput, address: string, key: string): Promise<void> {
+    let message: SiweMessage;
+    try {
+      message = new SiweMessage(input.message);
+    } catch {
+      throw new AppError('SIWE_SIGNATURE_INVALID', 'The re-authentication message is invalid');
+    }
+
+    if (message.domain !== this.env.SIWE_DOMAIN) {
+      throw new AppError(
+        'SIWE_DOMAIN_MISMATCH',
+        'The re-authentication domain does not match this app',
+      );
+    }
+    if (message.uri !== this.env.SIWE_URI) {
+      throw new AppError('SIWE_URI_MISMATCH', 'The re-authentication URI does not match this app');
+    }
+    if (message.expirationTime && Date.parse(message.expirationTime) <= Date.now()) {
+      throw new AppError('SIWE_EXPIRED', 'The re-authentication message has expired');
+    }
+    if (message.address.toLowerCase() !== address.toLowerCase()) {
+      throw new AppError(
+        'SIWE_SIGNATURE_INVALID',
+        'The re-authentication signature must come from your signed-in wallet',
+      );
+    }
+
+    const nonceKey = `stepup:${key}`;
+    let storedNonce: string | null;
+    try {
+      storedNonce = await this.redis.get(nonceKey);
+    } catch (error) {
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'Re-authentication is temporarily unavailable', {
+        cause: error,
+      });
+    }
+
+    if (!storedNonce || storedNonce !== message.nonce) {
+      throw new AppError(
+        'SIWE_NONCE_INVALID',
+        'The re-authentication nonce is unknown or already used',
+      );
+    }
+
+    let valid = false;
+    try {
+      const verification = await message.verify({
+        signature: input.signature,
+        domain: this.env.SIWE_DOMAIN,
+        nonce: storedNonce,
+        time: new Date().toISOString(),
+      });
+      valid = verification.success;
+    } catch {
+      valid = false;
+    }
+
+    if (!valid) {
+      throw new AppError(
+        'SIWE_SIGNATURE_INVALID',
+        'The re-authentication signature could not be verified',
+      );
+    }
+
+    try {
+      await this.redis.del(nonceKey);
+    } catch {
+      // A challenge that cannot be deleted expires in two minutes anyway.
+    }
   }
 
   /**

@@ -18,6 +18,15 @@ export const walletParamsSchema = z.object({
   id: z.string().trim().min(1).max(200),
 });
 
+export const walletExportProofSchema = z.object({
+  message: z.string().min(20),
+  signature: z.string().regex(/^0x[a-fA-F0-9]+$/, 'A valid hex signature is required'),
+});
+
+export const walletExportRevealSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{32,200}$/, 'Enter a valid one-time export token'),
+});
+
 export const updateWalletSchema = z
   .object({
     label: z.string().trim().min(1).max(100).nullable().optional(),
@@ -39,3 +48,5 @@ export type ImportVaultWalletInput = {
   burnAfterMint?: boolean;
 };
 export type UpdateWalletInput = z.output<typeof updateWalletSchema>;
+export type WalletExportProofInput = z.output<typeof walletExportProofSchema>;
+export type WalletExportRevealInput = z.output<typeof walletExportRevealSchema>;

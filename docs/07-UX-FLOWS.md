@@ -239,6 +239,12 @@ Wallets
 └──────────────────────────────────────────────────────────────┘
 ```
 
+Vault wallet cards expose **Export key** and **Rotate**. Export asks for a fresh
+SIWE signature bound to that wallet, then opens `/export/<token>`: the key is shown
+once, the response is `no-store`, and the page clears after 60 seconds or on
+navigation. Rotate re-encrypts the same key under the next AAD version and asks for
+confirmation; it does not change the wallet address or private key.
+
 ### 3.9 Activity (`/app/activity`)
 
 A filterable table: date, drop, chain, wallet, quantity, price, status, tx. Export CSV.

@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { AuthGuard } from '../auth/auth.guard';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators';
@@ -7,9 +19,17 @@ import {
   createVaultWalletsSchema,
   importVaultWalletSchema,
   updateWalletSchema,
+  walletExportProofSchema,
+  walletExportRevealSchema,
   walletParamsSchema,
 } from './wallets.schemas';
 import { WalletsService } from './wallets.service';
+
+function noStore(response: Response): void {
+  response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  response.setHeader('Pragma', 'no-cache');
+  response.setHeader('Expires', '0');
+}
 
 @Controller('wallets')
 @UseGuards(AuthGuard)
@@ -31,6 +51,53 @@ export class WalletsController {
   importWallet(@Body() body: unknown, @CurrentUser() user: AuthUser) {
     const input = parseInput(importVaultWalletSchema, body ?? {});
     return this.wallets.import(user.userId, input);
+  }
+
+  @Post('export/reveal')
+  revealExport(
+    @Body() body: unknown,
+    @CurrentUser() user: AuthUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const input = parseInput(walletExportRevealSchema, body ?? {});
+    noStore(response);
+    return this.wallets.revealExport(user.userId, input.token, {
+      ip: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  @Post(':id/export/challenge')
+  exportChallenge(@Param() params: unknown, @CurrentUser() user: AuthUser) {
+    const { id } = parseInput(walletParamsSchema, params);
+    return this.wallets.createExportChallenge(user.userId, user.address, id);
+  }
+
+  @Post(':id/export')
+  authorizeExport(
+    @Param() params: unknown,
+    @Body() body: unknown,
+    @CurrentUser() user: AuthUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { id } = parseInput(walletParamsSchema, params);
+    const input = parseInput(walletExportProofSchema, body ?? {});
+    noStore(response);
+    return this.wallets.authorizeExport(user.userId, user.address, id, input, {
+      ip: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  @Post(':id/rotate')
+  rotate(@Param() params: unknown, @CurrentUser() user: AuthUser, @Req() request: Request) {
+    const { id } = parseInput(walletParamsSchema, params);
+    return this.wallets.rotate(user.userId, id, {
+      ip: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
   }
 
   @Patch(':id')
