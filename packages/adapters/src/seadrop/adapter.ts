@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  ChainReader,
   MintAdapter,
   MintBuildArgs,
   MintExplanation,
@@ -15,6 +16,7 @@ import { readGenericMetadata } from '../generic/probe';
 import { SEADROP_MINT_ABI, SEADROP_STANDARD_ADDRESS } from './abi';
 import { resolveAllowlistWallet } from './allowlist';
 import {
+  readSeadropAllowedFeeRecipients,
   readSeadropAllowlistRoot,
   readSeadropMechanisms,
   readSeadropMintStats,
@@ -176,11 +178,7 @@ export class SeadropAdapter implements MintAdapter {
     // The public window does not constrain allowlist mints; allowlist stages
     // carry their own window (or rely on the signed mint params).
     if (args.stage.type === 'public') {
-      if (
-        publicDrop.startTime > 0 &&
-        (blockTime < publicDrop.startTime ||
-          (publicDrop.endTime > 0 && blockTime > publicDrop.endTime))
-      ) {
+      if (blockTime < publicDrop.startTime || blockTime > publicDrop.endTime) {
         throw new Error('The SeaDrop public stage is not currently open');
       }
     } else if (args.stage.type === 'allowlist') {
@@ -197,10 +195,13 @@ export class SeadropAdapter implements MintAdapter {
     let mintValue = publicDrop.mintPrice * BigInt(args.quantity);
 
     if (args.stage.type === 'public') {
+      const feeRecipient = publicDrop.restrictFeeRecipients
+        ? await resolveAllowedFeeRecipient(reader, args.collection.contract, seaDrop, args.wallet)
+        : args.wallet;
       data = encodeFunctionData({
         abi: SEADROP_MINT_ABI as Abi,
         functionName: 'mintPublic',
-        args: [args.collection.contract, args.wallet, args.wallet, BigInt(args.quantity)],
+        args: [args.collection.contract, feeRecipient, args.wallet, BigInt(args.quantity)],
       });
       description = `seadrop mintPublic × ${args.quantity}`;
     } else if (args.stage.type === 'allowlist') {
@@ -237,13 +238,16 @@ export class SeadropAdapter implements MintAdapter {
       const feeBps = toBigInt(params?.feeBps) ?? BigInt(publicDrop.feeBps);
       const restrictFeeRecipients =
         toBoolean(params?.restrictFeeRecipients) ?? publicDrop.restrictFeeRecipients;
+      const feeRecipient = restrictFeeRecipients
+        ? await resolveAllowedFeeRecipient(reader, args.collection.contract, seaDrop, args.wallet)
+        : args.wallet;
 
       data = encodeFunctionData({
         abi: SEADROP_MINT_ABI as Abi,
         functionName: 'mintAllowList',
         args: [
           args.collection.contract,
-          args.wallet,
+          feeRecipient,
           args.wallet,
           BigInt(args.quantity),
           {
@@ -289,6 +293,23 @@ export class SeadropAdapter implements MintAdapter {
       retryable: false,
     };
   }
+}
+
+async function resolveAllowedFeeRecipient(
+  reader: ChainReader,
+  nftContract: `0x${string}`,
+  seaDrop: `0x${string}`,
+  wallet: `0x${string}`,
+): Promise<`0x${string}`> {
+  const allowedRecipients = await readSeadropAllowedFeeRecipients(reader, nftContract, seaDrop);
+  const walletRecipient = allowedRecipients.find(
+    (recipient) => recipient.toLowerCase() === wallet.toLowerCase(),
+  );
+  const recipient = walletRecipient ?? allowedRecipients[0];
+  if (!recipient) {
+    throw new Error('SeaDrop restricts fee recipients, but none are configured');
+  }
+  return recipient;
 }
 
 type MintParamsRecord = Record<string, unknown>;

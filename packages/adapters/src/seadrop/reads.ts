@@ -144,6 +144,21 @@ export async function readSeadropMechanisms(
   return { signers, tokenGated };
 }
 
+export async function readSeadropAllowedFeeRecipients(
+  reader: ChainReader,
+  nftContract: `0x${string}`,
+  seaDrop: `0x${string}` = SEADROP_STANDARD_ADDRESS,
+): Promise<`0x${string}`[]> {
+  const result = await reader.readContract({
+    address: seaDrop,
+    abi: SEADROP_ABI,
+    functionName: 'getAllowedFeeRecipients',
+    args: [nftContract],
+  });
+
+  return asStringArray(result) as `0x${string}`[];
+}
+
 /**
  * Detect a SeaDrop collection without relying on a platform index.
  *

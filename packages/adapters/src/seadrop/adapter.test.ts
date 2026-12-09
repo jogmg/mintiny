@@ -15,6 +15,7 @@ function makeContext(
     root?: string;
     signers?: string[];
     tokenGated?: string[];
+    allowedFeeRecipients?: string[];
     publicDrop?: readonly unknown[];
     blockTime?: number;
   } = {},
@@ -32,6 +33,8 @@ function makeContext(
           return overrides.signers ?? [];
         case 'getTokenGatedAllowedTokens':
           return overrides.tokenGated ?? [];
+        case 'getAllowedFeeRecipients':
+          return overrides.allowedFeeRecipients ?? [];
         case 'name':
           return 'Toadlings';
         case 'symbol':
@@ -151,6 +154,57 @@ describe('SeadropAdapter', () => {
       description: 'seadrop mintPublic × 2',
     });
     expect(prepared?.data).toMatch(/^0x/);
+  });
+
+  it('uses a configured fee recipient when the public drop restricts recipients', async () => {
+    const adapter = new SeadropAdapter();
+    const ctx = makeContext({
+      publicDrop: [300000000000000n, 1000, 2000, 20, 0, true],
+      allowedFeeRecipients: [SIGNER],
+    });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+    const prepared = await adapter.buildMint?.({
+      collection: collection!,
+      drop,
+      stage: drop.stages[0]!,
+      wallet: OWNER,
+      quantity: 1,
+      ctx,
+    });
+
+    const decoded = decodeFunctionData({
+      abi: SEADROP_MINT_ABI,
+      data: prepared!.data,
+    }) as { functionName: string; args: readonly unknown[] };
+
+    expect(decoded.functionName).toBe('mintPublic');
+    expect(decoded.args[1]).toBe(SIGNER);
+    expect((decoded.args[2] as string).toLowerCase()).toBe(OWNER.toLowerCase());
+  });
+
+  it('rejects a public drop with a zero end time before encoding', async () => {
+    const adapter = new SeadropAdapter();
+    const ctx = makeContext({ publicDrop: [0n, 1000, 0, 20, 0, false] });
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      ctx,
+    );
+    const drop = await adapter.fetchDrop(collection!, ctx);
+
+    await expect(
+      adapter.buildMint?.({
+        collection: collection!,
+        drop,
+        stage: { ...drop.stages[0]!, type: 'public' },
+        wallet: OWNER,
+        quantity: 1,
+        ctx,
+      }),
+    ).rejects.toThrow('The SeaDrop public stage is not currently open');
   });
 
   it('builds an allowlist mint transaction only for a matching wallet', async () => {

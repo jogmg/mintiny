@@ -51,6 +51,13 @@ export const SEADROP_ABI = [
     inputs: [{ name: 'nftContract', type: 'address' }],
     outputs: [{ name: 'payoutAddress', type: 'address' }],
   },
+  {
+    type: 'function',
+    name: 'getAllowedFeeRecipients',
+    stateMutability: 'view',
+    inputs: [{ name: 'nftContract', type: 'address' }],
+    outputs: [{ name: 'feeRecipients', type: 'address[]' }],
+  },
 ] as const;
 
 export const SEADROP_NFT_ABI = [
