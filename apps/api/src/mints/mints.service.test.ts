@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MintFeeCeilingExceededError } from '@mintiny/chains';
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     findOne: vi.fn(),
     updateOne: vi.fn(),
   },
+  registryFind: vi.fn(),
   createChainClient: vi.fn(),
   simulateMintTransaction: vi.fn(),
   estimateMintGas: vi.fn(),
@@ -28,7 +29,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@mintiny/db', () => mocks);
 vi.mock('@mintiny/adapters', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mintiny/adapters')>();
-  return { ...actual, createDefaultRegistry: () => ({ find: vi.fn() }) };
+  return { ...actual, createDefaultRegistry: () => ({ find: mocks.registryFind }) };
 });
 vi.mock('@mintiny/chains', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mintiny/chains')>();
@@ -138,9 +139,194 @@ describe('MintsService quote lifecycle', () => {
   });
 });
 
+describe('MintsService approvals and sessions', () => {
+  const walletAddress = '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf';
+  const contract = '0x1111111111111111111111111111111111111111' as const;
+  const token = '0x2222222222222222222222222222222222222222' as const;
+  const spender = '0x3333333333333333333333333333333333333333' as const;
+
+  const env = () =>
+    ({
+      KMS_PROVIDER: 'local',
+      MASTER_KEY: Buffer.alloc(32, 7).toString('base64'),
+      RPC_TIMEOUT_MS: 15_000,
+      MINT_CONCURRENCY: 2,
+      IPFS_GATEWAYS: 'https://ipfs.io/ipfs/',
+    }) as never;
+
+  function setupQuote(
+    options: {
+      stageType?: string;
+      platform?: string;
+      approval?: { token: `0x${string}`; spender: `0x${string}`; amount: bigint };
+      allowance?: bigint;
+      logs?: unknown[];
+    } = {},
+  ) {
+    mocks.Stage.findById.mockResolvedValue({
+      _id: 'stage_1',
+      dropId: 'drop_1',
+      index: 0,
+      type: options.stageType ?? 'public',
+      label: 'Stage',
+      priceWei: '0',
+      currency: { symbol: 'ETH', decimals: 18 },
+      raw: {},
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    mocks.Drop.findById.mockResolvedValue({
+      _id: 'drop_1',
+      collectionId: 'collection_1',
+      platform: options.platform ?? 'generic',
+      capability: 'verified',
+    });
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'collection_1',
+      chain: 'base',
+      contract,
+      platform: options.platform ?? 'generic',
+      name: 'Test collection',
+      verified: false,
+      socials: {},
+      capability: 'verified',
+    });
+    mocks.Wallet.findOne.mockResolvedValue({
+      _id: 'wallet_1',
+      userId: 'user_1',
+      address: walletAddress,
+      custody: 'generated',
+      chainScope: [],
+      keyVersion: 1,
+    });
+
+    const buildMint = vi.fn().mockResolvedValue({
+      chainId: 8453,
+      to: contract,
+      data: '0x1234',
+      value: 0n,
+      description: 'test mint',
+      ...(options.approval ? { approval: options.approval } : {}),
+    });
+    mocks.registryFind.mockReturnValue({ buildMint, explainError: vi.fn() });
+
+    mocks.createChainClient.mockReturnValue({
+      getLogs: vi.fn().mockResolvedValue(options.logs ?? []),
+      readContract: vi.fn().mockResolvedValue(options.allowance ?? 0n),
+    });
+    mocks.simulateMintTransaction.mockResolvedValue({ ok: true, gasLimit: 50_000n });
+    mocks.estimateMintGas.mockResolvedValue({
+      mode: 'legacy',
+      gasLimit: 50_000n,
+      gasPrice: 1n,
+      estimatedCostWei: 50_000n,
+    });
+    mocks.Quote.create.mockImplementation(async (input: Record<string, unknown>) => ({
+      _id: 'quote_new',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...input,
+    }));
+
+    return { buildMint };
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('simulates the approval and marks the quote when the allowance is insufficient', async () => {
+    setupQuote({ approval: { token, spender, amount: 1000n }, allowance: 0n });
+    const service = new MintsService(env(), redis());
+
+    const result = await service.createQuote('user_1', {
+      stageId: 'stage_1',
+      walletId: 'wallet_1',
+      quantity: 1,
+    });
+
+    expect(result.prepared?.approvalRequired).toBe(true);
+    expect(result.prepared?.approval).toEqual({ token, spender, amount: '1000' });
+    expect(mocks.simulateMintTransaction).toHaveBeenCalledOnce();
+    expect(mocks.simulateMintTransaction.mock.calls[0]![1]).toMatchObject({ to: token, value: 0n });
+    expect(mocks.estimateMintGas.mock.calls[0]![1]).toMatchObject({ to: token, value: 0n });
+    const persisted = mocks.Quote.create.mock.calls[0]![0] as {
+      prepared: { approvalRequired?: boolean; approval?: unknown };
+    };
+    expect(persisted.prepared.approvalRequired).toBe(true);
+    expect(persisted.prepared.approval).toEqual({ token, spender, amount: '1000' });
+  });
+
+  it('skips the approval and simulates the mint when the allowance already covers it', async () => {
+    setupQuote({ approval: { token, spender, amount: 1000n }, allowance: 1000n });
+    const service = new MintsService(env(), redis());
+
+    const result = await service.createQuote('user_1', {
+      stageId: 'stage_1',
+      walletId: 'wallet_1',
+      quantity: 1,
+    });
+
+    expect(result.prepared?.approvalRequired).toBeUndefined();
+    expect(mocks.simulateMintTransaction).toHaveBeenCalledOnce();
+    expect(mocks.simulateMintTransaction.mock.calls[0]![1]).toMatchObject({ to: contract });
+    expect(mocks.estimateMintGas.mock.calls[0]![1]).toMatchObject({ to: contract });
+  });
+
+  it('derives a SeaDrop allowlist session from the latest AllowListUpdated event', async () => {
+    const payload = [{ address: walletAddress, proof: [] }];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify(payload),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { buildMint } = setupQuote({
+      stageType: 'allowlist',
+      platform: 'seadrop',
+      logs: [{ args: { allowListURI: 'https://example.com/allowlist.json' } }],
+    });
+    const service = new MintsService(env(), redis());
+
+    await service.createQuote('user_1', {
+      stageId: 'stage_1',
+      walletId: 'wallet_1',
+      quantity: 1,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com/allowlist.json');
+    expect(buildMint).toHaveBeenCalledWith(
+      expect.objectContaining({ session: { platform: 'seadrop', raw: payload } }),
+    );
+  });
+
+  it('rejects a quote whose approval simulation fails', async () => {
+    setupQuote({ approval: { token, spender, amount: 1000n }, allowance: 0n });
+    mocks.simulateMintTransaction.mockResolvedValue({
+      ok: false,
+      code: 'SIMULATION_REVERTED',
+      message: 'approval reverted',
+      retryable: false,
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.createQuote('user_1', { stageId: 'stage_1', walletId: 'wallet_1', quantity: 1 }),
+    ).rejects.toMatchObject({ code: 'SIMULATION_REVERTED' });
+    expect(mocks.Quote.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('MintsService execution lifecycle', () => {
   const privateKey = `0x${'0'.repeat(63)}1`;
   const walletAddress = '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf';
+  const contract = '0x1111111111111111111111111111111111111111' as const;
+  const token = '0x2222222222222222222222222222222222222222' as const;
+  const spender = '0x3333333333333333333333333333333333333333' as const;
   const receipt = { status: 'success', blockNumber: 123n, gasUsed: 21_000n };
 
   beforeEach(() => {
@@ -150,15 +336,30 @@ describe('MintsService execution lifecycle', () => {
     mocks.Wallet.deleteOne.mockResolvedValue({ deletedCount: 0 });
   });
 
-  function setupExecution(stagePriceWei = '1000000000000000') {
+  function setupExecution(
+    stagePriceWei = '1000000000000000',
+    options: {
+      approval?: { token: `0x${string}`; spender: `0x${string}`; amount: bigint };
+      allowance?: bigint;
+    } = {},
+  ) {
     mocks.Quote.findOneAndUpdate.mockReturnValue({
       lean: vi.fn().mockResolvedValue(
         quote({
           prepared: {
             chainId: 8453,
-            to: '0x1111111111111111111111111111111111111111',
+            to: contract,
             data: '0x1234',
             value: '2000000000000000',
+            ...(options.approval
+              ? {
+                  approval: {
+                    token: options.approval.token,
+                    spender: options.approval.spender,
+                    amount: options.approval.amount.toString(),
+                  },
+                }
+              : {}),
           },
         }),
       ),
@@ -167,7 +368,7 @@ describe('MintsService execution lifecycle', () => {
     mocks.NftCollection.findById.mockResolvedValue({
       _id: 'collection_1',
       chain: 'base',
-      contract: '0x1111111111111111111111111111111111111111',
+      contract,
     });
     mocks.Stage.findById.mockResolvedValue({ ...stage(), priceWei: stagePriceWei });
     mocks.Wallet.findOne.mockReturnValue({
@@ -197,6 +398,7 @@ describe('MintsService execution lifecycle', () => {
       },
     );
     mocks.createChainClient.mockReturnValue({
+      readContract: vi.fn().mockResolvedValue(options.allowance ?? 0n),
       waitForTransactionReceipt: vi.fn().mockResolvedValue(receipt),
       getTransactionReceipt: vi.fn().mockResolvedValue(receipt),
     });
@@ -241,6 +443,49 @@ describe('MintsService execution lifecycle', () => {
       env().MASTER_KEY,
       'wallet:wallet_1|user:user_1|v1',
     );
+    expect(mocks.createWalletClient).toHaveBeenCalledOnce();
+  });
+
+  it('sends and confirms an ERC-20 approval before broadcasting the mint', async () => {
+    setupExecution('1000000000000000', {
+      approval: { token, spender, amount: 1000n },
+      allowance: 0n,
+    });
+    const approvalHash = `0x${'b'.repeat(64)}`;
+    const mintHash = `0x${'a'.repeat(64)}`;
+    const sendTransaction = vi
+      .fn()
+      .mockResolvedValueOnce(approvalHash)
+      .mockResolvedValueOnce(mintHash);
+    mocks.createWalletClient.mockReturnValue({ sendTransaction });
+    const service = new MintsService(env(), redis());
+
+    const result = await service.executeQuote('user_1', 'quote_1');
+
+    expect(result.txHash).toBe(mintHash);
+    expect(mocks.simulateMintTransaction).toHaveBeenCalledTimes(2);
+    expect(mocks.estimateMintGas).toHaveBeenCalledTimes(2);
+    expect(sendTransaction).toHaveBeenCalledTimes(2);
+    expect(sendTransaction.mock.calls[0]![0]).toMatchObject({ to: token, value: 0n });
+    expect(sendTransaction.mock.calls[1]![0]).toMatchObject({ to: contract });
+    expect(mocks.decryptSecret).toHaveBeenCalledOnce();
+  });
+
+  it('skips the approval when the allowance is already sufficient', async () => {
+    setupExecution('1000000000000000', {
+      approval: { token, spender, amount: 1000n },
+      allowance: 1000n,
+    });
+    const sendTransaction = vi.fn().mockResolvedValue(`0x${'a'.repeat(64)}`);
+    mocks.createWalletClient.mockReturnValue({ sendTransaction });
+    const service = new MintsService(env(), redis());
+
+    const result = await service.executeQuote('user_1', 'quote_1');
+
+    expect(result.txHash).toBe(`0x${'a'.repeat(64)}`);
+    expect(mocks.simulateMintTransaction).toHaveBeenCalledOnce();
+    expect(mocks.simulateMintTransaction.mock.calls[0]![1]).toMatchObject({ to: contract });
+    expect(sendTransaction).toHaveBeenCalledOnce();
     expect(mocks.createWalletClient).toHaveBeenCalledOnce();
   });
 
@@ -333,11 +578,9 @@ describe('MintsService execution lifecycle', () => {
 
     await service.executeQuote('user_1', 'quote_1');
 
-    expect(mocks.estimateMintGas).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      { feeCeilingWei: 123n },
-    );
+    expect(mocks.estimateMintGas).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      feeCeilingWei: 123n,
+    });
   });
 
   it('maps a fee-ceiling breach to FEE_ABOVE_LIMIT', async () => {
@@ -380,6 +623,8 @@ describe('MintsService external broadcast', () => {
     data: '0x1234' as const,
     value: 2000000000000000n,
   };
+  const token = '0x2222222222222222222222222222222222222222' as const;
+  const spender = '0x3333333333333333333333333333333333333333' as const;
 
   const env = () =>
     ({
@@ -396,7 +641,11 @@ describe('MintsService external broadcast', () => {
     mocks.Wallet.deleteOne.mockResolvedValue({ deletedCount: 0 });
   });
 
-  function setupExternal(transaction: Record<string, unknown>) {
+  function setupExternal(
+    transaction: Record<string, unknown>,
+    preparedPatch: Record<string, unknown> = {},
+    allowance = 0n,
+  ) {
     mocks.Quote.findOne.mockReturnValue({
       lean: vi.fn().mockResolvedValue(
         quote({
@@ -405,6 +654,7 @@ describe('MintsService external broadcast', () => {
             to: prepared.to,
             data: prepared.data,
             value: prepared.value.toString(),
+            ...preparedPatch,
           },
         }),
       ),
@@ -442,6 +692,7 @@ describe('MintsService external broadcast', () => {
       },
     );
     mocks.createChainClient.mockReturnValue({
+      readContract: vi.fn().mockResolvedValue(allowance),
       getTransaction: vi.fn().mockResolvedValue(transaction),
       waitForTransactionReceipt: vi.fn().mockResolvedValue(receipt),
       getTransactionReceipt: vi.fn().mockResolvedValue(receipt),
@@ -504,6 +755,42 @@ describe('MintsService external broadcast', () => {
     await expect(
       service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an external mint while the quoted approval is still outstanding', async () => {
+    setupExternal(validTransaction, {
+      approval: { token, spender, amount: '1000' },
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('approval is still outstanding'),
+    });
+    expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.MintExecution.create).not.toHaveBeenCalled();
+  });
+
+  it('accepts an external mint once the quoted approval allowance is satisfied', async () => {
+    setupExternal(validTransaction, { approval: { token, spender, amount: '1000' } }, 1000n);
+    const service = new MintsService(env(), redis());
+
+    const result = await service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash });
+
+    expect(result).toMatchObject({ executionId: 'execution_ext', status: 'confirmed' });
+    expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a quote with malformed stored approval without consuming it', async () => {
+    setupExternal(validTransaction, { approval: { token: 'not-an-address' } });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'Quote approval is malformed' });
     expect(mocks.Quote.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

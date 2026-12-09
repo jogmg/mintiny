@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { formatUnits, type Hex } from 'viem';
+import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
-import { useAccount, useSendTransaction, useSwitchChain } from 'wagmi';
+import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 
 interface WalletSummary {
   id: string;
@@ -33,7 +33,14 @@ interface MintQuote {
   currency: { symbol: string; address?: string; decimals: number };
   simulation: { ok: true };
   expiresAt: string;
-  prepared: { chainId: number; to: Hex; data: Hex; value: string };
+  prepared: {
+    chainId: number;
+    to: Hex;
+    data: Hex;
+    value: string;
+    approvalRequired?: boolean;
+    approval?: { token: Hex; spender: Hex; amount: string };
+  };
 }
 
 interface MintExecution {
@@ -78,6 +85,7 @@ export function MintPanel({
   const { address: connectedAddress, isConnected } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const { switchChainAsync } = useSwitchChain();
+  const publicClient = usePublicClient({ chainId: chainIds[collectionChain] });
 
   const [me, setMe] = useState<MeResponse | null>(null);
   const [stageId, setStageId] = useState(stages[0]?.id ?? '');
@@ -134,6 +142,7 @@ export function MintPanel({
           isConnected &&
           connectedAddress?.toLowerCase() === me.session?.address?.toLowerCase()),
     ) ?? [];
+  const selectedWallet = eligibleWallets.find((wallet) => wallet.id === walletId);
 
   async function createQuote() {
     if (!selectedStage || !walletId) return;
@@ -170,6 +179,30 @@ export function MintPanel({
         const chainId = chainIds[collectionChain];
         if (!chainId) throw new Error(`Unsupported external signing chain: ${collectionChain}`);
         await switchChainAsync({ chainId });
+
+        // External wallets must approve the ERC-20 allowance themselves. Wait
+        // for the approval receipt before asking the wallet to send the mint.
+        if (quote.prepared.approvalRequired && quote.prepared.approval) {
+          if (!publicClient)
+            throw new Error('A public RPC client is required to wait for receipts');
+          const approval = quote.prepared.approval;
+          const approvalHash = await sendTransactionAsync({
+            to: approval.token,
+            data: encodeFunctionData({
+              abi: erc20Abi,
+              functionName: 'approve',
+              args: [approval.spender, BigInt(approval.amount)],
+            }),
+            chainId,
+          });
+          const approvalReceipt = await publicClient.waitForTransactionReceipt({
+            hash: approvalHash,
+          });
+          if (approvalReceipt.status !== 'success') {
+            throw new Error('The ERC-20 approval transaction reverted');
+          }
+        }
+
         const txHash = await sendTransactionAsync({
           to: quote.prepared.to,
           data: quote.prepared.data,
@@ -328,6 +361,17 @@ export function MintPanel({
                   </dd>
                 </div>
               </dl>
+              {quote.prepared.approvalRequired && quote.prepared.approval ? (
+                <p className="bg-brand/10 mt-3 rounded-lg p-3 text-[11px]">
+                  This mint needs an ERC-20 approval for{' '}
+                  {formatWei(
+                    quote.prepared.approval.amount,
+                    quote.currency.decimals,
+                    quote.currency.symbol,
+                  )}{' '}
+                  before the mint can be broadcast.
+                </p>
+              ) : null}
               <p className="text-muted mt-3 text-[11px]">
                 Quote expires {new Date(quote.expiresAt).toLocaleTimeString()}
               </p>
@@ -337,7 +381,11 @@ export function MintPanel({
                 disabled={busy || Boolean(execution)}
                 onClick={executeMint}
               >
-                {busy ? 'Broadcasting…' : 'Confirm & mint'}
+                {busy
+                  ? 'Broadcasting…'
+                  : selectedWallet?.custody === 'external' && quote.prepared.approvalRequired
+                    ? 'Approve & mint'
+                    : 'Confirm & mint'}
               </button>
             </div>
           ) : (

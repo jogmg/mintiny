@@ -169,7 +169,7 @@ Adapter priority (most specific first):
 5. `ZoraAdapter` — Zora 1155 collect
 6. `GenericAdapter` — ERC-721/1155 `mint`/`publicMint`/`claim` probes
 
-**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop (public and allowlist), generic contracts, OpenSea on-chain delegation, Scatter server payloads with `erc20s[]`/`approval` parsing plus generic fallback, Manifold claims, and Zora fixed-price 1155 collects. The quote API does not yet pass a `PlatformSession` or execute the optional ERC-20 approval; OpenSea authenticated/SIWE server-built mints and live platform fixtures remain outstanding.
+**Implementation status (2026-12-08):** resolution and stage normalization are implemented for all six adapters. `buildMint` is implemented for SeaDrop (public and allowlist), generic contracts, OpenSea on-chain delegation, Scatter server payloads with `erc20s[]`/`approval` parsing plus generic fallback, Manifold claims, and Zora fixed-price 1155 collects. The quote API derives a server-side `PlatformSession` for SeaDrop/OpenSea allowlist stages (latest `AllowListUpdated` → IPFS/HTTPS tree, cached five minutes) and executes the optional ERC-20 approval: quote-time simulates the exact `approve` when the allowance is short, and execution sends and confirms the approval before re-simulating and broadcasting the mint. External wallets must approve the token before submitting. OpenSea authenticated/SIWE server-built mints, Scatter authenticated sessions, and live platform fixtures remain outstanding.
 
 ---
 
@@ -281,7 +281,7 @@ POST /siwe/nonce
 - Eligibility: `eligible-invite-lists` for the wallet; pick the best list (cheapest native, else paid token; prefer free).
 - Build: the API returns a transaction payload, often nested, with `{ to, data, value, erc20s[] }` plus proof/signature. The builder walks the payload, accepts `erc20s[]` and a single `approval` object, normalizes token/spender/amount, and rejects malformed calldata or values. Multiple distinct approvals are rejected rather than silently dropping one.
 - If no transaction payload is present, the builder falls back to the generic contract probe.
-- ERC-20 payments: the prepared mint carries `approval { token, spender, amount }`. **Outstanding:** the quote/execute pipeline drops this field and does not send an approval, and the API does not yet pass an authenticated Scatter session payload; ERC-20 or session-gated Scatter mints therefore cannot execute end-to-end yet.
+- ERC-20 payments: the prepared mint carries `approval { token, spender, amount }`. The quote/execute pipeline now handles it: quote-time simulates the exact `approve` when the allowance is insufficient, execution sends and confirms that approval before re-simulating the mint, and an external submission is rejected until the wallet's allowance covers the quote. **Outstanding:** the API still does not pass an authenticated Scatter session payload, so session-gated Scatter mints cannot execute end-to-end yet.
 - Display the selected list name and price; warn when the best list is paid vs free.
 
 ### 4.4 Manifold
@@ -371,7 +371,7 @@ Every mint — immediate, scheduled, or watch — runs the same pipeline:
 | --- | --- |
 | Chain mismatch (drop vs provider) | Reject before building |
 | Native balance < mint value + estimated gas | Reject with top-up guidance |
-| ERC-20 balance/allowance insufficient | Prepared approval is returned; the execute pipeline does not send it yet |
+| ERC-20 balance/allowance insufficient | Quote simulates the exact `approve` and marks `approvalRequired`; execute sends/confirms the approval first. External wallets must approve before submitting |
 | Stage not open and mode = now | Suggest schedule/watch |
 | Quantity > max per wallet | Clamp with user confirmation |
 | Supply exhausted | Reject |

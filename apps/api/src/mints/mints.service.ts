@@ -1,12 +1,23 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { createWalletClient, http, type Hex } from 'viem';
+import {
+  createWalletClient,
+  encodeFunctionData,
+  erc20Abi,
+  http,
+  parseAbiItem,
+  type Hex,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   createDefaultRegistry,
   createViemReader,
+  fetchAllowlistPayload,
+  SEADROP_STANDARD_ADDRESS,
   type AdapterContext,
   type ChainReader,
   type NormalizedDrop,
+  type Platform,
+  type PlatformSession,
   type ResolvedCollection,
 } from '@mintiny/adapters';
 import {
@@ -49,6 +60,10 @@ import { REDIS } from '../redis/redis.module';
 import type { CreateQuoteInput, SubmitExternalMintInput } from './mints.schemas';
 
 const QUOTE_TTL_SECONDS = 60;
+const ALLOWLIST_CACHE_TTL_SECONDS = 5 * 60;
+const ALLOWLIST_UPDATED_EVENT = parseAbiItem(
+  'event AllowListUpdated(address indexed nftContract, string allowListURI)',
+);
 
 export interface MintQuoteView {
   quoteId: string;
@@ -63,7 +78,14 @@ export interface MintQuoteView {
   protection: unknown;
   simulation: { ok: true };
   expiresAt: string;
-  prepared?: { chainId: number; to: `0x${string}`; data: `0x${string}`; value: string };
+  prepared?: {
+    chainId: number;
+    to: `0x${string}`;
+    data: `0x${string}`;
+    value: string;
+    approvalRequired?: boolean;
+    approval?: { token: `0x${string}`; spender: `0x${string}`; amount: string };
+  };
 }
 
 export interface MintExecutionView {
@@ -89,6 +111,7 @@ interface StoredPreparedMint {
   to: `0x${string}`;
   data: `0x${string}`;
   value: bigint;
+  approval?: { token: `0x${string}`; spender: `0x${string}`; amount: bigint };
 }
 
 interface ExternalTransaction {
@@ -148,6 +171,12 @@ export class MintsService {
     const resolved = this.resolvedCollection(collection);
     const normalizedDrop = this.normalizedDrop(drop, stage, await this.stageQuery(stage));
     const ctx = this.context();
+    const session = await this.sessionFor(
+      collection.chain,
+      drop.platform,
+      stage,
+      collection.contract as `0x${string}`,
+    );
 
     let prepared;
     try {
@@ -158,6 +187,7 @@ export class MintsService {
         wallet: wallet.address as `0x${string}`,
         quantity: input.quantity,
         ctx,
+        ...(session ? { session } : {}),
       });
     } catch (error) {
       const explanation = adapter.explainError?.(error);
@@ -197,37 +227,64 @@ export class MintsService {
       timeoutMs: this.env.RPC_TIMEOUT_MS,
       retryCount: 1,
     });
-    const simulation = await simulateMintTransaction(
-      client,
-      {
-        account: wallet.address as `0x${string}`,
-        to: prepared.to,
-        data: prepared.data,
-        value: prepared.value,
-      },
-      { estimateBlockNumber: true },
-    );
+    const mintTransaction = {
+      account: wallet.address as `0x${string}`,
+      to: prepared.to,
+      data: prepared.data,
+      value: prepared.value,
+    };
+
+    let approvalRequired = false;
+    let simulation: Awaited<ReturnType<typeof simulateMintTransaction>>;
+    if (prepared.approval) {
+      const satisfied = await this.approvalSatisfied(
+        client,
+        wallet.address as `0x${string}`,
+        prepared.approval,
+      );
+      if (satisfied) {
+        simulation = await simulateMintTransaction(client, mintTransaction, {
+          estimateBlockNumber: true,
+        });
+      } else {
+        // The mint cannot be simulated before the allowance exists, so the
+        // preflight validates the exact approval transaction instead.
+        approvalRequired = true;
+        simulation = await simulateMintTransaction(
+          client,
+          { account: wallet.address as `0x${string}`, ...this.approveCall(prepared.approval) },
+          {},
+        );
+        if (!simulation.ok) {
+          throw new AppError(
+            simulation.code,
+            `The ERC-20 approval would fail: ${simulation.message}`,
+            { retryable: simulation.retryable },
+          );
+        }
+      }
+    } else {
+      simulation = await simulateMintTransaction(client, mintTransaction, {
+        estimateBlockNumber: true,
+      });
+    }
 
     if (!simulation.ok) {
       const code = simulation.code;
       throw new AppError(code, simulation.message, { retryable: simulation.retryable });
     }
 
+    const gasTransaction =
+      approvalRequired && prepared.approval
+        ? { account: wallet.address as `0x${string}`, ...this.approveCall(prepared.approval) }
+        : mintTransaction;
+
     let gas: Awaited<ReturnType<typeof estimateMintGas>>;
     try {
-      gas = await estimateMintGas(
-        client,
-        {
-          account: wallet.address as `0x${string}`,
-          to: prepared.to,
-          data: prepared.data,
-          value: prepared.value,
-        },
-        {
-          preset: gasPreset,
-          ...(feeCeilingWei !== undefined ? { feeCeilingWei } : {}),
-        },
-      );
+      gas = await estimateMintGas(client, gasTransaction, {
+        preset: gasPreset,
+        ...(feeCeilingWei !== undefined ? { feeCeilingWei } : {}),
+      });
     } catch (error) {
       this.throwGasError(error);
     }
@@ -251,6 +308,7 @@ export class MintsService {
         data: prepared.data,
         value: prepared.value.toString(),
         ...(prepared.gasLimit ? { gasLimit: prepared.gasLimit.toString() } : {}),
+        ...(approvalRequired ? { approvalRequired: true } : {}),
         ...(prepared.approval
           ? {
               approval: {
@@ -368,11 +426,40 @@ export class MintsService {
       });
 
       const client = this.chainClient(collection.chain);
-      const simulation = await simulateMintTransaction(
-        client,
-        { account: wallet.address as `0x${string}`, ...transaction },
-        { estimateBlockNumber: true },
-      );
+      const mintTransaction = {
+        account: wallet.address as `0x${string}`,
+        to: transaction.to,
+        data: transaction.data,
+        value: transaction.value,
+      };
+
+      // ERC-20 mints need an exact-amount allowance before the mint can run.
+      // Send (and confirm) the approval first, then re-simulate the mint.
+      let account: ReturnType<typeof privateKeyToAccount> | undefined;
+      if (transaction.approval && transaction.approval.amount > 0n) {
+        const satisfied = await this.approvalSatisfied(
+          client,
+          wallet.address as `0x${string}`,
+          transaction.approval,
+        );
+        if (!satisfied) {
+          account = await this.createSigner(wallet, userId);
+          const approvalHash = await this.sendApproval(
+            client,
+            account,
+            collection.chain,
+            transaction.approval,
+          );
+          this.logger.log('Confirmed an ERC-20 approval for a mint quote', {
+            quoteId,
+            approvalHash,
+          });
+        }
+      }
+
+      const simulation = await simulateMintTransaction(client, mintTransaction, {
+        estimateBlockNumber: true,
+      });
       if (!simulation.ok) {
         throw new AppError(simulation.code, simulation.message, {
           retryable: simulation.retryable,
@@ -381,44 +468,24 @@ export class MintsService {
 
       let gas: Awaited<ReturnType<typeof estimateMintGas>>;
       try {
-        gas = await estimateMintGas(
-          client,
-          {
-            account: wallet.address as `0x${string}`,
-            ...transaction,
-          },
-          {
-            ...(this.env.MINT_FEE_CEILING_WEI !== undefined
-              ? { feeCeilingWei: this.env.MINT_FEE_CEILING_WEI }
-              : {}),
-          },
-        );
+        gas = await estimateMintGas(client, mintTransaction, {
+          ...(this.env.MINT_FEE_CEILING_WEI !== undefined
+            ? { feeCeilingWei: this.env.MINT_FEE_CEILING_WEI }
+            : {}),
+        });
       } catch (error) {
         this.throwGasError(error);
       }
-      const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
-      const privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
-      const account = privateKeyToAccount(privateKey);
-      if (account.address.toLowerCase() !== wallet.address.toLowerCase()) {
-        throw new AppError('CONFLICT', 'The wallet key does not match its stored address');
-      }
+      account ??= await this.createSigner(wallet, userId);
 
       const chain = getChain(collection.chain as ChainKey);
-      const walletClient = createWalletClient({
-        account,
-        chain: chain.chain,
-        transport: http(
-          resolveRpcUrl(collection.chain as ChainKey, this.env as unknown as RpcConfig),
-          {
-            timeout: this.env.RPC_TIMEOUT_MS,
-            retryCount: 1,
-          },
-        ),
-      });
+      const walletClient = this.walletClientFor(account, collection.chain);
       txHash = await walletClient.sendTransaction({
         account,
         chain: chain.chain,
-        ...transaction,
+        to: transaction.to,
+        data: transaction.data,
+        value: transaction.value,
         gas: gas.gasLimit,
         ...(gas.mode === 'eip1559'
           ? {
@@ -629,11 +696,36 @@ export class MintsService {
     if (!/^0x[\da-f]{40}$/i.test(walletAddress)) {
       throw new AppError('CONFLICT', 'Wallet address is malformed');
     }
+
+    let approval: StoredPreparedMint['approval'];
+    if (prepared.approval !== undefined) {
+      const value = prepared.approval;
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        typeof (value as Record<string, unknown>).token !== 'string' ||
+        !/^0x[\da-f]{40}$/i.test((value as Record<string, unknown>).token as string) ||
+        typeof (value as Record<string, unknown>).spender !== 'string' ||
+        !/^0x[\da-f]{40}$/i.test((value as Record<string, unknown>).spender as string) ||
+        typeof (value as Record<string, unknown>).amount !== 'string' ||
+        !/^\d+$/.test((value as Record<string, unknown>).amount as string)
+      ) {
+        throw new AppError('CONFLICT', 'Quote approval is malformed');
+      }
+      const parsed = value as { token: `0x${string}`; spender: `0x${string}`; amount: string };
+      approval = {
+        token: parsed.token,
+        spender: parsed.spender,
+        amount: BigInt(parsed.amount),
+      };
+    }
+
     return {
       chainId: prepared.chainId as number,
       to: prepared.to as `0x${string}`,
       data: prepared.data as `0x${string}`,
       value: BigInt(prepared.value),
+      ...(approval ? { approval } : {}),
     };
   }
 
@@ -656,6 +748,178 @@ export class MintsService {
     });
   }
 
+  private async sessionFor(
+    chain: ChainKey,
+    platform: string,
+    stage: StageDoc,
+    contract: `0x${string}`,
+  ): Promise<PlatformSession | undefined> {
+    // Only SeaDrop-backed allowlists have a session payload this service can
+    // derive server-side. OpenSea delegates to SeaDrop for on-chain mints.
+    if (stage.type !== 'allowlist') return undefined;
+    if (platform !== 'seadrop' && platform !== 'opensea') return undefined;
+
+    const cacheKey = `seadrop:allowlist:v1:${chain}:${contract.toLowerCase()}`;
+    const cached = await this.redis.get(cacheKey).catch(() => null);
+    if (cached) {
+      try {
+        return { platform: platform as Platform, raw: JSON.parse(cached) as unknown };
+      } catch {
+        // An unreadable cache entry is refetched below.
+      }
+    }
+
+    try {
+      const client = this.chainClient(chain);
+      const uri = await this.readAllowlistUri(client, contract);
+      if (!uri) return undefined;
+
+      const payload = await fetchAllowlistPayload(
+        (url) => globalThis.fetch(url),
+        uri,
+        this.env.IPFS_GATEWAYS.split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      );
+      if (!payload) return undefined;
+
+      await this.redis
+        .set(cacheKey, JSON.stringify(payload), 'EX', ALLOWLIST_CACHE_TTL_SECONDS)
+        .catch(() => undefined);
+      return { platform: platform as Platform, raw: payload };
+    } catch (error) {
+      this.logger.warn('Could not resolve the SeaDrop allowlist session', {
+        chain,
+        contract,
+        error: String(error),
+      });
+      return undefined;
+    }
+  }
+
+  private async readAllowlistUri(
+    client: ReturnType<typeof createChainClient>,
+    contract: `0x${string}`,
+  ): Promise<string | undefined> {
+    const logs = await client.getLogs({
+      address: SEADROP_STANDARD_ADDRESS,
+      event: ALLOWLIST_UPDATED_EVENT,
+      args: { nftContract: contract },
+      fromBlock: 0n,
+      toBlock: 'latest',
+    });
+    return logs.at(-1)?.args?.allowListURI;
+  }
+
+  private approveCall(approval: NonNullable<StoredPreparedMint['approval']>): {
+    to: `0x${string}`;
+    data: `0x${string}`;
+    value: bigint;
+  } {
+    return {
+      to: approval.token,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: 'approve',
+        args: [approval.spender, approval.amount],
+      }),
+      value: 0n,
+    };
+  }
+
+  private async approvalSatisfied(
+    client: ReturnType<typeof createChainClient>,
+    owner: `0x${string}`,
+    approval: NonNullable<StoredPreparedMint['approval']>,
+  ): Promise<boolean> {
+    const allowance = (await client.readContract({
+      address: approval.token,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [owner, approval.spender],
+    })) as bigint;
+    return allowance >= approval.amount;
+  }
+
+  private async createSigner(
+    wallet: WalletDoc,
+    userId: string,
+  ): Promise<ReturnType<typeof privateKeyToAccount>> {
+    const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
+    const privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
+    const account = privateKeyToAccount(privateKey);
+    if (account.address.toLowerCase() !== wallet.address.toLowerCase()) {
+      throw new AppError('CONFLICT', 'The wallet key does not match its stored address');
+    }
+    return account;
+  }
+
+  private walletClientFor(account: ReturnType<typeof privateKeyToAccount>, chainKey: ChainKey) {
+    return createWalletClient({
+      account,
+      chain: getChain(chainKey).chain,
+      transport: http(resolveRpcUrl(chainKey, this.env as unknown as RpcConfig), {
+        timeout: this.env.RPC_TIMEOUT_MS,
+        retryCount: 1,
+      }),
+    });
+  }
+
+  private async sendApproval(
+    client: ReturnType<typeof createChainClient>,
+    account: ReturnType<typeof privateKeyToAccount>,
+    chainKey: ChainKey,
+    approval: NonNullable<StoredPreparedMint['approval']>,
+  ): Promise<Hex> {
+    const call = this.approveCall(approval);
+    const transaction = { account: account.address, ...call };
+
+    const simulation = await simulateMintTransaction(client, transaction);
+    if (!simulation.ok) {
+      throw new AppError(simulation.code, `The ERC-20 approval would fail: ${simulation.message}`, {
+        retryable: simulation.retryable,
+      });
+    }
+
+    const gas = await estimateMintGas(client, transaction, {
+      ...(this.env.MINT_FEE_CEILING_WEI !== undefined
+        ? { feeCeilingWei: this.env.MINT_FEE_CEILING_WEI }
+        : {}),
+    }).catch((error: unknown) => this.throwGasError(error));
+
+    const walletClient = this.walletClientFor(account, chainKey);
+    const hash = await walletClient.sendTransaction({
+      account,
+      chain: getChain(chainKey).chain,
+      ...call,
+      gas: gas.gasLimit,
+      ...(gas.mode === 'eip1559'
+        ? {
+            maxFeePerGas: gas.maxFeePerGas,
+            maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
+          }
+        : { gasPrice: gas.gasPrice }),
+    });
+
+    try {
+      const receipt = await client.waitForTransactionReceipt({
+        hash,
+        timeout: this.env.RPC_TIMEOUT_MS * 8,
+      });
+      if (receipt.status !== 'success') {
+        throw new AppError('SIMULATION_REVERTED', 'The ERC-20 approval transaction reverted');
+      }
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('RPC_TIMEOUT', 'Timed out waiting for the ERC-20 approval to confirm', {
+        retryable: true,
+        cause: error,
+      });
+    }
+
+    return hash;
+  }
+
   private quoteView(quote: QuoteDoc, stage: StageDoc): MintQuoteView {
     const totalWei = BigInt(quote.totalPriceWei);
     const gasWei = BigInt(quote.gasWei ?? '0');
@@ -673,14 +937,34 @@ export class MintsService {
       simulation: { ok: true },
       expiresAt: quote.expiresAt.toISOString(),
       ...(quote.prepared && typeof quote.prepared === 'object'
-        ? {
-            prepared: {
-              chainId: (quote.prepared as { chainId: number }).chainId,
-              to: (quote.prepared as { to: `0x${string}` }).to,
-              data: (quote.prepared as { data: `0x${string}` }).data,
-              value: (quote.prepared as { value: string }).value,
-            },
-          }
+        ? (() => {
+            const prepared = quote.prepared as {
+              chainId: number;
+              to: `0x${string}`;
+              data: `0x${string}`;
+              value: string;
+              approvalRequired?: boolean;
+              approval?: { token: `0x${string}`; spender: `0x${string}`; amount: string };
+            };
+            return {
+              prepared: {
+                chainId: prepared.chainId,
+                to: prepared.to,
+                data: prepared.data,
+                value: prepared.value,
+                ...(prepared.approvalRequired ? { approvalRequired: true } : {}),
+                ...(prepared.approval
+                  ? {
+                      approval: {
+                        token: prepared.approval.token,
+                        spender: prepared.approval.spender,
+                        amount: prepared.approval.amount,
+                      },
+                    }
+                  : {}),
+              },
+            };
+          })()
         : {}),
     };
   }
@@ -812,9 +1096,20 @@ export class MintsService {
     });
 
     const client = this.chainClient(collection.chain);
-    const submitted = await client
-      .getTransaction({ hash: input.txHash as Hex })
-      .catch(() => null);
+    if (transaction.approval && transaction.approval.amount > 0n) {
+      const satisfied = await this.approvalSatisfied(
+        client,
+        wallet.address as `0x${string}`,
+        transaction.approval,
+      );
+      if (!satisfied) {
+        throw new AppError(
+          'CONFLICT',
+          'The quoted ERC-20 approval is still outstanding. Approve the token before broadcasting the mint.',
+        );
+      }
+    }
+    const submitted = await client.getTransaction({ hash: input.txHash as Hex }).catch(() => null);
     if (!submitted) {
       throw new AppError('CONFLICT', 'The transaction was not found on the expected chain');
     }
