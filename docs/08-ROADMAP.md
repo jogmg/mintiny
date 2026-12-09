@@ -16,13 +16,13 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | **Phase 1 - Resolution & drop detail** | ✅ **Complete** | Input/time parsers, OpenSea REST v2/HTML fallback, Scatter/Manifold/Zora adapters, OS2/Drops timelines, SeaDrop/generic resolution, normalized models, MongoDB/Redis plus memory caching, adapter health checks, public share metadata, countdown UI, and degraded fallback are implemented and live-tested. A 20-collection OpenSea sweep passed against production with all 20 resolving and an uncached p95 of 2568 ms. |
 | **Phase 2 — Eligibility** | ◐ **Partial** | SeaDrop Merkle allowlist resolution, Scatter live list checks, OpenSea SIWE, the 60-second cache, 20/50-wallet bulk checks with NDJSON progress, cache invalidation on stage refresh, and drop-detail UI are implemented. Exit validation is complete locally; five-drop OpenSea UI matching remains blocked by an entitled account. |
 | **Phase 3 — Mint engine & mint-now** | ◐ **Partial** | Simulation, gas, price protection, single-use quotes, authenticated vault/external-wallet signing, AWS/GCP KMS providers, execution, bounded fan-out, receipt recovery, vault key export/rotation, and the web confirmation/receipt flow are implemented. `buildMint` now covers SeaDrop public/allowlist, generic contracts, OpenSea on-chain delegation, Scatter payload/`erc20s[]` parsing, Manifold claims, and Zora fixed-price 1155 collects. Quote/execute now carries `PreparedMint.approval` (exact-amount approve-then-mint, external wallets must approve first) and derives a server-side SeaDrop/OpenSea allowlist `PlatformSession`. Remaining: the authenticated OpenSea server-built mint, authenticated Scatter sessions, and live mainnet smoke tests. |
-| **Phase 4 — Durable scheduling** | ⬜ Not started | Job state-machine types exist; no BullMQ delayed jobs, sweeper, or scheduler yet. |
+| **Phase 4 — Durable scheduling** | ◐ **Partial** | Jobs API, persisted job events with atomic sequence, validated transitions, free-plan active-job caps, BullMQ delayed enqueue, an API dispatcher reusing the mint engine, and a worker sweeper for re-enqueue/`HOST_OFFLINE` expiry are implemented. Remaining: at-mode prewarm/hot path, open mode, job UI/live topics, notifications, leader lock, and restart/latency drills. |
 | **Phase 5 — Discord bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 6 — Telegram bot** | ⬜ Not started | Scaffold only (idle without a token). |
 | **Phase 7 — Hardening & beta** | ⬜ Not started | |
 | **Phase 8 — Post-beta** | ⬜ Not started | |
 
-**Immediate next phase:** close out Phase 3 by adding the authenticated OpenSea server-built mint path and running the mainnet smoke tests. The prepared-mint `approval` and a server-derived SeaDrop/OpenSea allowlist `PlatformSession` are now wired through quote/execute; authenticated Scatter sessions remain outstanding. OpenSea signed/GTD eligibility parity remains blocked on an entitled account. Phase 4 (durable scheduling) follows.
+**Immediate next phase:** finish Phase 4 and close out Phase 3. The scheduler slice now has a jobs API, persisted events, delayed enqueue, an API dispatcher, and a worker sweeper; at-mode prewarm/hot path, open mode, job UI, notifications, and the leader lock remain. In parallel, add the authenticated OpenSea server-built mint path and run the mainnet smoke tests. The prepared-mint `approval` and a server-derived SeaDrop/OpenSea allowlist `PlatformSession` are already wired through quote/execute; authenticated Scatter sessions remain outstanding, and OpenSea signed/GTD eligibility parity remains blocked on an entitled account.
 
 ### 0.1 Implemented vs outstanding (2026-12-08)
 
@@ -42,7 +42,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | OpenSea Drop `buildMint` | ◐ Partial | Re-resolves the collection on-chain and delegates to the SeaDrop builder, then the generic builder, matching the selected OS2 stage by type → index → first. Public and SeaDrop allowlist on-chain mints work, with a server-derived allowlist `PlatformSession`; the authenticated server-built mint calldata still depends on platform API support. |
 | Scatter `buildMint` | ◐ Partial | Parses nested server `{ to, data, value }` payloads with `erc20s[]`/`approval`, validates calldata/value, rejects multiple distinct approvals, and falls back to a generic contract probe. Quote/execute now runs the prepared approval (external wallets must approve first), but the API still passes no authenticated Scatter session; live fixtures remain. |
 | Manifold/Zora `buildMint` | ◐ Partial | Manifold reuses a persisted probe/signature and reads the claim ID from `drop.platformRef`; Zora re-reads the fixed-price strategy and mint fee, enforces the sale window, and includes the fee in value and quote price. Live fixture validation remains. |
-| Durable scheduling (Phase 4) | ⬜ Not started | Only the job state-machine types exist; no job repo, BullMQ delayed jobs, sweeper, at/open modes, job UI, or notifications. |
+| Durable scheduling (Phase 4) | ◐ Partial | Jobs API/repo with atomic event append, validated transitions, delayed BullMQ enqueue, an API dispatcher reusing the mint engine, and a worker sweeper (re-enqueue + `HOST_OFFLINE` expiry) are implemented. At/open modes, job UI/live topics, notifications, leader lock, and restart/latency drills remain. |
 | Discord/Telegram bots (Phases 5–6) | ⬜ Not started | Scaffolds only; no commands, linking, modals, or key-paste protection. |
 | Rate limits/abuse controls | ◐ Partial | Wallet count quota is enforced; no global API/worker rate limiting or plan quotas. |
 | Mainnet smoke tests | ⬜ Not started | Needs funded wallets and RPC endpoints; no testnet/fork E2E yet. |
@@ -172,15 +172,17 @@ The bulk endpoint now supports 50 wallets, a deduplicated per-target loop, per-r
 
 ### Phase 4 — Durable scheduling (Weeks 6–7)
 
+**Progress (2026-12-09):** The first scheduler slice is implemented. `apps/api/src/jobs` persists jobs and appends `JobEvent` rows in atomic `eventSeq` order, exposes create/list/get/cancel/retry endpoints, resolves the target stage and wallets, rejects external wallets (scheduling requires vault custody), and caps free-plan active jobs. `JobsQueue` adds delayed `job.schedule` entries keyed by job id; the API-side `JobsDispatcher` consumes them and reuses the mint engine through `scheduled → warming → firing → confirming → succeeded/partial/failed`. `apps/worker/src/scheduler/sweeper.ts` re-enqueues due jobs and expires host-offline jobs with `HOST_OFFLINE`. Open mode is intentionally rejected until implemented.
+
 **Deliverables**
-- Job schema, state machine, event log, transitions.
-- BullMQ delayed jobs + MongoDB sweeper + leader lock.
-- `at` mode: prewarm at T-60s, hot path at T-2s.
-- `open` mode: window resolution, coarse wait, simulation polling 400 ms, probe-then-fan-out.
-- Preflight (balance, gas, stage, eligibility) and job creation UX.
-- Job list/detail UI with live WebSocket updates.
-- Cancellation before firing; retry for retry-safe failures.
-- Notification service (in-app + email stub).
+- [x] Job schema, state machine, event log, transitions.
+- [x] BullMQ delayed jobs + MongoDB sweeper. *(Leader lock still pending.)*
+- ⬜ `at` mode: prewarm at T-60s, hot path at T-2s. *(The dispatcher currently fires when the delayed entry is consumed.)*
+- ⬜ `open` mode: window resolution, coarse wait, simulation polling 400 ms, probe-then-fan-out. *(Rejected by validation for now.)*
+- ◐ Preflight (balance, gas, stage, eligibility) and job creation UX. *(Stage/wallet/chain/plan checks implemented; balance/gas/eligibility preflight and the schedule UI pending.)*
+- ⬜ Job list/detail UI with live WebSocket updates. *(API list/get/events exist.)*
+- [x] Cancellation before firing; retry for retry-safe failures. *(Unit tested; zero-tx integration drill pending.)*
+- ⬜ Notification service (in-app + email stub).
 
 **Exit criteria**
 - Restarting API/worker/Redis does not lose a due job.

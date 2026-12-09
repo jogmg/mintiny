@@ -486,11 +486,18 @@ deadline = open + watchWindow (default 10 min, max 60)
 
 ### 7.4 Durable scheduling
 
-- **Delayed queue** for precision; **DB sweeper** for durability.
-- Sweeper query uses a partial index on `(status, run_at)`.
-- On worker boot, claim due jobs older than 30 s to avoid duplicate firing; use `FOR UPDATE SKIP LOCKED`.
-- A job is acknowledged to the user only after the DB commit.
-- Clock: trust server time; warn if NTP drift > 500 ms; hot path recomputes remaining time each loop.
+**Implemented (2026-12-09):**
+- `apps/api/src/jobs/job-store.ts` persists jobs and appends a `JobEvent` for every transition, incrementing `eventSeq` atomically so event order is stable.
+- `JobsQueue` adds a BullMQ delayed job keyed `job:<id>`. The API-side `JobsDispatcher` consumes `job.schedule` and reuses `MintsService` for quotes and execution, because mint execution still lives in the API.
+- `apps/worker/src/scheduler/sweeper.ts` re-enqueues `queued`/`scheduled` jobs due within 120 s and expires jobs whose `runAt` passed more than 5 minutes ago with `HOST_OFFLINE` and a `job.expired` event.
+- `POST /v1/jobs`, `GET /v1/jobs`, `GET /v1/jobs/:id`, `POST /v1/jobs/:id/cancel`, and `POST /v1/jobs/:id/retry`. The free plan is capped by `MAX_ACTIVE_JOBS_FREE`; scheduled jobs require vault-custodied wallets.
+
+**Still planned:**
+- Leader lock / claim protocol (MongoDB equivalent of `FOR UPDATE SKIP LOCKED`) so multiple dispatchers cannot double-fire a job.
+- `at`-mode T-60s prewarm and T-2s hot spin; the current dispatcher fires when the delayed entry is consumed.
+- Open mode (`watch`), job UI / live topics, and notification delivery.
+
+The sweeper query uses the existing `(status, runAt)` index. A job is acknowledged to the user only after the DB commit. Clock: trust server time; warn if NTP drift > 500 ms; hot path recomputes remaining time each loop.
 
 ### 7.5 Multi-wallet orchestration
 

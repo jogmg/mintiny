@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const protectionSchema = z.discriminatedUnion('mode', [
+export const protectionSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('auto') }),
   z.object({ mode: z.literal('max-unit'), maxUnitWei: z.string().regex(/^\d+$/) }),
   z.object({ mode: z.literal('max-total'), maxTotalWei: z.string().regex(/^\d+$/) }),

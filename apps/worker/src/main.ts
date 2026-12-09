@@ -3,10 +3,13 @@ import { connectMongo, disconnectMongo } from '@mintiny/db';
 import { QUEUES, createQueue, createRedis, createWorker, type QueueName } from '@mintiny/events';
 import pino from 'pino';
 import type { Worker } from 'bullmq';
+import { SchedulerSweeper } from './scheduler/sweeper';
 
 const env = loadEnv();
 const logger = pino({ level: env.LOG_LEVEL, name: 'mintiny-worker' });
 
+// The API owns the `job.schedule` dispatcher (mint execution lives there); the
+// worker owns the durable sweeper that re-enqueues missed jobs.
 const WORKER_QUEUES: QueueName[] = [
   QUEUES.system,
   QUEUES.maintenance,
@@ -14,8 +17,6 @@ const WORKER_QUEUES: QueueName[] = [
   QUEUES.eligibility,
   QUEUES.mintQuote,
   QUEUES.mintExecute,
-  QUEUES.jobSchedule,
-  QUEUES.jobWatch,
   QUEUES.notify,
 ];
 
@@ -27,6 +28,11 @@ async function start(): Promise<void> {
   });
   logger.info('connected to MongoDB');
 
+  const sweeper = new SchedulerSweeper(env, logger);
+  await sweeper.sweep().catch((error: unknown) => {
+    logger.warn({ err: error }, 'initial scheduler sweep failed');
+  });
+
   const workers: Worker[] = WORKER_QUEUES.map((name) =>
     createWorker(
       name,
@@ -36,10 +42,12 @@ async function start(): Promise<void> {
             logger.info({ jobId: job.id, data: job.data }, 'system ping round-tripped');
             return { ok: true, receivedAt: new Date().toISOString() };
           case 'maintenance.tick':
-            logger.debug('maintenance tick');
+            await sweeper
+              .sweep()
+              .catch((error: unknown) => logger.warn({ err: error }, 'scheduler sweep failed'));
             return { ok: true };
           default:
-            logger.warn({ queue: name, job: job.name }, 'no processor yet in Phase 0');
+            logger.warn({ queue: name, job: job.name }, 'no processor registered');
             return { ok: false, skipped: true };
         }
       },
@@ -86,6 +94,7 @@ async function start(): Promise<void> {
     await Promise.all(workers.map((worker) => worker.close()));
     await maintenanceQueue.close();
     await systemQueue.close();
+    await sweeper.close();
     await disconnectMongo();
     process.exit(0);
   };

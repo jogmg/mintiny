@@ -1,0 +1,378 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const db = vi.hoisted(() => ({
+  Job: { findOne: vi.fn(), countDocuments: vi.fn() },
+  Stage: { findById: vi.fn() },
+  Drop: { findById: vi.fn() },
+  NftCollection: { findById: vi.fn() },
+  Wallet: { find: vi.fn() },
+  User: { findById: vi.fn() },
+}));
+
+const store = vi.hoisted(() => ({
+  createJobRecord: vi.fn(),
+  getOwnedJob: vi.fn(),
+  listJobEvents: vi.fn(),
+  listOwnedJobs: vi.fn(),
+  transitionJob: vi.fn(),
+}));
+
+vi.mock('@mintiny/db', () => db);
+vi.mock('./job-store', () => store);
+
+import { JobsService } from './jobs.service';
+
+function leanChain(value: unknown) {
+  return { lean: vi.fn().mockResolvedValue(value) };
+}
+
+function job(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: 'job_1',
+    userId: 'user_1',
+    walletIds: ['wallet_1'],
+    dropId: 'drop_1',
+    stageId: 'stage_1',
+    mode: 'now',
+    status: 'scheduled',
+    runAt: new Date(),
+    watchWindowSec: 600,
+    quantity: 1,
+    protectionMode: 'auto',
+    gasPreset: 'standard',
+    priority: 0,
+    attempts: 0,
+    eventSeq: 0,
+    origin: 'web',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+function input(overrides: Record<string, unknown> = {}) {
+  return {
+    mode: 'now',
+    stageId: 'stage_1',
+    walletIds: ['wallet_1'],
+    quantity: 1,
+    gasPreset: 'standard',
+    ...overrides,
+  } as never;
+}
+
+const env = () =>
+  ({
+    WATCH_WINDOW_SEC: 600,
+    SCHEDULE_HORIZON_DAYS: 30,
+    MAX_ACTIVE_JOBS_FREE: 5,
+  }) as never;
+
+function queue() {
+  return { enqueue: vi.fn(), remove: vi.fn() };
+}
+
+function serviceFor(queueMock = queue()) {
+  return { service: new JobsService(env(), queueMock as never), queue: queueMock };
+}
+
+function setupTarget(options: { custody?: string; chainScope?: string[]; plan?: string } = {}) {
+  db.Stage.findById.mockResolvedValue({
+    _id: 'stage_1',
+    dropId: 'drop_1',
+    label: 'Public',
+  });
+  db.Drop.findById.mockResolvedValue({ _id: 'drop_1', collectionId: 'collection_1' });
+  db.NftCollection.findById.mockResolvedValue({
+    _id: 'collection_1',
+    chain: 'base',
+    contract: '0x1111111111111111111111111111111111111111',
+    name: 'Test collection',
+    slug: 'test-collection',
+  });
+  db.Wallet.find.mockReturnValue(
+    leanChain([
+      {
+        _id: 'wallet_1',
+        userId: 'user_1',
+        custody: options.custody ?? 'generated',
+        chainScope: options.chainScope ?? [],
+        address: '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf',
+      },
+    ]),
+  );
+  db.User.findById.mockReturnValue(leanChain({ _id: 'user_1', plan: options.plan ?? 'free' }));
+  db.Job.countDocuments.mockResolvedValue(0);
+  db.Job.findOne.mockReturnValue(leanChain(null));
+  store.createJobRecord.mockResolvedValue(job({ status: 'queued' }));
+  store.transitionJob.mockImplementation(async (_id: string, to: string) => job({ status: to }));
+}
+
+describe('JobsService', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  describe('createJob', () => {
+    it('persists, enqueues, and schedules a now job', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+
+      const result = await service.createJob('user_1', input());
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user_1',
+          walletIds: ['wallet_1'],
+          dropId: 'drop_1',
+          stageId: 'stage_1',
+          mode: 'now',
+          quantity: 1,
+          protectionMode: 'auto',
+          gasPreset: 'standard',
+          origin: 'web',
+        }),
+      );
+      expect(queueMock.enqueue).toHaveBeenCalledWith('job_1', expect.any(Date));
+      expect(store.transitionJob).toHaveBeenCalledWith(
+        'job_1',
+        'scheduled',
+        expect.objectContaining({ type: 'job.scheduled' }),
+      );
+      expect(result.status).toBe('scheduled');
+    });
+
+    it('maps max-unit protection onto the persisted job', async () => {
+      setupTarget();
+      const { service } = serviceFor();
+
+      await service.createJob(
+        'user_1',
+        input({ protection: { mode: 'max-unit', maxUnitWei: '1000' } }),
+      );
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ protectionMode: 'max-unit', maxPriceWei: '1000' }),
+      );
+    });
+
+    it('enqueues an at job with its exact run time', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+      const runAt = new Date(Date.now() + 60 * 60_000);
+
+      await service.createJob('user_1', input({ mode: 'at', runAt: runAt.toISOString() }));
+
+      expect(queueMock.enqueue).toHaveBeenCalledWith('job_1', runAt);
+    });
+
+    it('rejects open-mode jobs before resolving the target', async () => {
+      const { service, queue: queueMock } = serviceFor();
+
+      await expect(service.createJob('user_1', input({ mode: 'open' }))).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      });
+      expect(db.Stage.findById).not.toHaveBeenCalled();
+      expect(queueMock.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('rejects a run time in the past', async () => {
+      const { service } = serviceFor();
+
+      await expect(
+        service.createJob(
+          'user_1',
+          input({ mode: 'at', runAt: new Date(Date.now() - 10_000).toISOString() }),
+        ),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(store.createJobRecord).not.toHaveBeenCalled();
+    });
+
+    it('rejects a run time beyond the scheduling horizon', async () => {
+      const { service } = serviceFor();
+
+      await expect(
+        service.createJob(
+          'user_1',
+          input({ mode: 'at', runAt: new Date(Date.now() + 31 * 24 * 60 * 60_000).toISOString() }),
+        ),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    });
+
+    it('rejects external wallets because they must mint manually', async () => {
+      setupTarget({ custody: 'external' });
+      const { service, queue: queueMock } = serviceFor();
+
+      await expect(service.createJob('user_1', input())).rejects.toMatchObject({
+        code: 'UNSUPPORTED_PLATFORM',
+      });
+      expect(queueMock.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('rejects a wallet that is not enabled for the target chain', async () => {
+      setupTarget({ chainScope: ['ethereum'] });
+      const { service } = serviceFor();
+
+      await expect(service.createJob('user_1', input())).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('enforces the free-plan active job cap', async () => {
+      setupTarget({ plan: 'free' });
+      db.Job.countDocuments.mockResolvedValue(5);
+      const { service } = serviceFor();
+
+      await expect(service.createJob('user_1', input())).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+      expect(store.createJobRecord).not.toHaveBeenCalled();
+    });
+
+    it('does not count active jobs for a paid plan', async () => {
+      setupTarget({ plan: 'pro' });
+      const { service } = serviceFor();
+
+      await service.createJob('user_1', input());
+
+      expect(db.Job.countDocuments).not.toHaveBeenCalled();
+      expect(store.createJobRecord).toHaveBeenCalled();
+    });
+
+    it('returns the existing job for an idempotency key without enqueueing twice', async () => {
+      const existing = job({ idempotencyKey: 'user_1:request-1' });
+      db.Job.findOne.mockReturnValue(leanChain(existing));
+      const { service, queue: queueMock } = serviceFor();
+
+      const result = await service.createJob('user_1', input({ idempotencyKey: 'request-1' }));
+
+      expect(result.id).toBe('job_1');
+      expect(queueMock.enqueue).not.toHaveBeenCalled();
+      expect(db.Stage.findById).not.toHaveBeenCalled();
+    });
+
+    it('leaves the job queued for the sweeper when the queue is unavailable', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+      queueMock.enqueue.mockRejectedValue(new Error('redis unavailable'));
+
+      const result = await service.createJob('user_1', input());
+
+      expect(result.status).toBe('queued');
+      expect(store.transitionJob).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('queries', () => {
+    it('lists owned jobs', async () => {
+      store.listOwnedJobs.mockResolvedValue([job()]);
+      const { service } = serviceFor();
+
+      const result = await service.listJobs('user_1', { limit: 50 } as never);
+
+      expect(result[0]).toMatchObject({ id: 'job_1', status: 'scheduled' });
+      expect(store.listOwnedJobs).toHaveBeenCalledWith('user_1', { limit: 50 });
+    });
+
+    it('returns a job with its event history', async () => {
+      store.getOwnedJob.mockResolvedValue(job());
+      store.listJobEvents.mockResolvedValue([
+        {
+          seq: 1,
+          type: 'job.created',
+          level: 'info',
+          message: 'Job created',
+          createdAt: new Date(),
+        },
+      ]);
+      const { service } = serviceFor();
+
+      const result = await service.getJob('user_1', 'job_1');
+
+      expect(result.events).toHaveLength(1);
+      expect(result.events?.[0]).toMatchObject({ seq: 1, type: 'job.created' });
+    });
+  });
+
+  describe('cancelJob', () => {
+    it('removes the queued entry and cancels the job', async () => {
+      store.getOwnedJob.mockResolvedValue(job({ status: 'scheduled' }));
+      store.transitionJob.mockResolvedValue(job({ status: 'cancelled' }));
+      const { service, queue: queueMock } = serviceFor();
+
+      const result = await service.cancelJob('user_1', 'job_1');
+
+      expect(queueMock.remove).toHaveBeenCalledWith('job_1');
+      expect(result.status).toBe('cancelled');
+    });
+
+    it('rejects cancelling a finished job', async () => {
+      store.getOwnedJob.mockResolvedValue(job({ status: 'succeeded' }));
+      const { service, queue: queueMock } = serviceFor();
+
+      await expect(service.cancelJob('user_1', 'job_1')).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(queueMock.remove).not.toHaveBeenCalled();
+    });
+
+    it('rejects cancelling a job that is already firing', async () => {
+      store.getOwnedJob.mockResolvedValue(job({ status: 'firing' }));
+      const { service, queue: queueMock } = serviceFor();
+
+      await expect(service.cancelJob('user_1', 'job_1')).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(queueMock.remove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('retryJob', () => {
+    it('creates a new now-job linked to the failed job', async () => {
+      store.getOwnedJob.mockResolvedValue(
+        job({
+          status: 'failed',
+          protectionMode: 'max-unit',
+          maxPriceWei: '1000',
+          gasPreset: 'calm',
+          origin: 'api',
+        }),
+      );
+      const { service } = serviceFor();
+      const createSpy = vi.spyOn(service, 'createJob').mockResolvedValue(job());
+
+      await service.retryJob('user_1', 'job_1');
+
+      expect(createSpy).toHaveBeenCalledWith(
+        'user_1',
+        expect.objectContaining({
+          mode: 'now',
+          stageId: 'stage_1',
+          walletIds: ['wallet_1'],
+          quantity: 1,
+          protection: { mode: 'max-unit', maxUnitWei: '1000' },
+          gasPreset: 'calm',
+        }),
+        expect.objectContaining({ retryOf: 'job_1', origin: 'api' }),
+      );
+    });
+
+    it('rejects retrying a job that has not failed', async () => {
+      store.getOwnedJob.mockResolvedValue(job({ status: 'succeeded' }));
+      const { service } = serviceFor();
+
+      await expect(service.retryJob('user_1', 'job_1')).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+    });
+
+    it('rejects retrying a job without a mint stage', async () => {
+      store.getOwnedJob.mockResolvedValue(job({ status: 'failed', stageId: undefined }));
+      const { service } = serviceFor();
+
+      await expect(service.retryJob('user_1', 'job_1')).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+    });
+  });
+});

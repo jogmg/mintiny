@@ -12,6 +12,7 @@ import { EligibilityModule } from './eligibility/eligibility.module';
 import { OpenSeaModule } from './opensea/opensea.module';
 import { RedisModule } from './redis/redis.module';
 import { MintsModule } from './mints/mints.module';
+import { JobsModule } from './jobs/jobs.module';
 import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
@@ -47,6 +48,7 @@ import { WalletsModule } from './wallets/wallets.module';
     EligibilityModule,
     OpenSeaModule,
     MintsModule,
+    JobsModule,
     WalletsModule,
   ],
 })

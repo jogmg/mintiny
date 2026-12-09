@@ -1,0 +1,294 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '@mintiny/core';
+
+const store = vi.hoisted(() => ({ getJob: vi.fn(), transitionJob: vi.fn() }));
+
+const events = vi.hoisted(() => ({
+  createRedis: vi.fn(() => ({ disconnect: vi.fn() })),
+  createWorker: vi.fn(() => ({ on: vi.fn(), close: vi.fn() })),
+  QUEUES: { jobSchedule: 'job.schedule' },
+}));
+
+const mints = vi.hoisted(() => ({ createQuote: vi.fn(), executeQuotes: vi.fn() }));
+
+vi.mock('./job-store', () => store);
+vi.mock('@mintiny/events', () => events);
+vi.mock('../mints/mints.service', () => ({ MintsService: class {} }));
+
+import { JobsDispatcher } from './jobs.dispatcher';
+
+function job(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: 'job_1',
+    userId: 'user_1',
+    walletIds: ['wallet_1'],
+    dropId: 'drop_1',
+    stageId: 'stage_1',
+    mode: 'at',
+    status: 'scheduled',
+    runAt: new Date(),
+    watchWindowSec: 600,
+    quantity: 1,
+    protectionMode: 'auto',
+    gasPreset: 'standard',
+    priority: 0,
+    attempts: 0,
+    eventSeq: 0,
+    origin: 'web',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
+function setup(jobOverrides: Record<string, unknown> = {}) {
+  const dispatcher = new JobsDispatcher(
+    { REDIS_URL: 'redis://localhost:6379', MINT_CONCURRENCY: 1 } as never,
+    mints as never,
+  );
+  store.getJob.mockResolvedValue(job(jobOverrides));
+  const transitions: string[] = [];
+  store.transitionJob.mockImplementation(async (_id: string, to: string) => {
+    transitions.push(to);
+    return job({ status: to });
+  });
+  return { dispatcher, transitions };
+}
+
+describe('JobsDispatcher', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    events.createRedis.mockReturnValue({ disconnect: vi.fn() } as never);
+    events.createWorker.mockReturnValue({ on: vi.fn(), close: vi.fn() } as never);
+  });
+
+  it('skips a missing job id without touching the store', async () => {
+    const { dispatcher } = setup();
+
+    const result = await dispatcher.dispatch('');
+
+    expect(result).toEqual({ ok: false, skipped: 'missing-id' });
+    expect(store.getJob).not.toHaveBeenCalled();
+  });
+
+  it('skips an unknown job', async () => {
+    const { dispatcher } = setup();
+    store.getJob.mockResolvedValue(null);
+
+    expect(await dispatcher.dispatch('job_1')).toEqual({ ok: false, skipped: 'not-found' });
+  });
+
+  it('skips a terminal job', async () => {
+    const { dispatcher } = setup({ status: 'succeeded' });
+
+    expect(await dispatcher.dispatch('job_1')).toEqual({ ok: true, skipped: 'terminal' });
+    expect(store.transitionJob).not.toHaveBeenCalled();
+  });
+
+  it('skips a job already beyond the pre-send states', async () => {
+    const { dispatcher } = setup({ status: 'confirming' });
+
+    expect(await dispatcher.dispatch('job_1')).toEqual({ ok: true, skipped: 'confirming' });
+  });
+
+  it('runs a job end to end and marks it succeeded when every wallet confirms', async () => {
+    const { dispatcher, transitions } = setup();
+    mints.createQuote.mockResolvedValue({ quoteId: 'quote_1' });
+    mints.executeQuotes.mockResolvedValue([
+      {
+        quoteId: 'quote_1',
+        execution: {
+          executionId: 'execution_1',
+          quoteId: 'quote_1',
+          walletId: 'wallet_1',
+          chain: 'base',
+          status: 'confirmed',
+          txHash: `0x${'a'.repeat(64)}`,
+        },
+      },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(transitions).toEqual(['warming', 'firing', 'confirming', 'succeeded']);
+    expect(mints.createQuote).toHaveBeenCalledWith(
+      'user_1',
+      expect.objectContaining({
+        stageId: 'stage_1',
+        walletId: 'wallet_1',
+        quantity: 1,
+        protection: { mode: 'auto' },
+        gasPreset: 'standard',
+      }),
+    );
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_1']);
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'succeeded',
+      expect.objectContaining({
+        type: 'job.succeeded',
+        data: expect.objectContaining({ successes: 1, failures: 0 }),
+      }),
+    );
+  });
+
+  it('does not re-enter warming when the job is already warming', async () => {
+    const { dispatcher, transitions } = setup({ status: 'warming' });
+    mints.createQuote.mockResolvedValue({ quoteId: 'quote_1' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+    ]);
+
+    await dispatcher.dispatch('job_1');
+
+    expect(transitions).toEqual(['firing', 'confirming', 'succeeded']);
+  });
+
+  it('maps job gas and protection settings onto the quote request', async () => {
+    const { dispatcher } = setup({
+      protectionMode: 'max-total',
+      maxTotalWei: '5000',
+      gasPreset: 'calm',
+    });
+    mints.createQuote.mockResolvedValue({ quoteId: 'quote_1' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+    ]);
+
+    await dispatcher.dispatch('job_1');
+
+    expect(mints.createQuote).toHaveBeenCalledWith(
+      'user_1',
+      expect.objectContaining({
+        protection: { mode: 'max-total', maxTotalWei: '5000' },
+        gasPreset: 'low',
+      }),
+    );
+  });
+
+  it('marks the job partial when some wallets confirm', async () => {
+    const { dispatcher } = setup({ walletIds: ['wallet_1', 'wallet_2'] });
+    mints.createQuote
+      .mockResolvedValueOnce({ quoteId: 'quote_1' })
+      .mockResolvedValueOnce({ quoteId: 'quote_2' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+      {
+        quoteId: 'quote_2',
+        execution: {
+          status: 'failed',
+          errorCode: 'MINT_REVERTED',
+          errorMessage: 'Execution reverted',
+        },
+      },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'partial' });
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'partial',
+      expect.objectContaining({
+        patch: { errorCode: 'PARTIAL_MINT', errorMessage: 'Some wallets failed to mint' },
+      }),
+    );
+  });
+
+  it('records a quote failure per wallet while other wallets continue', async () => {
+    const { dispatcher } = setup({ walletIds: ['wallet_1', 'wallet_2'] });
+    mints.createQuote
+      .mockRejectedValueOnce(new AppError('SIMULATION_REVERTED', 'Mint would revert'))
+      .mockResolvedValueOnce({ quoteId: 'quote_2' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_2', execution: { status: 'confirmed' } },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'partial' });
+    expect(mints.createQuote).toHaveBeenCalledTimes(2);
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_2']);
+  });
+
+  it('marks the job failed and carries the first wallet error when all wallets fail', async () => {
+    const { dispatcher } = setup();
+    mints.createQuote.mockResolvedValue({ quoteId: 'quote_1' });
+    mints.executeQuotes.mockResolvedValue([
+      {
+        quoteId: 'quote_1',
+        execution: {
+          status: 'reverted',
+          errorCode: 'MINT_REVERTED',
+          errorMessage: 'Execution reverted',
+        },
+      },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'failed' });
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'failed',
+      expect.objectContaining({
+        patch: { errorCode: 'MINT_REVERTED', errorMessage: 'Execution reverted' },
+      }),
+    );
+  });
+
+  it('fails the job without calling executeQuotes when no quote could be prepared', async () => {
+    const { dispatcher } = setup();
+    mints.createQuote.mockRejectedValue(new AppError('SIMULATION_REVERTED', 'Mint would revert'));
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'failed' });
+    expect(mints.executeQuotes).not.toHaveBeenCalled();
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'failed',
+      expect.objectContaining({
+        patch: expect.objectContaining({ errorCode: 'SIMULATION_REVERTED' }),
+      }),
+    );
+  });
+
+  it('fails the job when an unexpected error interrupts the transition', async () => {
+    const { dispatcher } = setup();
+    let calls = 0;
+    store.transitionJob.mockImplementation(async (_id: string, to: string) => {
+      calls += 1;
+      if (calls === 1) throw new Error('database unavailable');
+      return job({ status: to });
+    });
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: false, status: 'failed' });
+    expect(store.getJob).toHaveBeenCalledTimes(2);
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'failed',
+      expect.objectContaining({ patch: expect.objectContaining({ errorCode: 'INTERNAL_ERROR' }) }),
+    );
+  });
+
+  it('starts the BullMQ worker on init and closes it on shutdown', async () => {
+    const { dispatcher } = setup();
+    const close = vi.fn().mockResolvedValue(undefined);
+    events.createWorker.mockReturnValue({ on: vi.fn(), close });
+
+    dispatcher.onModuleInit();
+    await dispatcher.onApplicationShutdown();
+
+    expect(events.createWorker).toHaveBeenCalledWith(
+      'job.schedule',
+      expect.any(Function),
+      expect.anything(),
+      expect.objectContaining({ concurrency: 1 }),
+    );
+    expect(close).toHaveBeenCalled();
+  });
+});

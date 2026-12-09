@@ -1,8 +1,13 @@
 import { AppError } from '@mintiny/core';
-import type { ZodType } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { ZodError } from 'zod';
 
-export function parseInput<T>(schema: ZodType<T>, value: unknown): T {
+/**
+ * `ZodType`'s third generic is the input side. Schemas with `.default()` or
+ * `.superRefine()` have a different input type, so keep it open and let `T`
+ * come from the parsed output type.
+ */
+export function parseInput<T>(schema: ZodType<T, ZodTypeDef, unknown>, value: unknown): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
 
