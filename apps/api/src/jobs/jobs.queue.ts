@@ -6,7 +6,8 @@ import { ENV } from '../config/env';
 /**
  * BullMQ producer for the durable scheduler queue. Jobs are keyed by their
  * MongoDB id so the API dispatcher and the worker sweeper can re-enqueue the
- * same job without creating duplicates.
+ * same job without creating duplicates. An `at` job gets three delayed entries:
+ * prewarm (T-60s), hot (T-2s), and fire (stage start).
  */
 @Injectable()
 export class JobsQueue implements OnApplicationShutdown {
@@ -23,13 +24,55 @@ export class JobsQueue implements OnApplicationShutdown {
     return `job:${jobId}`;
   }
 
+  static prewarmKey(jobId: string): string {
+    return `job:${jobId}:prewarm`;
+  }
+
+  static hotKey(jobId: string): string {
+    return `job:${jobId}:hot`;
+  }
+
   async enqueue(jobId: string, runAt: Date): Promise<void> {
-    const delay = Math.max(0, runAt.getTime() - Date.now());
+    await this.add('job.schedule', JobsQueue.jobKey(jobId), jobId, runAt);
+  }
+
+  /** Build quotes ahead of the stage start so the hot path only has to send. */
+  async enqueuePrewarm(jobId: string, at: Date): Promise<void> {
+    await this.add('job.prewarm', JobsQueue.prewarmKey(jobId), jobId, at);
+  }
+
+  /** Refresh quotes and lock the job in just before the stage start. */
+  async enqueueHot(jobId: string, at: Date): Promise<void> {
+    await this.add('job.hot', JobsQueue.hotKey(jobId), jobId, at);
+  }
+
+  async remove(jobId: string): Promise<void> {
+    for (const key of [
+      JobsQueue.jobKey(jobId),
+      JobsQueue.prewarmKey(jobId),
+      JobsQueue.hotKey(jobId),
+    ]) {
+      try {
+        const existing = await this.queue.getJob(key);
+        if (existing) await existing.remove();
+      } catch (error) {
+        // A job that is already active cannot be removed; the dispatcher checks
+        // the terminal state and skips it.
+        this.logger.warn(
+          { jobId, key, error: error instanceof Error ? error.message : String(error) },
+          'Could not remove a queued scheduler job',
+        );
+      }
+    }
+  }
+
+  private async add(name: string, key: string, jobId: string, at: Date): Promise<void> {
+    const delay = Math.max(0, at.getTime() - Date.now());
     await this.queue.add(
-      'job.schedule',
+      name,
       { jobId },
       {
-        jobId: JobsQueue.jobKey(jobId),
+        jobId: key,
         delay,
         attempts: 5,
         backoff: { type: 'exponential', delay: 2_000 },
@@ -37,20 +80,6 @@ export class JobsQueue implements OnApplicationShutdown {
         removeOnFail: 1_000,
       },
     );
-  }
-
-  async remove(jobId: string): Promise<void> {
-    try {
-      const existing = await this.queue.getJob(JobsQueue.jobKey(jobId));
-      if (existing) await existing.remove();
-    } catch (error) {
-      // A job that is already active cannot be removed; the dispatcher checks
-      // the terminal state and skips it.
-      this.logger.warn(
-        { jobId, error: error instanceof Error ? error.message : String(error) },
-        'Could not remove the queued scheduler job',
-      );
-    }
   }
 
   async onApplicationShutdown(): Promise<void> {

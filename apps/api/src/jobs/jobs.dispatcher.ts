@@ -8,13 +8,31 @@ import {
 import { randomUUID } from 'node:crypto';
 import { createRedis, createWorker, QUEUES } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
-import type { JobDoc } from '@mintiny/db';
+import type { JobDoc, PrewarmedQuote } from '@mintiny/db';
 import { AppError, canTransition, isTerminal } from '@mintiny/core';
 import { ENV } from '../config/env';
 import { MintsService, type MintBatchItem } from '../mints/mints.service';
 import type { CreateQuoteInput } from '../mints/mints.schemas';
 import { NotificationsService } from '../notifications/notifications.service';
-import { claimJob, getJob, refreshJobClaim, releaseJobClaim, transitionJob } from './job-store';
+import {
+  appendJobEvent,
+  claimJob,
+  clearPrewarmedQuotes,
+  getJob,
+  refreshJobClaim,
+  releaseJobClaim,
+  setPrewarmedQuotes,
+  transitionJob,
+} from './job-store';
+
+/** States a dispatcher may still pick up before the mint broadcasts. */
+const PRE_SEND_STATUSES: readonly JobDoc['status'][] = [
+  'queued',
+  'scheduled',
+  'warming',
+  'waiting',
+  'hot',
+];
 
 interface WalletFailure {
   walletId: string;
@@ -31,7 +49,14 @@ interface DispatchResult {
 /**
  * Interim scheduler dispatcher. Mint execution still lives in the API, so the
  * API consumes the durable `job.schedule` queue and reuses `MintsService`.
- * The standalone worker owns the sweeper that re-enqueues missed jobs.
+ *
+ * An `at` job runs through three delayed entries:
+ * - `job.prewarm` at T-60s builds quotes and warms the adapter/RPC caches;
+ * - `job.hot` at T-2s refreshes quotes and locks the job in;
+ * - `job.schedule` at the stage start fires the mint with the prepared quotes.
+ *
+ * Each phase takes the atomic claim, so duplicate entries and concurrent hosts
+ * cannot double-run a phase. The standalone worker owns the sweeper.
  */
 @Injectable()
 export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
@@ -51,7 +76,12 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   onModuleInit(): void {
     this.worker = createWorker(
       QUEUES.jobSchedule,
-      async (job) => this.dispatch(String((job.data as { jobId?: string }).jobId ?? '')),
+      async (job) => {
+        const jobId = String((job.data as { jobId?: string }).jobId ?? '');
+        if (job.name === 'job.prewarm') return this.prewarm(jobId);
+        if (job.name === 'job.hot') return this.hot(jobId);
+        return this.dispatch(jobId);
+      },
       this.connection,
       { concurrency: Math.max(1, this.env.MINT_CONCURRENCY) },
     );
@@ -64,7 +94,11 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
     this.logger.log('Scheduler dispatcher started');
   }
 
-  async dispatch(jobId: string): Promise<DispatchResult> {
+  /**
+   * Prewarm phase: build a quote per wallet ahead of the stage start. Failures
+   * are recorded but never fail the job; the fire path retries synchronously.
+   */
+  async prewarm(jobId: string): Promise<DispatchResult> {
     if (!jobId) return { ok: false, skipped: 'missing-id' };
 
     const existing = await getJob(jobId);
@@ -75,6 +109,190 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       existing.status !== 'scheduled' &&
       existing.status !== 'warming'
     ) {
+      return { ok: true, skipped: existing.status };
+    }
+    if (existing.prewarmedAt) return { ok: true, skipped: 'prewarmed' };
+
+    const job = await claimJob(jobId, this.ownerId);
+    if (!job) return { ok: true, skipped: 'claimed' };
+
+    try {
+      let current = job;
+      if (job.status !== 'warming') {
+        current = await transitionJob(jobId, 'warming', {
+          type: 'job.warming',
+          message: 'Prewarming the scheduled mint',
+          patch: { startedAt: new Date() },
+        });
+        await this.notifications.publishJob(current, 'warming', 'Prewarming the scheduled mint');
+      }
+
+      if (!job.stageId) {
+        this.logger.warn({ jobId }, 'Skipping prewarm for a job without a mint stage');
+        return { ok: true, status: current.status, skipped: 'no-stage' };
+      }
+
+      const quotes: PrewarmedQuote[] = [];
+      const failures: WalletFailure[] = [];
+      for (const walletId of job.walletIds) {
+        try {
+          const quote = await this.mints.createQuote(job.userId, this.quoteInput(job, walletId), {
+            ttlSeconds: this.prewarmTtlSeconds(),
+          });
+          quotes.push({
+            walletId,
+            quoteId: quote.quoteId,
+            expiresAt: new Date(quote.expiresAt),
+          });
+        } catch (error) {
+          failures.push(this.walletFailure(walletId, error));
+        }
+      }
+
+      const stored = await setPrewarmedQuotes(jobId, this.ownerId, quotes);
+      if (!stored) return { ok: true, skipped: 'claim-lost' };
+
+      const message =
+        quotes.length > 0
+          ? `Prewarmed ${quotes.length} mint quote${quotes.length === 1 ? '' : 's'}`
+          : 'Prewarm finished without a usable quote';
+      const data = {
+        prepared: quotes.length,
+        failed: failures.length,
+        ...(failures.length > 0 ? { walletErrors: failures } : {}),
+      };
+      await appendJobEvent(
+        jobId,
+        'job.prewarmed',
+        quotes.length > 0 ? 'info' : 'warn',
+        message,
+        data,
+      ).catch(() => undefined);
+      await this.notifications.publishJob(current, 'warming', message, data);
+      return { ok: true, status: 'warming' };
+    } catch (error) {
+      // Prewarm is best-effort: the fire phase builds quotes itself.
+      this.logger.warn(
+        { jobId, error: error instanceof Error ? error.message : String(error) },
+        'Prewarm failed; the fire path will build quotes',
+      );
+      return { ok: false, skipped: 'prewarm-error' };
+    } finally {
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Hot phase: refresh prewarmed quotes just before the stage start and mark
+   * the job `hot`. A failed refresh keeps the earlier quote as a fallback.
+   */
+  async hot(jobId: string): Promise<DispatchResult> {
+    if (!jobId) return { ok: false, skipped: 'missing-id' };
+
+    const existing = await getJob(jobId);
+    if (!existing) return { ok: false, skipped: 'not-found' };
+    if (isTerminal(existing.status)) return { ok: true, skipped: 'terminal' };
+    if (!PRE_SEND_STATUSES.includes(existing.status)) {
+      return { ok: true, skipped: existing.status };
+    }
+
+    const job = await claimJob(jobId, this.ownerId);
+    if (!job) return { ok: true, skipped: 'claimed' };
+
+    try {
+      let current = job;
+      if (job.status === 'queued' || job.status === 'scheduled') {
+        current = await transitionJob(jobId, 'warming', {
+          type: 'job.warming',
+          message: 'Preparing the scheduled mint',
+          patch: { startedAt: new Date() },
+        });
+        await this.notifications.publishJob(current, 'warming', 'Preparing the scheduled mint');
+      }
+      if (current.status !== 'hot') {
+        current = await transitionJob(jobId, 'hot', {
+          type: 'job.hot',
+          message: 'Locked in for the stage start',
+        });
+        await this.notifications.publishJob(current, 'hot', 'Locked in for the stage start');
+      }
+
+      if (!job.stageId) {
+        this.logger.warn({ jobId }, 'Skipping hot refresh for a job without a mint stage');
+        return { ok: true, status: 'hot', skipped: 'no-stage' };
+      }
+
+      const stageStart = job.runAt ? job.runAt.getTime() : Date.now();
+      const previous = new Map<string, PrewarmedQuote>();
+      for (const quote of job.prewarmedQuotes ?? []) previous.set(quote.walletId, quote);
+
+      const quotes: PrewarmedQuote[] = [];
+      const failures: WalletFailure[] = [];
+      let refreshed = 0;
+      for (const walletId of job.walletIds) {
+        const cached = previous.get(walletId);
+        if (cached && new Date(cached.expiresAt).getTime() > stageStart + 5_000) {
+          quotes.push(cached);
+          continue;
+        }
+        try {
+          const quote = await this.mints.createQuote(job.userId, this.quoteInput(job, walletId), {
+            ttlSeconds: this.hotTtlSeconds(stageStart),
+          });
+          quotes.push({
+            walletId,
+            quoteId: quote.quoteId,
+            expiresAt: new Date(quote.expiresAt),
+          });
+          refreshed += 1;
+        } catch (error) {
+          failures.push(this.walletFailure(walletId, error));
+          if (cached) quotes.push(cached);
+        }
+      }
+
+      const stored = await setPrewarmedQuotes(jobId, this.ownerId, quotes);
+      if (!stored) return { ok: true, skipped: 'claim-lost' };
+
+      const message =
+        refreshed > 0
+          ? `Refreshed ${refreshed} quote${refreshed === 1 ? '' : 's'} for the stage start`
+          : 'Quotes locked in for the stage start';
+      const data = {
+        refreshed,
+        prepared: quotes.length,
+        failed: failures.length,
+        ...(failures.length > 0 ? { walletErrors: failures } : {}),
+      };
+      await appendJobEvent(
+        jobId,
+        'job.hot',
+        quotes.length > 0 || failures.length === 0 ? 'info' : 'warn',
+        message,
+        data,
+      ).catch(() => undefined);
+      await this.notifications.publishJob(current, 'hot', message, data);
+      return { ok: true, status: 'hot' };
+    } catch (error) {
+      // Hot is best-effort: the fire phase refreshes anything still missing.
+      this.logger.warn(
+        { jobId, error: error instanceof Error ? error.message : String(error) },
+        'Hot phase failed; the fire path will refresh quotes',
+      );
+      return { ok: false, skipped: 'hot-error' };
+    } finally {
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+    }
+  }
+
+  /** Fire phase: execute the mint at the stage start using prewarmed quotes. */
+  async dispatch(jobId: string): Promise<DispatchResult> {
+    if (!jobId) return { ok: false, skipped: 'missing-id' };
+
+    const existing = await getJob(jobId);
+    if (!existing) return { ok: false, skipped: 'not-found' };
+    if (isTerminal(existing.status)) return { ok: true, skipped: 'terminal' };
+    if (!PRE_SEND_STATUSES.includes(existing.status)) {
       return { ok: true, skipped: existing.status };
     }
 
@@ -88,14 +306,23 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
     }
 
     try {
-      if (job.status !== 'warming') {
-        const warming = await transitionJob(jobId, 'warming', {
+      let current = job;
+      if (job.status === 'queued' || job.status === 'scheduled') {
+        current = await transitionJob(jobId, 'warming', {
           type: 'job.warming',
           message: 'Preparing the scheduled mint',
           patch: { startedAt: new Date() },
         });
-        await this.notifications.publishJob(warming, 'warming', 'Preparing the scheduled mint');
+        await this.notifications.publishJob(current, 'warming', 'Preparing the scheduled mint');
       }
+      if (job.mode === 'at' && current.status !== 'hot') {
+        current = await transitionJob(jobId, 'hot', {
+          type: 'job.hot',
+          message: 'Locked in for the stage start',
+        });
+        await this.notifications.publishJob(current, 'hot', 'Locked in for the stage start');
+      }
+
       const firing = await transitionJob(jobId, 'firing', {
         type: 'job.firing',
         message: 'Building and broadcasting the mint',
@@ -108,19 +335,26 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
 
       const failures: WalletFailure[] = [];
       const quoteIds: string[] = [];
+      const prewarmed = new Map<string, PrewarmedQuote>();
+      for (const quote of job.prewarmedQuotes ?? []) prewarmed.set(quote.walletId, quote);
+      const now = Date.now();
+      let reused = 0;
       for (const walletId of job.walletIds) {
+        const cached = prewarmed.get(walletId);
+        if (cached && new Date(cached.expiresAt).getTime() > now + 2_000) {
+          quoteIds.push(cached.quoteId);
+          reused += 1;
+          continue;
+        }
         try {
-          const quote = await this.mints.createQuote(job.userId, {
-            stageId: job.stageId,
-            walletId,
-            quantity: job.quantity,
-            protection: this.protectionInput(job),
-            gasPreset: this.gasInput(job.gasPreset),
-          });
+          const quote = await this.mints.createQuote(job.userId, this.quoteInput(job, walletId));
           quoteIds.push(quote.quoteId);
         } catch (error) {
           failures.push(this.walletFailure(walletId, error));
         }
+      }
+      if (prewarmed.size > 0) {
+        await clearPrewarmedQuotes(jobId).catch(() => undefined);
       }
 
       if (quoteIds.length > 0) {
@@ -132,7 +366,11 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       const confirming = await transitionJob(jobId, 'confirming', {
         type: 'job.confirming',
         message: 'Collecting mint results',
-        data: { submitted: quoteIds.length, failedBeforeSend: failures.length },
+        data: {
+          submitted: quoteIds.length,
+          prewarmed: reused,
+          failedBeforeSend: failures.length,
+        },
       });
       await this.notifications.publishJob(confirming, 'confirming', 'Collecting mint results');
 
@@ -222,6 +460,27 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
     });
     await this.notifications.publishJob(failed, 'failed', safe.message);
     await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+  }
+
+  /** Prewarmed quotes must outlive the prewarm lead and the stage start. */
+  private prewarmTtlSeconds(): number {
+    return Math.max(60, this.env.SCHEDULE_PREWARM_SEC + 30);
+  }
+
+  /** Hot quotes only need to survive from T-2s through execution. */
+  private hotTtlSeconds(stageStart: number): number {
+    const untilStart = Math.max(0, stageStart - Date.now()) / 1_000;
+    return Math.ceil(untilStart) + 30;
+  }
+
+  private quoteInput(job: JobDoc, walletId: string): CreateQuoteInput {
+    return {
+      stageId: job.stageId!,
+      walletId,
+      quantity: job.quantity,
+      protection: this.protectionInput(job),
+      gasPreset: this.gasInput(job.gasPreset),
+    };
   }
 
   private walletFailure(walletId: string, error: unknown): WalletFailure {

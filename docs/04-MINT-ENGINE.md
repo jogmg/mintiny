@@ -488,8 +488,11 @@ deadline = open + watchWindow (default 10 min, max 60)
 
 **Implemented (2026-12-09):**
 - `apps/api/src/jobs/job-store.ts` persists jobs and appends a `JobEvent` for every transition, incrementing `eventSeq` atomically so event order is stable.
-- `JobsQueue` adds a BullMQ delayed job keyed `job:<id>`. The API-side `JobsDispatcher` consumes `job.schedule` and reuses `MintsService` for quotes and execution, because mint execution still lives in the API.
-- `apps/worker/src/scheduler/sweeper.ts` re-enqueues `queued`/`scheduled` jobs due within 120 s and expires jobs whose `runAt` passed more than 5 minutes ago with `HOST_OFFLINE` and a `job.expired` event.
+- `JobsQueue` adds BullMQ delayed jobs keyed by job id. An `at` job gets three entries: `job.prewarm` at T-60s, `job.hot` at T-2s, and `job.schedule` at the stage start. The API-side `JobsDispatcher` consumes them and reuses `MintsService` for quotes and execution, because mint execution still lives in the API.
+- `job.prewarm` builds a quote per wallet, stores the quote ids and expiry on the job, and emits a `job.prewarmed` event. Prewarm failures are recorded but never fail the job.
+- `job.hot` moves the job to `hot`, refreshes quotes that would expire before the stage start (falling back to the prewarmed quote when a refresh fails), and emits `job.hot`.
+- `job.schedule` fires at the stage start, reusing valid prewarmed quotes and rebuilding only expired ones before broadcasting.
+- `apps/worker/src/scheduler/sweeper.ts` restores the prewarm/hot/fire entries for due jobs, skips live claims, includes `warming`/`hot` in recovery, and expires jobs whose `runAt` passed more than 5 minutes ago with `HOST_OFFLINE` and a `job.expired` event.
 - A dispatcher atomically claims a pre-send job (`claimedBy` + `claimExpiresAt`, 15-minute lease) before transitioning it. Duplicate delayed entries, sweeper re-enqueues, and concurrent dispatchers cannot double-fire; a losing dispatcher skips instead of failing the job, and the sweeper ignores live claims.
 - `POST /v1/jobs`, `GET /v1/jobs`, `GET /v1/jobs/:id`, `POST /v1/jobs/:id/cancel`, and `POST /v1/jobs/:id/retry`. The free plan is capped by `MAX_ACTIVE_JOBS_FREE`; scheduled jobs require vault-custodied wallets.
 - `NotificationsService` publishes `job.updated` frames through `EventsGateway.emitToUser` for every transition and persists an in-app `Notification` (`channel: 'in-app'`, `template: 'job.<status>'`, `status: 'sent'`) for `scheduled`, `succeeded`, `partial`, `failed`, `cancelled`, and `expired`. The worker sweeper writes the `job.expired` notification directly because it has no WebSocket.
@@ -498,7 +501,6 @@ deadline = open + watchWindow (default 10 min, max 60)
 - Reconnecting clients send a `{ type: 'resume', jobId, lastEventId }` frame. The gateway verifies job ownership and replays persisted `JobEvent` rows with `seq > lastEventId` as a `job.events` frame (capped at 200), so a dropped socket does not lose timeline steps. The web hook reconnects with exponential backoff and skips reconnect on `1008`.
 
 **Still planned:**
-- `at`-mode T-60s prewarm and T-2s hot spin; the current dispatcher fires when the delayed entry is consumed.
 - Open mode (`watch`) and non-in-app notification channels (email/bot). Because the worker cannot emit WebSocket frames, worker-side expiry reaches the UI through polling rather than a live push.
 
 The sweeper query uses the existing `(status, runAt)` index. A job is acknowledged to the user only after the DB commit. Clock: trust server time; warn if NTP drift > 500 ms; hot path recomputes remaining time each loop.

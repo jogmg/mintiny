@@ -23,6 +23,7 @@ export type {
   MintExecutionDoc,
   JobStatus,
   TargetSnapshot,
+  PrewarmedQuote,
 } from './mint';
 export { Notification, AuditLog } from './notification';
 export type { NotificationDoc, AuditLogDoc } from './notification';

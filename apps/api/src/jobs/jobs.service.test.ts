@@ -68,11 +68,18 @@ const env = () =>
   ({
     WATCH_WINDOW_SEC: 600,
     SCHEDULE_HORIZON_DAYS: 30,
+    SCHEDULE_PREWARM_SEC: 60,
+    SCHEDULE_HOT_LEAD_SEC: 2,
     MAX_ACTIVE_JOBS_FREE: 5,
   }) as never;
 
 function queue() {
-  return { enqueue: vi.fn(), remove: vi.fn() };
+  return {
+    enqueue: vi.fn(),
+    enqueuePrewarm: vi.fn().mockResolvedValue(undefined),
+    enqueueHot: vi.fn().mockResolvedValue(undefined),
+    remove: vi.fn(),
+  };
 }
 
 function serviceFor(queueMock = queue()) {
@@ -176,6 +183,46 @@ describe('JobsService', () => {
       await service.createJob('user_1', input({ mode: 'at', runAt: runAt.toISOString() }));
 
       expect(queueMock.enqueue).toHaveBeenCalledWith('job_1', runAt);
+    });
+
+    it('schedules the prewarm and hot phases ahead of an at job', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+      const runAt = new Date(Date.now() + 60 * 60_000);
+
+      await service.createJob('user_1', input({ mode: 'at', runAt: runAt.toISOString() }));
+
+      expect(queueMock.enqueuePrewarm).toHaveBeenCalledWith(
+        'job_1',
+        new Date(runAt.getTime() - 60_000),
+      );
+      expect(queueMock.enqueueHot).toHaveBeenCalledWith('job_1', new Date(runAt.getTime() - 2_000));
+    });
+
+    it('does not schedule lead phases for a now job', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+
+      await service.createJob('user_1', input());
+
+      expect(queueMock.enqueue).toHaveBeenCalled();
+      expect(queueMock.enqueuePrewarm).not.toHaveBeenCalled();
+      expect(queueMock.enqueueHot).not.toHaveBeenCalled();
+    });
+
+    it('keeps the fire entry when a lead phase cannot be queued', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+      queueMock.enqueuePrewarm.mockRejectedValue(new Error('redis unavailable'));
+      const runAt = new Date(Date.now() + 60 * 60_000);
+
+      const result = await service.createJob(
+        'user_1',
+        input({ mode: 'at', runAt: runAt.toISOString() }),
+      );
+
+      expect(result.status).toBe('scheduled');
+      expect(queueMock.enqueue).toHaveBeenCalled();
     });
 
     it('rejects open-mode jobs before resolving the target', async () => {

@@ -108,7 +108,7 @@ export async function claimJob(
   return Job.findOneAndUpdate(
     {
       _id: jobId,
-      status: { $in: ['queued', 'scheduled', 'warming'] },
+      status: { $in: ['queued', 'scheduled', 'warming', 'waiting', 'hot'] },
       $or: [
         { claimExpiresAt: { $exists: false } },
         { claimExpiresAt: null },
@@ -145,6 +145,29 @@ export async function releaseJobClaim(jobId: string, owner: string): Promise<voi
     { _id: jobId, claimedBy: owner },
     { $unset: { claimedBy: '', claimExpiresAt: '' } },
   );
+}
+
+/**
+ * Persist the quotes built during prewarm. The update is owner-guarded so a
+ * dispatcher that lost its claim cannot attach stale quotes to a job another
+ * host now owns.
+ */
+export async function setPrewarmedQuotes(
+  jobId: string,
+  owner: string,
+  quotes: JobDoc['prewarmedQuotes'],
+  now: Date = new Date(),
+): Promise<boolean> {
+  const result = await Job.updateOne(
+    { _id: jobId, claimedBy: owner },
+    { $set: { prewarmedQuotes: quotes, prewarmedAt: now } },
+  );
+  return result.matchedCount > 0;
+}
+
+/** Drop prewarmed quotes once the job has fired or moved past the hot path. */
+export async function clearPrewarmedQuotes(jobId: string): Promise<void> {
+  await Job.updateOne({ _id: jobId }, { $unset: { prewarmedQuotes: '', prewarmedAt: '' } });
 }
 
 export async function listOwnedJobs(

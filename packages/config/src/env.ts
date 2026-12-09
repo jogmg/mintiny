@@ -126,6 +126,10 @@ export const envSchema = z
     MAX_ACTIVE_JOBS_FREE: intWithDefault(5, 1),
     WATCH_WINDOW_SEC: intWithDefault(600, 30),
     SCHEDULE_HORIZON_DAYS: intWithDefault(30, 1),
+    /** Seconds before the stage start when quotes are built for an `at` job. */
+    SCHEDULE_PREWARM_SEC: intWithDefault(60, 0, 600),
+    /** Seconds before the stage start when a prewarmed job enters the hot path. */
+    SCHEDULE_HOT_LEAD_SEC: intWithDefault(2, 0, 60),
     SCHEDULER_HOST_MODE: z.enum(['always_on', 'best_effort']).default('best_effort'),
 
     SENTRY_DSN: optionalString,

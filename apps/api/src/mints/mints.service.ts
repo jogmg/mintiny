@@ -133,10 +133,15 @@ export class MintsService {
     @Inject(REDIS) private readonly redis: IORedis,
   ) {}
 
-  async createQuote(userId: string, input: CreateQuoteInput): Promise<MintQuoteView> {
+  async createQuote(
+    userId: string,
+    input: CreateQuoteInput,
+    options: { ttlSeconds?: number } = {},
+  ): Promise<MintQuoteView> {
     const protectionInput = input.protection ?? { mode: 'auto' as const };
     const gasPreset = input.gasPreset ?? 'standard';
     const feeCeilingWei = this.env.MINT_FEE_CEILING_WEI;
+    const ttlSeconds = Math.max(1, Math.floor(options.ttlSeconds ?? QUOTE_TTL_SECONDS));
 
     const stage = await Stage.findById(input.stageId);
     if (!stage)
@@ -289,7 +294,7 @@ export class MintsService {
       this.throwGasError(error);
     }
 
-    const expiresAt = new Date(Date.now() + QUOTE_TTL_SECONDS * 1000);
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
     const quote = await Quote.create({
       userId,
       walletId: wallet._id,
@@ -328,7 +333,7 @@ export class MintsService {
       `quote:v1:${quote._id}`,
       JSON.stringify({ quoteId: quote._id, userId }),
       'EX',
-      QUOTE_TTL_SECONDS,
+      ttlSeconds,
     );
     return this.quoteView(quote, stage);
   }

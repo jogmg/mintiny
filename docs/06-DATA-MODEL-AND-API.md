@@ -839,19 +839,23 @@ returns an independent execution or error result for each quote.
 
 ### 6.5 Jobs
 
-> **Not implemented yet (Phase 4).** Only the job state-machine types exist; there
-> is no job repository, BullMQ delayed enqueue, sweeper, at/open-mode runner, job
-> UI, or notification delivery. The endpoints below are the planned contract.
+> **Implemented (Phase 4, partial).** A job repository persists jobs and an atomic
+> `eventSeq` event log with validated transitions, BullMQ delayed enqueue, an
+> atomic claim/leader lock, an API dispatcher reusing the mint engine, at-mode
+> prewarm/hot phases, a worker sweeper, live `job.updated` WebSocket frames with
+> `Last-Event-ID` resume, in-app notifications, and the jobs/notifications web UI.
+> Still planned: open mode (`watch`), edit-before-hot (`PATCH`), the paginated
+> events endpoint, and non-in-app notification channels.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/jobs` | Create mint-now, scheduled, or watch job |
+| POST | `/jobs` | Create mint-now, scheduled, or watch job (open mode still rejected) |
 | GET | `/jobs` | List jobs (status, mode, drop) |
 | GET | `/jobs/:id` | Job + events + attempts |
-| PATCH | `/jobs/:id` | Edit before hot window |
+| PATCH | `/jobs/:id` | Edit before hot window (planned) |
 | POST | `/jobs/:id/cancel` | Cancel |
 | POST | `/jobs/:id/retry` | Create a retry job for failed attempts |
-| GET | `/jobs/:id/events` | Paginated event log |
+| GET | `/jobs/:id/events` | Paginated event log (planned; live events stream over WebSocket) |
 
 **Create job request**
 

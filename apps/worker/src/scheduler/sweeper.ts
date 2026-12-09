@@ -9,10 +9,15 @@ const ENQUEUE_LEAD_MS = 120_000;
 const OFFLINE_GRACE_MS = 5 * 60_000;
 const MAX_SWEEP_JOBS = 200;
 
+const FIRE_KEY = (jobId: string) => `job:${jobId}`;
+const PREWARM_KEY = (jobId: string) => `job:${jobId}:prewarm`;
+const HOT_KEY = (jobId: string) => `job:${jobId}:hot`;
+
 /**
  * Durable scheduler recovery. BullMQ delayed jobs provide precision; this
  * sweeper is the safety net when Redis is flushed or a job's delayed entry is
- * lost. It also expires jobs the host was asleep for, with `HOST_OFFLINE`.
+ * lost. It restores the prewarm/hot/fire phases, skips live claims, and
+ * expires jobs the host was asleep for with `HOST_OFFLINE`.
  */
 export class SchedulerSweeper {
   private readonly connection: ReturnType<typeof createRedis>;
@@ -38,7 +43,7 @@ export class SchedulerSweeper {
   private async expireMissed(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - OFFLINE_GRACE_MS);
     const candidates = await Job.find({
-      status: { $in: ['queued', 'scheduled', 'warming'] },
+      status: { $in: ['queued', 'scheduled', 'warming', 'hot'] },
       runAt: { $lt: cutoff },
       $or: [
         { claimExpiresAt: { $exists: false } },
@@ -111,7 +116,7 @@ export class SchedulerSweeper {
   private async enqueueDue(now: Date): Promise<number> {
     const horizon = new Date(now.getTime() + ENQUEUE_LEAD_MS);
     const due = await Job.find({
-      status: { $in: ['queued', 'scheduled'] },
+      status: { $in: ['queued', 'scheduled', 'warming', 'hot'] },
       runAt: { $lte: horizon },
       $or: [
         { claimExpiresAt: { $exists: false } },
@@ -123,32 +128,71 @@ export class SchedulerSweeper {
       .limit(MAX_SWEEP_JOBS)
       .lean<JobDoc[]>();
 
+    const prewarmMs = this.env.SCHEDULE_PREWARM_SEC * 1_000;
+    const hotMs = this.env.SCHEDULE_HOT_LEAD_SEC * 1_000;
+
     let enqueued = 0;
     for (const job of due) {
       if (!job.runAt) continue;
-      const delay = Math.max(0, job.runAt.getTime() - Date.now());
-      try {
-        await this.queue.add(
-          'job.schedule',
-          { jobId: job._id },
-          {
-            jobId: `job:${job._id}`,
-            delay,
-            attempts: 5,
-            backoff: { type: 'exponential', delay: 2_000 },
-            removeOnComplete: true,
-            removeOnFail: 1_000,
-          },
+      const runAt = job.runAt.getTime();
+      const isPreSend = job.status === 'queued' || job.status === 'scheduled';
+
+      // Restore the prewarm entry when the job has not been prewarmed yet.
+      if (isPreSend && !job.prewarmedAt && prewarmMs > 0) {
+        const added = await this.add(
+          'job.prewarm',
+          PREWARM_KEY(job._id),
+          job._id,
+          Math.max(0, runAt - prewarmMs - Date.now()),
         );
-        enqueued += 1;
-      } catch (error) {
-        this.logger.warn(
-          { jobId: job._id, error: error instanceof Error ? error.message : String(error) },
-          'Could not re-enqueue a scheduled job',
-        );
+        if (added) enqueued += 1;
       }
+
+      // Restore the hot entry unless the job already entered the hot path.
+      if (job.status !== 'hot') {
+        const added = await this.add(
+          'job.hot',
+          HOT_KEY(job._id),
+          job._id,
+          Math.max(0, runAt - hotMs - Date.now()),
+        );
+        if (added) enqueued += 1;
+      }
+
+      // The fire entry is always restored so a flushed Redis cannot lose it.
+      const added = await this.add(
+        'job.schedule',
+        FIRE_KEY(job._id),
+        job._id,
+        Math.max(0, runAt - Date.now()),
+      );
+      if (added) enqueued += 1;
     }
     return enqueued;
+  }
+
+  private async add(name: string, key: string, jobId: string, delayMs: number): Promise<boolean> {
+    try {
+      await this.queue.add(
+        name,
+        { jobId },
+        {
+          jobId: key,
+          delay: delayMs,
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 2_000 },
+          removeOnComplete: true,
+          removeOnFail: 1_000,
+        },
+      );
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        { jobId, name, error: error instanceof Error ? error.message : String(error) },
+        'Could not re-enqueue a scheduled job phase',
+      );
+      return false;
+    }
   }
 
   async close(): Promise<void> {

@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@mintiny/core';
 
 const store = vi.hoisted(() => ({
+  appendJobEvent: vi.fn().mockResolvedValue(undefined),
   getJob: vi.fn(),
   claimJob: vi.fn(),
   refreshJobClaim: vi.fn(),
   releaseJobClaim: vi.fn(),
+  setPrewarmedQuotes: vi.fn(),
+  clearPrewarmedQuotes: vi.fn(),
   transitionJob: vi.fn(),
 }));
 
@@ -51,7 +54,12 @@ function job(overrides: Record<string, unknown> = {}) {
 
 function setup(jobOverrides: Record<string, unknown> = {}) {
   const dispatcher = new JobsDispatcher(
-    { REDIS_URL: 'redis://localhost:6379', MINT_CONCURRENCY: 1 } as never,
+    {
+      REDIS_URL: 'redis://localhost:6379',
+      MINT_CONCURRENCY: 1,
+      SCHEDULE_PREWARM_SEC: 60,
+      SCHEDULE_HOT_LEAD_SEC: 2,
+    } as never,
     mints as never,
     notifications as never,
   );
@@ -59,10 +67,12 @@ function setup(jobOverrides: Record<string, unknown> = {}) {
   store.claimJob.mockImplementation(async () => job(jobOverrides));
   store.refreshJobClaim.mockResolvedValue(true);
   store.releaseJobClaim.mockResolvedValue(undefined);
+  store.setPrewarmedQuotes.mockResolvedValue(true);
+  store.clearPrewarmedQuotes.mockResolvedValue(undefined);
   const transitions: string[] = [];
   store.transitionJob.mockImplementation(async (_id: string, to: string) => {
     transitions.push(to);
-    return job({ status: to });
+    return job({ ...jobOverrides, status: to });
   });
   return { dispatcher, transitions };
 }
@@ -70,6 +80,7 @@ function setup(jobOverrides: Record<string, unknown> = {}) {
 describe('JobsDispatcher', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    store.appendJobEvent.mockResolvedValue(undefined);
     events.createRedis.mockReturnValue({ disconnect: vi.fn() } as never);
     events.createWorker.mockReturnValue({ on: vi.fn(), close: vi.fn() } as never);
   });
@@ -154,7 +165,7 @@ describe('JobsDispatcher', () => {
 
     expect(result).toEqual({ ok: true, status: 'succeeded' });
     expect(store.claimJob).toHaveBeenCalledWith('job_1', expect.any(String));
-    expect(transitions).toEqual(['warming', 'firing', 'confirming', 'succeeded']);
+    expect(transitions).toEqual(['warming', 'hot', 'firing', 'confirming', 'succeeded']);
     expect(mints.createQuote).toHaveBeenCalledWith(
       'user_1',
       expect.objectContaining({
@@ -191,7 +202,7 @@ describe('JobsDispatcher', () => {
 
     await dispatcher.dispatch('job_1');
 
-    expect(transitions).toEqual(['firing', 'confirming', 'succeeded']);
+    expect(transitions).toEqual(['hot', 'firing', 'confirming', 'succeeded']);
   });
 
   it('maps job gas and protection settings onto the quote request', async () => {
@@ -322,6 +333,169 @@ describe('JobsDispatcher', () => {
       'failed',
       expect.objectContaining({ patch: expect.objectContaining({ errorCode: 'INTERNAL_ERROR' }) }),
     );
+  });
+
+  it('prewarms quotes and stores them for the fire phase', async () => {
+    const { dispatcher, transitions } = setup();
+    mints.createQuote.mockResolvedValue({
+      quoteId: 'quote_1',
+      expiresAt: new Date(Date.now() + 90_000).toISOString(),
+    });
+
+    const result = await dispatcher.prewarm('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'warming' });
+    expect(transitions).toEqual(['warming']);
+    expect(mints.createQuote).toHaveBeenCalledWith(
+      'user_1',
+      expect.objectContaining({ stageId: 'stage_1', walletId: 'wallet_1' }),
+      { ttlSeconds: 90 },
+    );
+    expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), [
+      expect.objectContaining({ walletId: 'wallet_1', quoteId: 'quote_1' }),
+    ]);
+    expect(mints.executeQuotes).not.toHaveBeenCalled();
+    expect(store.releaseJobClaim).toHaveBeenCalled();
+  });
+
+  it('skips prewarm when the job already carries quotes', async () => {
+    const { dispatcher, transitions } = setup({ prewarmedAt: new Date() });
+
+    expect(await dispatcher.prewarm('job_1')).toEqual({ ok: true, skipped: 'prewarmed' });
+    expect(transitions).toEqual([]);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+  });
+
+  it('keeps the job alive when prewarm cannot build any quote', async () => {
+    const { dispatcher, transitions } = setup();
+    mints.createQuote.mockRejectedValue(new AppError('SIMULATION_REVERTED', 'Mint would revert'));
+
+    const result = await dispatcher.prewarm('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'warming' });
+    expect(transitions).toEqual(['warming']);
+    expect(transitions).not.toContain('failed');
+    expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), []);
+    expect(store.releaseJobClaim).toHaveBeenCalled();
+  });
+
+  it('enters the hot path without re-quoting while the prewarm is valid', async () => {
+    const { dispatcher, transitions } = setup({
+      status: 'warming',
+      runAt: new Date(Date.now() + 2_000),
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_1', expiresAt: new Date(Date.now() + 30_000) },
+      ],
+    });
+
+    const result = await dispatcher.hot('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'hot' });
+    expect(transitions).toEqual(['hot']);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+    expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), [
+      expect.objectContaining({ quoteId: 'quote_1' }),
+    ]);
+    expect(store.releaseJobClaim).toHaveBeenCalled();
+  });
+
+  it('refreshes an expired prewarmed quote during the hot phase', async () => {
+    const { dispatcher } = setup({
+      status: 'warming',
+      runAt: new Date(Date.now() + 2_000),
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_old', expiresAt: new Date(Date.now() - 1_000) },
+      ],
+    });
+    mints.createQuote.mockResolvedValue({
+      quoteId: 'quote_new',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    expect(await dispatcher.hot('job_1')).toEqual({ ok: true, status: 'hot' });
+    expect(mints.createQuote).toHaveBeenCalledWith(
+      'user_1',
+      expect.objectContaining({ walletId: 'wallet_1' }),
+      { ttlSeconds: expect.any(Number) },
+    );
+    expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), [
+      expect.objectContaining({ quoteId: 'quote_new' }),
+    ]);
+  });
+
+  it('keeps the earlier quote when the hot refresh fails', async () => {
+    const { dispatcher } = setup({
+      status: 'warming',
+      runAt: new Date(Date.now() + 2_000),
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_old', expiresAt: new Date(Date.now() - 1_000) },
+      ],
+    });
+    mints.createQuote.mockRejectedValue(new AppError('SIMULATION_REVERTED', 'Mint would revert'));
+
+    expect(await dispatcher.hot('job_1')).toEqual({ ok: true, status: 'hot' });
+    expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), [
+      expect.objectContaining({ quoteId: 'quote_old' }),
+    ]);
+  });
+
+  it('fires with prewarmed quotes without building new ones', async () => {
+    const { dispatcher, transitions } = setup({
+      status: 'hot',
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_1', expiresAt: new Date(Date.now() + 30_000) },
+      ],
+    });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(transitions).toEqual(['firing', 'confirming', 'succeeded']);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_1']);
+    expect(store.clearPrewarmedQuotes).toHaveBeenCalledWith('job_1');
+  });
+
+  it('rebuilds a quote when the prewarmed one expired before firing', async () => {
+    const { dispatcher } = setup({
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_old', expiresAt: new Date(Date.now() - 1_000) },
+      ],
+    });
+    mints.createQuote.mockResolvedValue({ quoteId: 'quote_new' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_new', execution: { status: 'confirmed' } },
+    ]);
+
+    await dispatcher.dispatch('job_1');
+
+    expect(mints.createQuote).toHaveBeenCalledWith(
+      'user_1',
+      expect.objectContaining({ walletId: 'wallet_1' }),
+    );
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_new']);
+    expect(store.clearPrewarmedQuotes).toHaveBeenCalledWith('job_1');
+  });
+
+  it('routes queue entries to the matching scheduler phase', async () => {
+    const { dispatcher } = setup();
+    const prewarmSpy = vi.spyOn(dispatcher, 'prewarm').mockResolvedValue({ ok: true });
+    const hotSpy = vi.spyOn(dispatcher, 'hot').mockResolvedValue({ ok: true });
+    const dispatchSpy = vi.spyOn(dispatcher, 'dispatch').mockResolvedValue({ ok: true });
+
+    dispatcher.onModuleInit();
+    const processor = events.createWorker.mock.calls[0]?.[1] as (job: unknown) => Promise<unknown>;
+
+    await processor({ name: 'job.prewarm', data: { jobId: 'job_1' } });
+    await processor({ name: 'job.hot', data: { jobId: 'job_2' } });
+    await processor({ name: 'job.schedule', data: { jobId: 'job_3' } });
+
+    expect(prewarmSpy).toHaveBeenCalledWith('job_1');
+    expect(hotSpy).toHaveBeenCalledWith('job_2');
+    expect(dispatchSpy).toHaveBeenCalledWith('job_3');
   });
 
   it('starts the BullMQ worker on init and closes it on shutdown', async () => {

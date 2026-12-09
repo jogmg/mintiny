@@ -116,6 +116,12 @@ export interface TargetSnapshot {
   stageLabel?: string;
 }
 
+export interface PrewarmedQuote {
+  walletId: string;
+  quoteId: string;
+  expiresAt: Date;
+}
+
 export interface JobDoc {
   _id: string;
   userId: string;
@@ -138,6 +144,8 @@ export interface JobDoc {
   eventSeq: number;
   claimedBy?: string;
   claimExpiresAt?: Date;
+  prewarmedQuotes?: PrewarmedQuote[];
+  prewarmedAt?: Date;
   origin: 'web' | 'discord' | 'telegram' | 'api';
   originRef?: string;
   retryOf?: string;
@@ -205,6 +213,11 @@ const JobSchema = new Schema<JobDoc>(
     eventSeq: { type: Number, default: 0 },
     claimedBy: String,
     claimExpiresAt: Date,
+    prewarmedQuotes: {
+      type: [{ _id: false, walletId: String, quoteId: String, expiresAt: Date }],
+      default: undefined,
+    },
+    prewarmedAt: Date,
     origin: { type: String, enum: ['web', 'discord', 'telegram', 'api'], required: true },
     originRef: String,
     retryOf: String,

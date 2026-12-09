@@ -153,6 +153,10 @@ export class JobsService {
       );
     }
 
+    if (result.status === 'scheduled') {
+      await this.enqueueLeadPhases(job._id, runAt);
+    }
+
     await this.notifications.publishJob(
       result,
       result.status,
@@ -218,6 +222,34 @@ export class JobsService {
       },
       { retryOf: job._id, origin: job.origin },
     );
+  }
+
+  /**
+   * Schedule the best-effort lead phases. The fire entry is the durable one;
+   * if prewarm or hot cannot be queued (for example Redis hiccups), the fire
+   * path still builds quotes synchronously.
+   */
+  private async enqueueLeadPhases(jobId: string, runAt: Date): Promise<void> {
+    const now = Date.now();
+    const prewarmAt = new Date(runAt.getTime() - this.env.SCHEDULE_PREWARM_SEC * 1_000);
+    const hotAt = new Date(runAt.getTime() - this.env.SCHEDULE_HOT_LEAD_SEC * 1_000);
+
+    if (prewarmAt.getTime() > now) {
+      await this.queue.enqueuePrewarm(jobId, prewarmAt).catch((error: unknown) => {
+        this.logger.warn(
+          { jobId, error: error instanceof Error ? error.message : String(error) },
+          'Could not enqueue the prewarm phase; the fire path will build quotes',
+        );
+      });
+    }
+    if (hotAt.getTime() > now) {
+      await this.queue.enqueueHot(jobId, hotAt).catch((error: unknown) => {
+        this.logger.warn(
+          { jobId, error: error instanceof Error ? error.message : String(error) },
+          'Could not enqueue the hot phase; the fire path will refresh quotes',
+        );
+      });
+    }
   }
 
   private resolveRunAt(input: CreateJobInput): Date {

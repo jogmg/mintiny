@@ -17,12 +17,14 @@ vi.mock('@mintiny/db', () => mocks);
 import {
   appendJobEvent,
   claimJob,
+  clearPrewarmedQuotes,
   createJobRecord,
   getOwnedJob,
   JOB_CLAIM_TTL_MS,
   listOwnedJobs,
   refreshJobClaim,
   releaseJobClaim,
+  setPrewarmedQuotes,
   transitionJob,
 } from './job-store';
 
@@ -178,7 +180,7 @@ describe('job store', () => {
     expect(mocks.Job.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         _id: 'job_1',
-        status: { $in: ['queued', 'scheduled', 'warming'] },
+        status: { $in: ['queued', 'scheduled', 'warming', 'waiting', 'hot'] },
       }),
       {
         $set: {
@@ -220,5 +222,39 @@ describe('job store', () => {
     mocks.Job.updateOne.mockResolvedValue({ matchedCount: 0 });
 
     await expect(refreshJobClaim('job_1', 'dispatcher_1')).resolves.toBe(false);
+  });
+
+  it('stores prewarmed quotes only while the claim is held', async () => {
+    const now = new Date('2026-12-09T12:00:00Z');
+    const quotes = [
+      {
+        walletId: 'wallet_1',
+        quoteId: 'quote_1',
+        expiresAt: new Date('2026-12-09T12:01:30Z'),
+      },
+    ];
+    mocks.Job.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+    await expect(setPrewarmedQuotes('job_1', 'dispatcher_1', quotes, now)).resolves.toBe(true);
+
+    expect(mocks.Job.updateOne).toHaveBeenCalledWith(
+      { _id: 'job_1', claimedBy: 'dispatcher_1' },
+      { $set: { prewarmedQuotes: quotes, prewarmedAt: now } },
+    );
+  });
+
+  it('reports a lost claim when prewarmed quotes cannot be stored', async () => {
+    mocks.Job.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+    await expect(setPrewarmedQuotes('job_1', 'dispatcher_1', [])).resolves.toBe(false);
+  });
+
+  it('clears prewarmed quotes once the job has fired', async () => {
+    await clearPrewarmedQuotes('job_1');
+
+    expect(mocks.Job.updateOne).toHaveBeenCalledWith(
+      { _id: 'job_1' },
+      { $unset: { prewarmedQuotes: '', prewarmedAt: '' } },
+    );
   });
 });
