@@ -40,6 +40,11 @@ export class SchedulerSweeper {
     const candidates = await Job.find({
       status: { $in: ['queued', 'scheduled', 'warming'] },
       runAt: { $lt: cutoff },
+      $or: [
+        { claimExpiresAt: { $exists: false } },
+        { claimExpiresAt: null },
+        { claimExpiresAt: { $lte: now } },
+      ],
     })
       .limit(MAX_SWEEP_JOBS)
       .lean<JobDoc[]>();
@@ -47,7 +52,15 @@ export class SchedulerSweeper {
     let expired = 0;
     for (const job of candidates) {
       const updated = await Job.findOneAndUpdate(
-        { _id: job._id, status: job.status },
+        {
+          _id: job._id,
+          status: job.status,
+          $or: [
+            { claimExpiresAt: { $exists: false } },
+            { claimExpiresAt: null },
+            { claimExpiresAt: { $lte: now } },
+          ],
+        },
         {
           $set: {
             status: 'expired',
@@ -56,6 +69,7 @@ export class SchedulerSweeper {
             finishedAt: now,
           },
           $inc: { eventSeq: 1 },
+          $unset: { claimedBy: '', claimExpiresAt: '' },
         },
         { new: true },
       ).lean<JobDoc>();
@@ -99,6 +113,11 @@ export class SchedulerSweeper {
     const due = await Job.find({
       status: { $in: ['queued', 'scheduled'] },
       runAt: { $lte: horizon },
+      $or: [
+        { claimExpiresAt: { $exists: false } },
+        { claimExpiresAt: null },
+        { claimExpiresAt: { $lte: now } },
+      ],
     })
       .sort({ runAt: 1 })
       .limit(MAX_SWEEP_JOBS)

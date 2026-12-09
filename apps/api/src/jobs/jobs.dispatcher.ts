@@ -5,6 +5,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { createRedis, createWorker, QUEUES } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
 import type { JobDoc } from '@mintiny/db';
@@ -13,7 +14,7 @@ import { ENV } from '../config/env';
 import { MintsService, type MintBatchItem } from '../mints/mints.service';
 import type { CreateQuoteInput } from '../mints/mints.schemas';
 import { NotificationsService } from '../notifications/notifications.service';
-import { getJob, transitionJob } from './job-store';
+import { claimJob, getJob, refreshJobClaim, releaseJobClaim, transitionJob } from './job-store';
 
 interface WalletFailure {
   walletId: string;
@@ -36,6 +37,7 @@ interface DispatchResult {
 export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger('JobsDispatcher');
   private readonly connection: ReturnType<typeof createRedis>;
+  private readonly ownerId = randomUUID();
   private worker?: ReturnType<typeof createWorker>;
 
   constructor(
@@ -65,11 +67,24 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   async dispatch(jobId: string): Promise<DispatchResult> {
     if (!jobId) return { ok: false, skipped: 'missing-id' };
 
-    const job = await getJob(jobId);
-    if (!job) return { ok: false, skipped: 'not-found' };
-    if (isTerminal(job.status)) return { ok: true, skipped: 'terminal' };
-    if (job.status !== 'queued' && job.status !== 'scheduled' && job.status !== 'warming') {
-      return { ok: true, skipped: job.status };
+    const existing = await getJob(jobId);
+    if (!existing) return { ok: false, skipped: 'not-found' };
+    if (isTerminal(existing.status)) return { ok: true, skipped: 'terminal' };
+    if (
+      existing.status !== 'queued' &&
+      existing.status !== 'scheduled' &&
+      existing.status !== 'warming'
+    ) {
+      return { ok: true, skipped: existing.status };
+    }
+
+    // The atomic claim is the leader lock: a duplicate delayed entry, a sweeper
+    // re-enqueue, or a second dispatcher cannot start the same job twice.
+    const job = await claimJob(jobId, this.ownerId);
+    if (!job) {
+      const current = await getJob(jobId);
+      if (!current) return { ok: false, skipped: 'not-found' };
+      return { ok: true, skipped: isTerminal(current.status) ? 'terminal' : 'claimed' };
     }
 
     try {
@@ -108,6 +123,10 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
         }
       }
 
+      if (quoteIds.length > 0) {
+        // Keep the claim alive across a long multi-wallet build phase.
+        await refreshJobClaim(jobId, this.ownerId).catch(() => false);
+      }
       const results = quoteIds.length ? await this.mints.executeQuotes(job.userId, quoteIds) : [];
 
       const confirming = await transitionJob(jobId, 'confirming', {
@@ -133,6 +152,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
           data,
         });
         await this.notifications.publishJob(succeeded, 'succeeded', 'All wallets minted', data);
+        await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
         return { ok: true, status: 'succeeded' };
       }
 
@@ -145,6 +165,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
           patch: { errorCode: 'PARTIAL_MINT', errorMessage: 'Some wallets failed to mint' },
         });
         await this.notifications.publishJob(partial, 'partial', 'Some wallets minted', data);
+        await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
         return { ok: true, status: 'partial' };
       }
 
@@ -169,6 +190,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
         firstFailure?.message ?? 'No wallet minted',
         data,
       );
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
       return { ok: true, status: 'failed' };
     } catch (error) {
       await this.fail(jobId, error);
@@ -179,6 +201,10 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   private async fail(jobId: string, error: unknown): Promise<void> {
     const current = await getJob(jobId);
     if (!current || isTerminal(current.status) || !canTransition(current.status, 'failed')) {
+      return;
+    }
+    if (current.claimedBy && current.claimedBy !== this.ownerId) {
+      this.logger.warn({ jobId }, 'Skipping failure for a job claimed by another dispatcher');
       return;
     }
     const safe =
@@ -195,6 +221,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       patch: { errorCode: safe.code, errorMessage: safe.message },
     });
     await this.notifications.publishJob(failed, 'failed', safe.message);
+    await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
   }
 
   private walletFailure(walletId: string, error: unknown): WalletFailure {

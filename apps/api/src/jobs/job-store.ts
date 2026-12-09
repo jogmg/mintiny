@@ -92,6 +92,61 @@ export async function getOwnedJob(userId: string, jobId: string): Promise<JobDoc
   return job;
 }
 
+/** How long a dispatcher owns a job before another dispatcher may claim it. */
+export const JOB_CLAIM_TTL_MS = 15 * 60_000;
+
+/**
+ * Atomically claim a pre-send job. Returns `null` when another dispatcher holds
+ * a live claim or the job already left the pre-send states, so concurrent
+ * dispatchers and the sweeper cannot double-fire the same job.
+ */
+export async function claimJob(
+  jobId: string,
+  owner: string,
+  now: Date = new Date(),
+): Promise<JobDoc | null> {
+  return Job.findOneAndUpdate(
+    {
+      _id: jobId,
+      status: { $in: ['queued', 'scheduled', 'warming'] },
+      $or: [
+        { claimExpiresAt: { $exists: false } },
+        { claimExpiresAt: null },
+        { claimExpiresAt: { $lte: now } },
+      ],
+    },
+    {
+      $set: { claimedBy: owner, claimExpiresAt: new Date(now.getTime() + JOB_CLAIM_TTL_MS) },
+      $inc: { attempts: 1 },
+    },
+    { new: true },
+  ).lean<JobDoc>();
+}
+
+/**
+ * Extend a held claim so a long quote/build phase cannot be stolen by another
+ * dispatcher or expired by the sweeper.
+ */
+export async function refreshJobClaim(
+  jobId: string,
+  owner: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const result = await Job.updateOne(
+    { _id: jobId, claimedBy: owner },
+    { $set: { claimExpiresAt: new Date(now.getTime() + JOB_CLAIM_TTL_MS) } },
+  );
+  return result.matchedCount > 0;
+}
+
+/** Drop a claim once the job is terminal so the fields do not linger. */
+export async function releaseJobClaim(jobId: string, owner: string): Promise<void> {
+  await Job.updateOne(
+    { _id: jobId, claimedBy: owner },
+    { $unset: { claimedBy: '', claimExpiresAt: '' } },
+  );
+}
+
 export async function listOwnedJobs(
   userId: string,
   filters: { status?: JobStatus; limit: number },

@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@mintiny/core';
 
-const store = vi.hoisted(() => ({ getJob: vi.fn(), transitionJob: vi.fn() }));
+const store = vi.hoisted(() => ({
+  getJob: vi.fn(),
+  claimJob: vi.fn(),
+  refreshJobClaim: vi.fn(),
+  releaseJobClaim: vi.fn(),
+  transitionJob: vi.fn(),
+}));
 
 const events = vi.hoisted(() => ({
   createRedis: vi.fn(() => ({ disconnect: vi.fn() })),
@@ -50,6 +56,9 @@ function setup(jobOverrides: Record<string, unknown> = {}) {
     notifications as never,
   );
   store.getJob.mockResolvedValue(job(jobOverrides));
+  store.claimJob.mockImplementation(async () => job(jobOverrides));
+  store.refreshJobClaim.mockResolvedValue(true);
+  store.releaseJobClaim.mockResolvedValue(undefined);
   const transitions: string[] = [];
   store.transitionJob.mockImplementation(async (_id: string, to: string) => {
     transitions.push(to);
@@ -94,6 +103,36 @@ describe('JobsDispatcher', () => {
     expect(await dispatcher.dispatch('job_1')).toEqual({ ok: true, skipped: 'confirming' });
   });
 
+  it('skips a job another dispatcher currently owns', async () => {
+    const { dispatcher, transitions } = setup();
+    store.claimJob.mockResolvedValue(null);
+    store.getJob.mockResolvedValue(job({ status: 'scheduled', claimedBy: 'dispatcher_2' }));
+
+    expect(await dispatcher.dispatch('job_1')).toEqual({ ok: true, skipped: 'claimed' });
+    expect(transitions).toEqual([]);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+  });
+
+  it('skips a job that finished while the claim was attempted', async () => {
+    const { dispatcher } = setup();
+    store.claimJob.mockResolvedValue(null);
+    store.getJob.mockResolvedValue(job({ status: 'cancelled' }));
+
+    expect(await dispatcher.dispatch('job_1')).toEqual({ ok: true, skipped: 'terminal' });
+  });
+
+  it('does not fail a job that another dispatcher has claimed', async () => {
+    const { dispatcher } = setup();
+    store.transitionJob.mockRejectedValue(new Error('database unavailable'));
+    store.getJob.mockResolvedValue(job({ status: 'warming', claimedBy: 'dispatcher_2' }));
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: false, status: 'failed' });
+    expect(store.transitionJob).toHaveBeenCalledTimes(1);
+    expect(notifications.publishJob).not.toHaveBeenCalled();
+  });
+
   it('runs a job end to end and marks it succeeded when every wallet confirms', async () => {
     const { dispatcher, transitions } = setup();
     mints.createQuote.mockResolvedValue({ quoteId: 'quote_1' });
@@ -114,6 +153,7 @@ describe('JobsDispatcher', () => {
     const result = await dispatcher.dispatch('job_1');
 
     expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(store.claimJob).toHaveBeenCalledWith('job_1', expect.any(String));
     expect(transitions).toEqual(['warming', 'firing', 'confirming', 'succeeded']);
     expect(mints.createQuote).toHaveBeenCalledWith(
       'user_1',

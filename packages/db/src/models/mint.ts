@@ -136,6 +136,8 @@ export interface JobDoc {
   priority: number;
   attempts: number;
   eventSeq: number;
+  claimedBy?: string;
+  claimExpiresAt?: Date;
   origin: 'web' | 'discord' | 'telegram' | 'api';
   originRef?: string;
   retryOf?: string;
@@ -201,6 +203,8 @@ const JobSchema = new Schema<JobDoc>(
     priority: { type: Number, default: 0 },
     attempts: { type: Number, default: 0 },
     eventSeq: { type: Number, default: 0 },
+    claimedBy: String,
+    claimExpiresAt: Date,
     origin: { type: String, enum: ['web', 'discord', 'telegram', 'api'], required: true },
     originRef: String,
     retryOf: String,
@@ -214,6 +218,7 @@ const JobSchema = new Schema<JobDoc>(
 );
 
 JobSchema.index({ status: 1, runAt: 1 });
+JobSchema.index({ status: 1, claimExpiresAt: 1 });
 JobSchema.index({ userId: 1, createdAt: -1 });
 JobSchema.index({ dropId: 1 });
 JobSchema.index({ retryOf: 1 }, { sparse: true });

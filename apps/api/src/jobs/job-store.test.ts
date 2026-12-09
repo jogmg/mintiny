@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     findOne: vi.fn(),
     find: vi.fn(),
     findOneAndUpdate: vi.fn(),
+    updateOne: vi.fn(),
   },
   JobEvent: { create: vi.fn(), find: vi.fn() },
 }));
@@ -15,9 +16,13 @@ vi.mock('@mintiny/db', () => mocks);
 
 import {
   appendJobEvent,
+  claimJob,
   createJobRecord,
   getOwnedJob,
+  JOB_CLAIM_TTL_MS,
   listOwnedJobs,
+  refreshJobClaim,
+  releaseJobClaim,
   transitionJob,
 } from './job-store';
 
@@ -161,5 +166,59 @@ describe('job store', () => {
 
     await expect(getOwnedJob('user_1', 'job_1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(mocks.Job.findOne).toHaveBeenCalledWith({ _id: 'job_1', userId: 'user_1' });
+  });
+
+  it('claims a pre-send job with an expiring owner lease', async () => {
+    const now = new Date('2026-12-09T12:00:00Z');
+    mocks.Job.findOneAndUpdate.mockReturnValue(leanChain(job({ claimedBy: 'dispatcher_1' })));
+
+    const claimed = await claimJob('job_1', 'dispatcher_1', now);
+
+    expect(claimed?.claimedBy).toBe('dispatcher_1');
+    expect(mocks.Job.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        _id: 'job_1',
+        status: { $in: ['queued', 'scheduled', 'warming'] },
+      }),
+      {
+        $set: {
+          claimedBy: 'dispatcher_1',
+          claimExpiresAt: new Date(now.getTime() + JOB_CLAIM_TTL_MS),
+        },
+        $inc: { attempts: 1 },
+      },
+      { new: true },
+    );
+  });
+
+  it('returns null when another dispatcher already owns the job', async () => {
+    mocks.Job.findOneAndUpdate.mockReturnValue(leanChain(null));
+
+    await expect(claimJob('job_1', 'dispatcher_2')).resolves.toBeNull();
+  });
+
+  it('refreshes a held claim and releases it by owner', async () => {
+    mocks.Job.updateOne
+      .mockResolvedValueOnce({ matchedCount: 1 })
+      .mockResolvedValueOnce({ matchedCount: 1 });
+
+    await expect(refreshJobClaim('job_1', 'dispatcher_1')).resolves.toBe(true);
+    expect(mocks.Job.updateOne).toHaveBeenNthCalledWith(
+      1,
+      { _id: 'job_1', claimedBy: 'dispatcher_1' },
+      { $set: { claimExpiresAt: expect.any(Date) } },
+    );
+
+    await releaseJobClaim('job_1', 'dispatcher_1');
+    expect(mocks.Job.updateOne).toHaveBeenLastCalledWith(
+      { _id: 'job_1', claimedBy: 'dispatcher_1' },
+      { $unset: { claimedBy: '', claimExpiresAt: '' } },
+    );
+  });
+
+  it('reports a lost claim when the job is no longer owned', async () => {
+    mocks.Job.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+    await expect(refreshJobClaim('job_1', 'dispatcher_1')).resolves.toBe(false);
   });
 });
