@@ -25,9 +25,9 @@ export default function ConnectPage() {
               Prove the wallet, not a password
             </h1>
             <p className="text-muted mt-4 max-w-2xl leading-relaxed">
-              Mintiny uses Sign-In with Ethereum (EIP-4361). Your wallet signs a domain-bound message;
-              the API verifies it, creates a session, and sets host-only cookies. No email, no
-              password, and no private key ever reaches the server.
+              Mintiny uses Sign-In with Ethereum (EIP-4361). Your wallet signs a domain-bound
+              message; the API verifies it, creates a session, and sets host-only cookies. No email,
+              no password, and no private key ever reaches the server.
             </p>
 
             <div className="mt-8">
@@ -59,12 +59,12 @@ export default function ConnectPage() {
               <h2 className="text-sm font-semibold">Custody, clearly</h2>
               <ul className="text-muted mt-3 space-y-2 text-sm leading-relaxed">
                 <li>
-                  <strong className="text-ink">Mint now</strong> can use your external wallet. Mintiny
-                  never holds the key.
+                  <strong className="text-ink">Mint now</strong> can use your external wallet.
+                  Mintiny never holds the key.
                 </li>
                 <li>
-                  <strong className="text-ink">Scheduled jobs</strong> need a vault wallet because the
-                  bot cannot ask you to sign at 3 a.m.
+                  <strong className="text-ink">Scheduled jobs</strong> need a vault wallet because
+                  the bot cannot ask you to sign at 3 a.m.
                 </li>
                 <li>
                   <strong className="text-ink">Chat is never key material.</strong> Bots reject and
@@ -75,8 +75,8 @@ export default function ConnectPage() {
 
             <div className="border-line rounded-xl border border-dashed p-5">
               <p className="text-muted text-xs leading-relaxed">
-                This Phase 0 build exercises the full sign-in path. Drop resolution, quotes, and mint
-                execution arrive in later phases; the API contract is already versioned at{' '}
+                This Phase 0 build exercises the full sign-in path. Drop resolution, quotes, and
+                mint execution arrive in later phases; the API contract is already versioned at{' '}
                 <code className="text-ink">/v1</code>.
               </p>
             </div>

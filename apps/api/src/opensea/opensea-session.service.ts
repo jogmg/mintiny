@@ -299,10 +299,7 @@ export class OpenSeaSessionService {
     const sealed = await this.redis.get(sessionKey(address)).catch(() => null);
     if (!sealed) return null;
     try {
-      const plaintext = await this.secretCipher().decrypt(
-        sealed,
-        `opensea-siwe:${address}`,
-      );
+      const plaintext = await this.secretCipher().decrypt(sealed, `opensea-siwe:${address}`);
       return JSON.parse(plaintext) as StoredSession;
     } catch (error) {
       this.logger.warn('Could not decrypt an OpenSea session', { address, error: String(error) });
@@ -319,11 +316,9 @@ export class OpenSeaSessionService {
         `opensea-siwe:${session.address}`,
       );
     } catch (error) {
-      throw new AppError(
-        'DEPENDENCY_UNAVAILABLE',
-        'OpenSea session storage is not configured',
-        { cause: error },
-      );
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'OpenSea session storage is not configured', {
+        cause: error,
+      });
     }
     const ttl = session.scopedTokenExpiresAt
       ? Math.max(60, Math.floor((Date.parse(session.scopedTokenExpiresAt) - Date.now()) / 1000))

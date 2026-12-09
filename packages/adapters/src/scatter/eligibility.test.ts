@@ -56,7 +56,10 @@ describe('Scatter eligible lists', () => {
 
   it('selects the cheapest returned list', () => {
     const resolution = resolveScatterEligibleWallet(
-      [list({ id: 'public', name: 'Public', token_price: '0.02' }), list({ id: 'vip', name: 'VIP', token_price: '0.0075' })],
+      [
+        list({ id: 'public', name: 'Public', token_price: '0.02' }),
+        list({ id: 'vip', name: 'VIP', token_price: '0.0075' }),
+      ],
       WALLET,
     );
 

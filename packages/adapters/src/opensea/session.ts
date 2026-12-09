@@ -285,10 +285,13 @@ export class OpenSeaSessionClient {
     for (let attempt = 1; attempt <= MAX_SCOPED_TOKEN_ATTEMPTS; attempt += 1) {
       response = await this.fetchImpl(`${this.apiUrl}/auth/tokens`, {
         method: 'POST',
-        headers: this.headers({
-          'content-type': 'application/json',
-          cookie: toCookieHeader(input.cookies),
-        }, false),
+        headers: this.headers(
+          {
+            'content-type': 'application/json',
+            cookie: toCookieHeader(input.cookies),
+          },
+          false,
+        ),
         body,
       });
       payload = await this.json(response);
@@ -436,8 +439,7 @@ export function resolveOpenSeaStageEligibility(
   }
 
   const mintsRemaining = safeCount(stage.mints_remaining);
-  const maxMintable =
-    mintsRemaining ?? safeCount(stage.max_total_mintable_by_wallet);
+  const maxMintable = mintsRemaining ?? safeCount(stage.max_total_mintable_by_wallet);
   const priceWei =
     typeof stage.price === 'string' && /^\d+$/.test(stage.price) ? stage.price : fallbackPriceWei;
 

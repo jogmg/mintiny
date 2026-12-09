@@ -256,9 +256,7 @@ export class ScatterAdapter implements MintAdapter {
             'Scatter requires multiple ERC-20 approvals, which this builder cannot yet prepare',
           );
         }
-        const value =
-          transaction.value ??
-          BigInt(args.stage.priceWei) * BigInt(args.quantity);
+        const value = transaction.value ?? BigInt(args.stage.priceWei) * BigInt(args.quantity);
         return {
           chainId: chainIdFor(args.collection.chain),
           to: transaction.to,
@@ -298,8 +296,7 @@ export class ScatterAdapter implements MintAdapter {
     if (/allowance|erc-?20|transfer amount exceeds balance/i.test(text)) {
       return {
         code: 'SIMULATION_REVERTED',
-        message:
-          'The wallet has not approved the required ERC-20 amount for this mint.',
+        message: 'The wallet has not approved the required ERC-20 amount for this mint.',
         retryable: false,
       };
     }
@@ -430,10 +427,16 @@ function parseApproval(
   const record = value as Record<string, unknown>;
   const token = firstAddress(record, ['token', 'address', 'contract', 'tokenAddress', 'erc20']);
   if (!token) return undefined;
-  const spender =
-    firstAddress(record, ['spender', 'to', 'operator', 'target']) ?? defaultSpender;
+  const spender = firstAddress(record, ['spender', 'to', 'operator', 'target']) ?? defaultSpender;
   const amount = parseInteger(
-    firstPresent(record, ['amount', 'value', 'quantity', 'requiredAmount', 'allowance', 'minAmount']),
+    firstPresent(record, [
+      'amount',
+      'value',
+      'quantity',
+      'requiredAmount',
+      'allowance',
+      'minAmount',
+    ]),
     'approval amount',
   );
   if (amount === undefined) return undefined;
@@ -441,10 +444,7 @@ function parseApproval(
   return { token, spender, amount };
 }
 
-function firstAddress(
-  record: Record<string, unknown>,
-  keys: string[],
-): `0x${string}` | undefined {
+function firstAddress(record: Record<string, unknown>, keys: string[]): `0x${string}` | undefined {
   for (const key of keys) {
     const value = record[key];
     if (isAddress(value)) return value.toLowerCase() as `0x${string}`;
@@ -452,13 +452,9 @@ function firstAddress(
   return undefined;
 }
 
-function firstPresent(
-  record: Record<string, unknown>,
-  keys: string[],
-): unknown {
+function firstPresent(record: Record<string, unknown>, keys: string[]): unknown {
   for (const key of keys) {
     if (record[key] !== undefined) return record[key];
   }
   return undefined;
 }
-

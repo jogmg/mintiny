@@ -221,13 +221,10 @@ export class SeadropAdapter implements MintAdapter {
       const params = mintParamsObject(entry.mintParams);
       const dropStats = (args.drop.raw as { stats?: { maxSupply?: bigint | string } } | undefined)
         ?.stats;
-      const stageSupply =
-        toBigInt(args.stage.supply) ?? toBigInt(dropStats?.maxSupply) ?? 0n;
+      const stageSupply = toBigInt(args.stage.supply) ?? toBigInt(dropStats?.maxSupply) ?? 0n;
 
       const mintPrice =
-        toBigInt(params?.mintPrice) ??
-        toBigInt(entry.mintPrice) ??
-        publicDrop.mintPrice;
+        toBigInt(params?.mintPrice) ?? toBigInt(entry.mintPrice) ?? publicDrop.mintPrice;
       const maxMintable =
         toBigInt(params?.maxTotalMintableByWallet) ??
         toBigInt(entry.maxMintable) ??
@@ -236,8 +233,7 @@ export class SeadropAdapter implements MintAdapter {
         toBigInt(params?.startTime) ?? BigInt(stageStartTime ?? publicDrop.startTime);
       const endTime = toBigInt(params?.endTime) ?? BigInt(stageEndTime ?? publicDrop.endTime);
       const dropStageIndex = toBigInt(params?.dropStageIndex) ?? BigInt(args.stage.index);
-      const maxTokenSupplyForStage =
-        toBigInt(params?.maxTokenSupplyForStage) ?? stageSupply;
+      const maxTokenSupplyForStage = toBigInt(params?.maxTokenSupplyForStage) ?? stageSupply;
       const feeBps = toBigInt(params?.feeBps) ?? BigInt(publicDrop.feeBps);
       const restrictFeeRecipients =
         toBoolean(params?.restrictFeeRecipients) ?? publicDrop.restrictFeeRecipients;

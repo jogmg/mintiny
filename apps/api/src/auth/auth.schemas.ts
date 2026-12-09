@@ -1,9 +1,7 @@
 import { z } from 'zod';
 
 export const nonceSchema = z.object({
-  address: z
-    .string()
-    .regex(/^0x[a-fA-F0-9]{40}$/, 'A valid EVM address is required'),
+  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/, 'A valid EVM address is required'),
 });
 
 export const verifySchema = z.object({

@@ -34,27 +34,24 @@ describe('ScatterAdapter', () => {
 
     const drop = await adapter.fetchDrop(
       collection!,
-      ctx(
-        {},
-        [
-          {
-            id: 'public-list',
-            name: 'Public',
-            token_price: '0.01',
-            decimals: 18,
-            wallet_limit: 4294967295,
-            start_time: '2026-01-01T00:00:00.000Z',
-          },
-          {
-            id: 'vip-list',
-            name: 'VIP',
-            token_price: '0.0075',
-            decimals: 18,
-            wallet_limit: 2,
-            start_time: '2026-01-02T00:00:00.000Z',
-          },
-        ],
-      ),
+      ctx({}, [
+        {
+          id: 'public-list',
+          name: 'Public',
+          token_price: '0.01',
+          decimals: 18,
+          wallet_limit: 4294967295,
+          start_time: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'vip-list',
+          name: 'VIP',
+          token_price: '0.0075',
+          decimals: 18,
+          wallet_limit: 2,
+          start_time: '2026-01-02T00:00:00.000Z',
+        },
+      ]),
     );
 
     expect(drop.stages).toHaveLength(2);

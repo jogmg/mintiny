@@ -3,10 +3,7 @@ import { OpenSeaSessionClient } from '@mintiny/adapters';
 import type { Env } from '@mintiny/config';
 import { AuthModule } from '../auth/auth.module';
 import { ENV } from '../config/env';
-import {
-  OPENSEA_SESSION_CLIENT,
-  OpenSeaSessionService,
-} from './opensea-session.service';
+import { OPENSEA_SESSION_CLIENT, OpenSeaSessionService } from './opensea-session.service';
 import { OpenSeaSessionController } from './opensea-session.controller';
 
 @Module({

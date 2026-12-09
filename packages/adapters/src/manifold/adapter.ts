@@ -78,10 +78,7 @@ export class ManifoldAdapter implements MintAdapter {
     const probe =
       persistedProbe(args.stage.raw) ??
       persistedProbe(args.drop.raw) ??
-      (await probeGenericDrop(
-        args.ctx.getReader(args.collection.chain),
-        args.collection.contract,
-      ));
+      (await probeGenericDrop(args.ctx.getReader(args.collection.chain), args.collection.contract));
     if (!probe.signature) throw new Error('No verified Manifold claim mint function is available');
 
     const prepared = await new GenericAdapter().buildMint({

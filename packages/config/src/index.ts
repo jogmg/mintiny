@@ -1,11 +1,4 @@
-export {
-  envSchema,
-  parseEnv,
-  loadEnv,
-  isProduction,
-  type Env,
-  type EnvParseOptions,
-} from './env';
+export { envSchema, parseEnv, loadEnv, isProduction, type Env, type EnvParseOptions } from './env';
 export {
   trimTrailingSlash,
   joinUrl,

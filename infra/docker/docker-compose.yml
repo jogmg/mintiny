@@ -1,16 +1,17 @@
 services:
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
-    ports: ["6379:6379"]
-    volumes: ["redisdata:/data"]
+    command: ['redis-server', '--appendonly', 'yes']
+    ports: ['6379:6379']
+    volumes: ['redisdata:/data']
 
   # Optional fork node: `docker compose --profile fork up -d`
   anvil:
     image: ghcr.io/foundry-rs/foundry:latest
-    profiles: ["fork"]
-    entrypoint: ["anvil", "--host", "0.0.0.0", "--fork-url", "${FORK_RPC_URL:-https://eth.llamarpc.com}"]
-    ports: ["8545:8545"]
+    profiles: ['fork']
+    entrypoint:
+      ['anvil', '--host', '0.0.0.0', '--fork-url', '${FORK_RPC_URL:-https://eth.llamarpc.com}']
+    ports: ['8545:8545']
 
 volumes:
   redisdata:

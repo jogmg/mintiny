@@ -10,7 +10,11 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "migrations", "migrate-mongo-config.js"],
+  "files": [
+    "dist",
+    "migrations",
+    "migrate-mongo-config.js"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

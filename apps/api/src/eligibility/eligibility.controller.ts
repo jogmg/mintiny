@@ -1,8 +1,8 @@
-import { Controller, Param, Post, Body, UseGuards, Res } from '@nestjs/common';
+import { Body, Controller, Param, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthGuard } from '../auth/auth.guard';
-import { CurrentUser } from '../common/decorators';
 import type { AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators';
 import { parseInput } from '../common/zod';
 import { eligibilityCheckSchema, eligibilityDropParamsSchema } from './eligibility.schemas';
 import { EligibilityService } from './eligibility.service';
@@ -13,11 +13,7 @@ export class EligibilityController {
   constructor(private readonly eligibility: EligibilityService) {}
 
   @Post(':dropId/eligibility')
-  async check(
-    @Param() params: unknown,
-    @Body() body: unknown,
-    @CurrentUser() user: AuthUser,
-  ) {
+  async check(@Param() params: unknown, @Body() body: unknown, @CurrentUser() user: AuthUser) {
     const { dropId } = parseInput(eligibilityDropParamsSchema, params);
     const input = parseInput(eligibilityCheckSchema, body ?? {});
     const wallets = input.wallets?.map((wallet) => wallet.toLowerCase()) as

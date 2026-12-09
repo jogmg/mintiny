@@ -172,9 +172,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
         </p>
       ) : null}
 
-      {session?.error ? (
-        <p className="mt-3 text-sm text-danger">{session.error.message}</p>
-      ) : null}
+      {session?.error ? <p className="mt-3 text-sm text-danger">{session.error.message}</p> : null}
       {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
 
       {data ? (

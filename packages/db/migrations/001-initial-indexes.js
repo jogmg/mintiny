@@ -64,14 +64,8 @@ const indexes = {
     { key: { family: 1 } },
     { key: { expiresAt: 1 }, options: { expireAfterSeconds: 0 } },
   ],
-  api_keys: [
-    { key: { keyHash: 1 }, options: { unique: true } },
-    { key: { userId: 1 } },
-  ],
-  notifications: [
-    { key: { status: 1, createdAt: 1 } },
-    { key: { userId: 1, createdAt: -1 } },
-  ],
+  api_keys: [{ key: { keyHash: 1 }, options: { unique: true } }, { key: { userId: 1 } }],
+  notifications: [{ key: { status: 1, createdAt: 1 } }, { key: { userId: 1, createdAt: -1 } }],
   audit_logs: [
     { key: { actorId: 1, createdAt: -1 } },
     { key: { action: 1, createdAt: -1 } },

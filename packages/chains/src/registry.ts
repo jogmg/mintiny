@@ -34,7 +34,9 @@ export const CHAINS = {
     name: 'OP Mainnet',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     rpcUrls: { default: { http: ['https://mainnet.optimism.io'] } },
-    blockExplorers: { default: { name: 'Optimism Explorer', url: 'https://optimistic.etherscan.io' } },
+    blockExplorers: {
+      default: { name: 'Optimism Explorer', url: 'https://optimistic.etherscan.io' },
+    },
   }),
   zora: defineChain({
     id: 7777777,

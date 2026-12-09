@@ -73,7 +73,9 @@ describe('OpenSea cookie jar', () => {
 
 describe('OpenSeaSessionClient', () => {
   it('requests a nonce and captures the Cloudflare cookie', async () => {
-    const fetch = vi.fn(async () => response({ nonce: 'n-1' }, { cookies: ['__cf_bm=cf; Path=/'] }));
+    const fetch = vi.fn(async () =>
+      response({ nonce: 'n-1' }, { cookies: ['__cf_bm=cf; Path=/'] }),
+    );
 
     const result = await client(fetch as unknown as typeof globalThis.fetch).requestNonce();
 
@@ -164,7 +166,9 @@ describe('OpenSeaSessionClient', () => {
           expiresAt: '2027-01-06T12:00:00Z',
         }),
       )
-      .mockResolvedValueOnce(response({ accessToken: 'jwt', expiresIn: 43200, tokenType: 'Bearer' }));
+      .mockResolvedValueOnce(
+        response({ accessToken: 'jwt', expiresIn: 43200, tokenType: 'Bearer' }),
+      );
 
     const instance = client(fetch as unknown as typeof globalThis.fetch);
     const pat = await instance.createScopedToken({ cookies: { access_token: 'session' } });
@@ -198,7 +202,9 @@ describe('OpenSeaSessionClient', () => {
   });
 
   it('maps 401 from eligibility to a session-expired error', async () => {
-    const fetch = vi.fn(async () => response({ errors: ['Invalid or expired token'] }, { status: 401 }));
+    const fetch = vi.fn(async () =>
+      response({ errors: ['Invalid or expired token'] }, { status: 401 }),
+    );
 
     await expect(
       client(fetch as unknown as typeof globalThis.fetch).getDropEligibility('a-drop', 'jwt'),
@@ -260,8 +266,9 @@ describe('OpenSea eligibility mapping', () => {
         'stage-1',
       ),
     ).toMatchObject({ found: true, eligible: false });
-    expect(
-      resolveOpenSeaStageEligibility({ stages: [] }, 'missing'),
-    ).toMatchObject({ found: false, eligible: false });
+    expect(resolveOpenSeaStageEligibility({ stages: [] }, 'missing')).toMatchObject({
+      found: false,
+      eligible: false,
+    });
   });
 });

@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CHAIN_KEYS,
-  CHAIN_REGISTRY,
-  explorerTxUrl,
-  isChainKey,
-  resolveRpcUrl,
-} from './registry';
+import { CHAIN_KEYS, CHAIN_REGISTRY, explorerTxUrl, isChainKey, resolveRpcUrl } from './registry';
 
 describe('chain registry', () => {
   it('registers eleven chains', () => {

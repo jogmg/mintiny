@@ -135,10 +135,7 @@ export class OpenSeaAdapter implements MintAdapter {
     throw new Error('OpenSea mint is not available for this contract');
   }
 
-  private async delegate(
-    args: MintBuildArgs,
-    adapter: MintAdapter,
-  ): Promise<PreparedMint | null> {
+  private async delegate(args: MintBuildArgs, adapter: MintAdapter): Promise<PreparedMint | null> {
     if (!adapter.buildMint) return null;
 
     const hint: TargetHint = {

@@ -19,8 +19,7 @@ import { readGenericMetadata, probeGenericDrop } from '../generic/probe';
  * across supported chains (verified on Base); the strategy is only valid for
  * Zora 1155 collections that registered it as a minter.
  */
-const ZORA_FIXED_PRICE_SALE_STRATEGY =
-  '0x04E2516A2c207E84a1839755675dfd8eF6302F0a' as const;
+const ZORA_FIXED_PRICE_SALE_STRATEGY = '0x04E2516A2c207E84a1839755675dfd8eF6302F0a' as const;
 
 /**
  * `MINT_FEE` is an immutable constant in `ZoraCreator1155Impl` (0.000111 ETH
@@ -328,8 +327,7 @@ function parseSale(value: unknown): ZoraSaleConfig | undefined {
   }
 
   const fundsRecipient =
-    typeof record.fundsRecipient === 'string' &&
-    /^0x[0-9a-fA-F]{40}$/.test(record.fundsRecipient)
+    typeof record.fundsRecipient === 'string' && /^0x[0-9a-fA-F]{40}$/.test(record.fundsRecipient)
       ? (record.fundsRecipient.toLowerCase() as `0x${string}`)
       : undefined;
 

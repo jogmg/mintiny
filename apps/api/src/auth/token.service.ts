@@ -24,12 +24,7 @@ export class TokenService {
     });
   }
 
-  signRefresh(payload: {
-    sub: string;
-    sid: string;
-    address: string;
-    family: string;
-  }): string {
+  signRefresh(payload: { sub: string; sid: string; address: string; family: string }): string {
     return jwt.sign({ ...payload, typ: 'refresh' }, this.env.JWT_REFRESH_SECRET, {
       expiresIn: expiresIn(this.env.REFRESH_TOKEN_TTL),
       issuer: ISSUER,

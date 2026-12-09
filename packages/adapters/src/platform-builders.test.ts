@@ -589,10 +589,7 @@ function fakeAdapter(
     prepared?: PreparedMint;
   } = {},
 ): FakeAdapter {
-  const resolved =
-    options.resolved === undefined
-      ? collection(platform)
-      : options.resolved;
+  const resolved = options.resolved === undefined ? collection(platform) : options.resolved;
   const normalized =
     options.drop === undefined
       ? drop(platform, {
