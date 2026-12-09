@@ -13,6 +13,7 @@ import { OpenSeaModule } from './opensea/opensea.module';
 import { RedisModule } from './redis/redis.module';
 import { MintsModule } from './mints/mints.module';
 import { JobsModule } from './jobs/jobs.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
@@ -49,6 +50,7 @@ import { WalletsModule } from './wallets/wallets.module';
     OpenSeaModule,
     MintsModule,
     JobsModule,
+    NotificationsModule,
     WalletsModule,
   ],
 })

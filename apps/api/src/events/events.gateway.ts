@@ -13,6 +13,7 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 const UNAUTHORIZED_CLOSE_CODE = 1008;
 
 interface ClientState {
+  userId: string;
   alive: boolean;
   heartbeat: NodeJS.Timeout;
 }
@@ -29,6 +30,7 @@ interface ClientState {
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(EventsGateway.name);
   private readonly clients = new WeakMap<WebSocket, ClientState>();
+  private readonly clientsByUser = new Map<string, Set<WebSocket>>();
 
   constructor(private readonly auth: AuthService) {}
 
@@ -50,11 +52,13 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (client.readyState !== WebSocket.OPEN) return;
 
     const state: ClientState = {
+      userId: user.userId,
       alive: true,
       heartbeat: setInterval(() => this.heartbeat(client), HEARTBEAT_INTERVAL_MS),
     };
     state.heartbeat.unref?.();
     this.clients.set(client, state);
+    this.addClient(user.userId, client);
 
     client.on('pong', () => {
       const current = this.clients.get(client);
@@ -76,6 +80,23 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleDisconnect(client: WebSocket): void {
     this.stopHeartbeat(client);
+  }
+
+  /**
+   * Publish a frame to every live socket owned by a user. Returns the number of
+   * sockets that are currently open for that user.
+   */
+  emitToUser(userId: string, payload: unknown): number {
+    const sockets = this.clientsByUser.get(userId);
+    if (!sockets) return 0;
+
+    let delivered = 0;
+    for (const client of sockets) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      this.send(client, payload);
+      delivered += 1;
+    }
+    return delivered;
   }
 
   private heartbeat(client: WebSocket): void {
@@ -130,6 +151,20 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!state) return;
     clearInterval(state.heartbeat);
     this.clients.delete(client);
+    this.removeClient(state.userId, client);
+  }
+
+  private addClient(userId: string, client: WebSocket): void {
+    const sockets = this.clientsByUser.get(userId) ?? new Set<WebSocket>();
+    sockets.add(client);
+    this.clientsByUser.set(userId, sockets);
+  }
+
+  private removeClient(userId: string, client: WebSocket): void {
+    const sockets = this.clientsByUser.get(userId);
+    if (!sockets) return;
+    sockets.delete(client);
+    if (sockets.size === 0) this.clientsByUser.delete(userId);
   }
 }
 

@@ -9,6 +9,7 @@ export interface NotificationDoc {
   payload?: unknown;
   status: string;
   attempts: number;
+  readAt?: Date;
   sentAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -23,6 +24,7 @@ const NotificationSchema = new Schema<NotificationDoc>(
     payload: Schema.Types.Mixed,
     status: { type: String, default: 'pending' },
     attempts: { type: Number, default: 0 },
+    readAt: Date,
     sentAt: Date,
   },
   { ...baseSchemaOptions, collection: 'notifications' },
@@ -30,6 +32,7 @@ const NotificationSchema = new Schema<NotificationDoc>(
 
 NotificationSchema.index({ status: 1, createdAt: 1 });
 NotificationSchema.index({ userId: 1, createdAt: -1 });
+NotificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
 
 export const Notification = defineModel<NotificationDoc>('Notification', NotificationSchema);
 

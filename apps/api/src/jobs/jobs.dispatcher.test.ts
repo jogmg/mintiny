@@ -10,10 +10,12 @@ const events = vi.hoisted(() => ({
 }));
 
 const mints = vi.hoisted(() => ({ createQuote: vi.fn(), executeQuotes: vi.fn() }));
+const notifications = vi.hoisted(() => ({ publishJob: vi.fn() }));
 
 vi.mock('./job-store', () => store);
 vi.mock('@mintiny/events', () => events);
 vi.mock('../mints/mints.service', () => ({ MintsService: class {} }));
+vi.mock('../notifications/notifications.service', () => ({ NotificationsService: class {} }));
 
 import { JobsDispatcher } from './jobs.dispatcher';
 
@@ -45,6 +47,7 @@ function setup(jobOverrides: Record<string, unknown> = {}) {
   const dispatcher = new JobsDispatcher(
     { REDIS_URL: 'redis://localhost:6379', MINT_CONCURRENCY: 1 } as never,
     mints as never,
+    notifications as never,
   );
   store.getJob.mockResolvedValue(job(jobOverrides));
   const transitions: string[] = [];
@@ -130,6 +133,12 @@ describe('JobsDispatcher', () => {
         type: 'job.succeeded',
         data: expect.objectContaining({ successes: 1, failures: 0 }),
       }),
+    );
+    expect(notifications.publishJob).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'succeeded' }),
+      'succeeded',
+      'All wallets minted',
+      expect.objectContaining({ successes: 1 }),
     );
   });
 

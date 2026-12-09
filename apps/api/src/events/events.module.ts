@@ -5,5 +5,6 @@ import { EventsGateway } from './events.gateway';
 @Module({
   imports: [AuthModule],
   providers: [EventsGateway],
+  exports: [EventsGateway],
 })
 export class EventsModule {}

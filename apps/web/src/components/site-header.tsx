@@ -21,6 +21,18 @@ export function SiteHeader() {
           </Link>
           <Link
             className="hover:text-ink hidden px-3 py-2 transition-colors sm:block"
+            href="/app/jobs"
+          >
+            Jobs
+          </Link>
+          <Link
+            className="hover:text-ink hidden px-3 py-2 transition-colors sm:block"
+            href="/app/notifications"
+          >
+            Notifications
+          </Link>
+          <Link
+            className="hover:text-ink hidden px-3 py-2 transition-colors sm:block"
             href="/#surfaces"
           >
             Surfaces

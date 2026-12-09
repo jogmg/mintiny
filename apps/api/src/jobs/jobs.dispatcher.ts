@@ -12,6 +12,7 @@ import { AppError, canTransition, isTerminal } from '@mintiny/core';
 import { ENV } from '../config/env';
 import { MintsService, type MintBatchItem } from '../mints/mints.service';
 import type { CreateQuoteInput } from '../mints/mints.schemas';
+import { NotificationsService } from '../notifications/notifications.service';
 import { getJob, transitionJob } from './job-store';
 
 interface WalletFailure {
@@ -40,6 +41,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(ENV) private readonly env: Env,
     private readonly mints: MintsService,
+    private readonly notifications: NotificationsService,
   ) {
     this.connection = createRedis(env.REDIS_URL);
   }
@@ -72,16 +74,18 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
 
     try {
       if (job.status !== 'warming') {
-        await transitionJob(jobId, 'warming', {
+        const warming = await transitionJob(jobId, 'warming', {
           type: 'job.warming',
           message: 'Preparing the scheduled mint',
           patch: { startedAt: new Date() },
         });
+        await this.notifications.publishJob(warming, 'warming', 'Preparing the scheduled mint');
       }
-      await transitionJob(jobId, 'firing', {
+      const firing = await transitionJob(jobId, 'firing', {
         type: 'job.firing',
         message: 'Building and broadcasting the mint',
       });
+      await this.notifications.publishJob(firing, 'firing', 'Building and broadcasting the mint');
 
       if (!job.stageId) {
         throw new AppError('CONFLICT', 'The job has no mint stage');
@@ -106,11 +110,12 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
 
       const results = quoteIds.length ? await this.mints.executeQuotes(job.userId, quoteIds) : [];
 
-      await transitionJob(jobId, 'confirming', {
+      const confirming = await transitionJob(jobId, 'confirming', {
         type: 'job.confirming',
         message: 'Collecting mint results',
         data: { submitted: quoteIds.length, failedBeforeSend: failures.length },
       });
+      await this.notifications.publishJob(confirming, 'confirming', 'Collecting mint results');
 
       const successes = results.filter(isSuccessful).length;
       const total = job.walletIds.length;
@@ -122,22 +127,24 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       };
 
       if (successes === total) {
-        await transitionJob(jobId, 'succeeded', {
+        const succeeded = await transitionJob(jobId, 'succeeded', {
           type: 'job.succeeded',
           message: 'All wallets minted',
           data,
         });
+        await this.notifications.publishJob(succeeded, 'succeeded', 'All wallets minted', data);
         return { ok: true, status: 'succeeded' };
       }
 
       if (successes > 0) {
-        await transitionJob(jobId, 'partial', {
+        const partial = await transitionJob(jobId, 'partial', {
           type: 'job.partial',
           level: 'warn',
           message: 'Some wallets minted',
           data,
           patch: { errorCode: 'PARTIAL_MINT', errorMessage: 'Some wallets failed to mint' },
         });
+        await this.notifications.publishJob(partial, 'partial', 'Some wallets minted', data);
         return { ok: true, status: 'partial' };
       }
 
@@ -146,7 +153,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
         results
           .map(firstError)
           .find((value): value is { code: string; message: string } => Boolean(value));
-      await transitionJob(jobId, 'failed', {
+      const failed = await transitionJob(jobId, 'failed', {
         type: 'job.failed',
         level: 'error',
         message: firstFailure?.message ?? 'No wallet minted',
@@ -156,6 +163,12 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
           errorMessage: firstFailure?.message ?? 'No wallet minted',
         },
       });
+      await this.notifications.publishJob(
+        failed,
+        'failed',
+        firstFailure?.message ?? 'No wallet minted',
+        data,
+      );
       return { ok: true, status: 'failed' };
     } catch (error) {
       await this.fail(jobId, error);
@@ -175,12 +188,13 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
             cause: error,
           });
     this.logger.error({ jobId, code: safe.code, error: safe.message }, 'Scheduled mint failed');
-    await transitionJob(jobId, 'failed', {
+    const failed = await transitionJob(jobId, 'failed', {
       type: 'job.failed',
       level: 'error',
       message: safe.message,
       patch: { errorCode: safe.code, errorMessage: safe.message },
     });
+    await this.notifications.publishJob(failed, 'failed', safe.message);
   }
 
   private walletFailure(walletId: string, error: unknown): WalletFailure {

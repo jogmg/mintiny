@@ -1,4 +1,4 @@
-import { Job, JobEvent, type JobDoc } from '@mintiny/db';
+import { Job, JobEvent, Notification, type JobDoc } from '@mintiny/db';
 import { createQueue, createRedis, QUEUES } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
 import type { Logger } from 'pino';
@@ -68,6 +68,26 @@ export class SchedulerSweeper {
         level: 'error',
         message: 'The scheduler host was offline before the job could start',
         data: { runAt: job.runAt?.toISOString() },
+      });
+      await Notification.create({
+        userId: job.userId,
+        channel: 'in-app',
+        template: 'job.expired',
+        payload: {
+          jobId: job._id,
+          status: 'expired',
+          message: 'The scheduler host was offline before the job could start',
+          ...(job.runAt ? { runAt: job.runAt.toISOString() } : {}),
+          ...(job.targetSnapshot ? { targetSnapshot: job.targetSnapshot } : {}),
+        },
+        status: 'sent',
+        attempts: 0,
+        sentAt: now,
+      }).catch((error: unknown) => {
+        this.logger.warn(
+          { jobId: job._id, error: error instanceof Error ? error.message : String(error) },
+          'Could not persist the expiry notification',
+        );
       });
       expired += 1;
     }

@@ -17,8 +17,11 @@ const store = vi.hoisted(() => ({
   transitionJob: vi.fn(),
 }));
 
+const notifications = vi.hoisted(() => ({ publishJob: vi.fn() }));
+
 vi.mock('@mintiny/db', () => db);
 vi.mock('./job-store', () => store);
+vi.mock('../notifications/notifications.service', () => ({ NotificationsService: class {} }));
 
 import { JobsService } from './jobs.service';
 
@@ -73,7 +76,10 @@ function queue() {
 }
 
 function serviceFor(queueMock = queue()) {
-  return { service: new JobsService(env(), queueMock as never), queue: queueMock };
+  return {
+    service: new JobsService(env(), queueMock as never, notifications as never),
+    queue: queueMock,
+  };
 }
 
 function setupTarget(options: { custody?: string; chainScope?: string[]; plan?: string } = {}) {
@@ -138,6 +144,12 @@ describe('JobsService', () => {
         'job_1',
         'scheduled',
         expect.objectContaining({ type: 'job.scheduled' }),
+      );
+      expect(notifications.publishJob).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: 'job_1' }),
+        'scheduled',
+        expect.any(String),
+        expect.anything(),
       );
       expect(result.status).toBe('scheduled');
     });
@@ -260,6 +272,12 @@ describe('JobsService', () => {
 
       expect(result.status).toBe('queued');
       expect(store.transitionJob).not.toHaveBeenCalled();
+      expect(notifications.publishJob).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'queued' }),
+        'queued',
+        expect.any(String),
+        expect.anything(),
+      );
     });
   });
 
@@ -303,6 +321,11 @@ describe('JobsService', () => {
       const result = await service.cancelJob('user_1', 'job_1');
 
       expect(queueMock.remove).toHaveBeenCalledWith('job_1');
+      expect(notifications.publishJob).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'cancelled' }),
+        'cancelled',
+        expect.any(String),
+      );
       expect(result.status).toBe('cancelled');
     });
 

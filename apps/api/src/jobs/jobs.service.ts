@@ -15,6 +15,7 @@ import {
 import { AppError, canTransition, isTerminal } from '@mintiny/core';
 import type { Env } from '@mintiny/config';
 import { ENV } from '../config/env';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { CreateJobInput, ListJobsQuery } from './jobs.schemas';
 import { JobsQueue } from './jobs.queue';
 import {
@@ -77,6 +78,7 @@ export class JobsService {
   constructor(
     @Inject(ENV) private readonly env: Env,
     private readonly queue: JobsQueue,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async createJob(
@@ -135,22 +137,31 @@ export class JobsService {
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
 
+    let result = job;
     try {
       await this.queue.enqueue(job._id, runAt);
-      const scheduled = await transitionJob(job._id, 'scheduled', {
+      result = await transitionJob(job._id, 'scheduled', {
         type: 'job.scheduled',
         message: 'Job queued for its target time',
         data: { runAt: runAt.toISOString() },
       });
-      return this.view(scheduled);
     } catch (error) {
       // The job is persisted in `queued`; the worker sweeper re-enqueues it.
       this.logger.warn(
         { jobId: job._id, error: error instanceof Error ? error.message : String(error) },
         'Could not enqueue the scheduled job; leaving it for the sweeper',
       );
-      return this.view(job);
     }
+
+    await this.notifications.publishJob(
+      result,
+      result.status,
+      result.status === 'scheduled'
+        ? 'Job queued for its target time'
+        : 'Job created; waiting for the scheduler',
+      { runAt: runAt.toISOString() },
+    );
+    return this.view(result);
   }
 
   async listJobs(userId: string, query: ListJobsQuery): Promise<JobView[]> {
@@ -181,6 +192,7 @@ export class JobsService {
       type: 'job.cancelled',
       message: 'Cancelled by the user',
     });
+    await this.notifications.publishJob(cancelled, 'cancelled', 'Cancelled by the user');
     return this.view(cancelled);
   }
 

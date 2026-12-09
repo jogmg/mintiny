@@ -137,6 +137,35 @@ describe('EventsGateway', () => {
     gateway.handleDisconnect(client as unknown as WebSocket);
   });
 
+  it('pushes a frame to every socket for the same user', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const first = fakeClient();
+    const second = fakeClient();
+
+    await gateway.handleConnection(
+      first.client as unknown as WebSocket,
+      request('mintiny_access=token'),
+    );
+    await gateway.handleConnection(
+      second.client as unknown as WebSocket,
+      request('mintiny_access=token'),
+    );
+
+    const delivered = gateway.emitToUser('user_1', { type: 'job.updated', jobId: 'job_1' });
+
+    expect(delivered).toBe(2);
+    expect(JSON.parse(first.client.sent.at(-1) ?? '{}')).toMatchObject({
+      type: 'job.updated',
+      jobId: 'job_1',
+    });
+    expect(JSON.parse(second.client.sent.at(-1) ?? '{}')).toMatchObject({ type: 'job.updated' });
+    expect(gateway.emitToUser('user_2', { type: 'job.updated' })).toBe(0);
+
+    gateway.handleDisconnect(first.client as unknown as WebSocket);
+    gateway.handleDisconnect(second.client as unknown as WebSocket);
+    expect(gateway.emitToUser('user_1', { type: 'job.updated' })).toBe(0);
+  });
+
   it('pings live clients and terminates unresponsive ones', async () => {
     const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
     const { client } = fakeClient();
