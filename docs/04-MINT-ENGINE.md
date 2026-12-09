@@ -495,10 +495,11 @@ deadline = open + watchWindow (default 10 min, max 60)
 - `NotificationsService` publishes `job.updated` frames through `EventsGateway.emitToUser` for every transition and persists an in-app `Notification` (`channel: 'in-app'`, `template: 'job.<status>'`, `status: 'sent'`) for `scheduled`, `succeeded`, `partial`, `failed`, `cancelled`, and `expired`. The worker sweeper writes the `job.expired` notification directly because it has no WebSocket.
 - `GET /v1/notifications`, `GET /v1/notifications/unread-count`, `POST /v1/notifications/:id/read`, and `POST /v1/notifications/read-all` expose per-user read state. The `Notification` model records `readAt`.
 - `apps/web/src/app/app/jobs` and `/app/jobs/[id]` render the job list, detail, timeline, cancel/retry, and live updates from the authenticated `/ws` socket with a polling fallback; `/app/notifications` reads and marks notifications.
+- Reconnecting clients send a `{ type: 'resume', jobId, lastEventId }` frame. The gateway verifies job ownership and replays persisted `JobEvent` rows with `seq > lastEventId` as a `job.events` frame (capped at 200), so a dropped socket does not lose timeline steps. The web hook reconnects with exponential backoff and skips reconnect on `1008`.
 
 **Still planned:**
 - `at`-mode T-60s prewarm and T-2s hot spin; the current dispatcher fires when the delayed entry is consumed.
-- Open mode (`watch`), WebSocket resume via `Last-Event-ID`, and non-in-app notification channels (email/bot). Because the worker cannot emit WebSocket frames, worker-side expiry reaches the UI through polling rather than a live push.
+- Open mode (`watch`) and non-in-app notification channels (email/bot). Because the worker cannot emit WebSocket frames, worker-side expiry reaches the UI through polling rather than a live push.
 
 The sweeper query uses the existing `(status, runAt)` index. A job is acknowledged to the user only after the DB commit. Clock: trust server time; warn if NTP drift > 500 ms; hot path recomputes remaining time each loop.
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { SiteHeader } from '@/components/site-header';
@@ -13,6 +13,7 @@ import {
   statusClass,
   statusLabel,
   targetLabel,
+  type JobEventView,
   type JobView,
 } from '@/lib/jobs';
 import { useRealtimeEvents } from '@/lib/use-realtime';
@@ -22,6 +23,7 @@ export default function JobDetailPage() {
   const [job, setJob] = useState<JobView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'cancel' | 'retry' | null>(null);
+  const lastSeq = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -41,9 +43,40 @@ export default function JobDetailPage() {
     return () => window.clearInterval(timer);
   }, [refresh, job?.status]);
 
-  useRealtimeEvents((event) => {
-    if (event.type === 'job.updated') void refresh();
-  });
+  useEffect(() => {
+    const latest = (job?.events ?? []).reduce((max, event) => Math.max(max, event.seq), 0);
+    lastSeq.current = Math.max(lastSeq.current, latest);
+  }, [job]);
+
+  const applyReplayedEvents = useCallback((raw: unknown) => {
+    if (!Array.isArray(raw)) return;
+    const incoming = raw.filter(isJobEvent);
+    if (incoming.length === 0) return;
+
+    lastSeq.current = Math.max(lastSeq.current, ...incoming.map((event) => event.seq));
+
+    setJob((current) => {
+      if (!current) return current;
+      const bySeq = new Map<number, JobEventView>();
+      for (const event of current.events ?? []) bySeq.set(event.seq, event);
+      for (const event of incoming) bySeq.set(event.seq, event);
+      return {
+        ...current,
+        events: [...bySeq.values()].sort((a, b) => a.seq - b.seq),
+      };
+    });
+  }, []);
+
+  useRealtimeEvents(
+    (event) => {
+      if (event.type === 'job.updated') {
+        void refresh();
+        return;
+      }
+      if (event.type === 'job.events') applyReplayedEvents(event.events);
+    },
+    { resume: { jobId: params.id, lastEventId: () => lastSeq.current } },
+  );
 
   async function act(action: 'cancel' | 'retry') {
     if (!job) return;
@@ -186,5 +219,15 @@ function Row({ label, value }: { label: string; value: string }) {
       <dt className="text-muted text-xs font-semibold tracking-[0.12em] uppercase">{label}</dt>
       <dd className="mt-1 font-medium">{value}</dd>
     </div>
+  );
+}
+
+function isJobEvent(value: unknown): value is JobEventView {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { seq?: unknown }).seq === 'number' &&
+    typeof (value as { type?: unknown }).type === 'string' &&
+    typeof (value as { createdAt?: unknown }).createdAt === 'string'
   );
 }

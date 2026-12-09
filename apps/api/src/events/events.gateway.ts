@@ -6,11 +6,13 @@ import {
 } from '@nestjs/websockets';
 import type { IncomingMessage } from 'node:http';
 import { WebSocket, type RawData } from 'ws';
+import { Job, JobEvent, type JobDoc, type JobEventDoc } from '@mintiny/db';
 import { AuthService } from '../auth/auth.service';
 import { ACCESS_COOKIE } from '../auth/cookies';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const UNAUTHORIZED_CLOSE_CODE = 1008;
+const MAX_RESUME_EVENTS = 200;
 
 interface ClientState {
   userId: string;
@@ -99,6 +101,45 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return delivered;
   }
 
+  /**
+   * Replay persisted job events after `lastEventId` to a reconnecting client.
+   * Scoped to the authenticated owner, so a client cannot resume another user's
+   * job by guessing an id. Returns the number of replayed events.
+   */
+  async resumeJobEvents(client: WebSocket, jobId: string, lastEventId: number): Promise<number> {
+    const state = this.clients.get(client);
+    if (!state || client.readyState !== WebSocket.OPEN) return 0;
+
+    const id = jobId.trim();
+    if (!id || id.length > 200) return 0;
+    const after = Number.isFinite(lastEventId) ? Math.max(0, Math.floor(lastEventId)) : 0;
+
+    const job = await Job.findOne({ _id: id, userId: state.userId }).lean<JobDoc>();
+    if (!job) {
+      this.send(client, {
+        type: 'error',
+        code: 'NOT_FOUND',
+        message: 'Job not found',
+        ts: Date.now(),
+      });
+      return 0;
+    }
+
+    const events = await JobEvent.find({ jobId: id, seq: { $gt: after } })
+      .sort({ seq: 1 })
+      .limit(MAX_RESUME_EVENTS)
+      .lean<JobEventDoc[]>();
+
+    this.send(client, {
+      type: 'job.events',
+      jobId: id,
+      events: events.map(serializeJobEvent),
+      lastEventId: events.length > 0 ? events[events.length - 1]!.seq : after,
+      ts: Date.now(),
+    });
+    return events.length;
+  }
+
   private heartbeat(client: WebSocket): void {
     const state = this.clients.get(client);
     if (!state) return;
@@ -120,15 +161,31 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   private onMessage(client: WebSocket, data: RawData): void {
-    let message: { type?: unknown };
+    let message: { type?: unknown; jobId?: unknown; lastEventId?: unknown };
     try {
-      message = JSON.parse(data.toString()) as { type?: unknown };
+      message = JSON.parse(data.toString()) as {
+        type?: unknown;
+        jobId?: unknown;
+        lastEventId?: unknown;
+      };
     } catch {
       return;
     }
 
     if (message?.type === 'ping') {
       this.send(client, { type: 'pong', ts: Date.now() });
+      return;
+    }
+
+    if (message?.type === 'resume') {
+      const jobId = typeof message.jobId === 'string' ? message.jobId : '';
+      const lastEventId = typeof message.lastEventId === 'number' ? message.lastEventId : 0;
+      void this.resumeJobEvents(client, jobId, lastEventId).catch((error: unknown) => {
+        this.logger.warn(
+          { jobId, error: error instanceof Error ? error.message : String(error) },
+          'Could not replay job events',
+        );
+      });
     }
   }
 
@@ -199,4 +256,15 @@ export function accessTokenFromRequest(request: IncomingMessage): string | undef
   }
 
   return undefined;
+}
+
+function serializeJobEvent(event: JobEventDoc): Record<string, unknown> {
+  return {
+    seq: event.seq,
+    type: event.type,
+    level: event.level,
+    ...(event.message ? { message: event.message } : {}),
+    ...(event.data !== undefined ? { data: event.data } : {}),
+    createdAt: event.createdAt.toISOString(),
+  };
 }

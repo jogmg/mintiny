@@ -5,7 +5,18 @@ import type { AuthService } from '../auth/auth.service';
 
 vi.mock('../auth/auth.service', () => ({ AuthService: class AuthService {} }));
 
+const db = vi.hoisted(() => ({
+  Job: { findOne: vi.fn() },
+  JobEvent: { find: vi.fn() },
+}));
+
+vi.mock('@mintiny/db', () => db);
+
 import { EventsGateway, accessTokenFromRequest } from './events.gateway';
+
+function leanChain(value: unknown) {
+  return { lean: vi.fn().mockResolvedValue(value) };
+}
 
 interface FakeClient {
   readyState: number;
@@ -64,6 +75,7 @@ function request(cookie?: string, authorization?: string): IncomingMessage {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -164,6 +176,85 @@ describe('EventsGateway', () => {
     gateway.handleDisconnect(first.client as unknown as WebSocket);
     gateway.handleDisconnect(second.client as unknown as WebSocket);
     expect(gateway.emitToUser('user_1', { type: 'job.updated' })).toBe(0);
+  });
+
+  it('replays owner-scoped job events after the last event id', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+
+    db.Job.findOne.mockReturnValue(leanChain({ _id: 'job_1', userId: 'user_1' }));
+    db.JobEvent.find.mockReturnValue({
+      sort: vi.fn().mockReturnValue({
+        limit: vi.fn().mockReturnValue({
+          lean: vi.fn().mockResolvedValue([
+            {
+              seq: 3,
+              type: 'job.firing',
+              level: 'info',
+              message: 'Building',
+              createdAt: new Date('2026-12-09T12:00:00Z'),
+              updatedAt: new Date('2026-12-09T12:00:00Z'),
+            },
+          ]),
+        }),
+      }),
+    });
+
+    const replayed = await gateway.resumeJobEvents(client as unknown as WebSocket, 'job_1', 2);
+
+    expect(replayed).toBe(1);
+    expect(db.Job.findOne).toHaveBeenCalledWith({ _id: 'job_1', userId: 'user_1' });
+    expect(db.JobEvent.find).toHaveBeenCalledWith({ jobId: 'job_1', seq: { $gt: 2 } });
+    expect(JSON.parse(client.sent.at(-1) ?? '{}')).toMatchObject({
+      type: 'job.events',
+      jobId: 'job_1',
+      lastEventId: 3,
+      events: [
+        {
+          seq: 3,
+          type: 'job.firing',
+          createdAt: '2026-12-09T12:00:00.000Z',
+        },
+      ],
+    });
+
+    gateway.handleDisconnect(client as unknown as WebSocket);
+  });
+
+  it('does not replay events for a job the user does not own', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+    db.Job.findOne.mockReturnValue(leanChain(null));
+
+    const replayed = await gateway.resumeJobEvents(client as unknown as WebSocket, 'job_other', 0);
+
+    expect(replayed).toBe(0);
+    expect(db.JobEvent.find).not.toHaveBeenCalled();
+    expect(JSON.parse(client.sent.at(-1) ?? '{}')).toMatchObject({
+      type: 'error',
+      code: 'NOT_FOUND',
+    });
+
+    gateway.handleDisconnect(client as unknown as WebSocket);
+  });
+
+  it('starts a replay when the client sends a resume frame', async () => {
+    const gateway = new EventsGateway(fakeAuth() as unknown as AuthService);
+    const { client, listeners } = fakeClient();
+
+    await gateway.handleConnection(client as unknown as WebSocket, request('mintiny_access=token'));
+    const replay = vi.spyOn(gateway, 'resumeJobEvents').mockResolvedValue(0);
+
+    listeners.get('message')?.(
+      Buffer.from(JSON.stringify({ type: 'resume', jobId: 'job_1', lastEventId: 4 })),
+    );
+
+    expect(replay).toHaveBeenCalledWith(client, 'job_1', 4);
+    gateway.handleDisconnect(client as unknown as WebSocket);
   });
 
   it('pings live clients and terminates unresponsive ones', async () => {
