@@ -15,6 +15,10 @@ export function stageTypeFromOpenSea(type: string | undefined, label: string): S
   if (value.includes('gtd') || value.includes('guaranteed')) return 'gtd';
   if (value.includes('allowlist') || value.includes('allow_list')) return 'allowlist';
   if (value.includes('signed') || value.includes('presale') || value.includes('server')) {
+    const labelType = stageTypeFromLabel(label);
+    if (labelType === 'allowlist' || labelType === 'gtd' || labelType === 'token-gated') {
+      return labelType;
+    }
     return 'signed';
   }
   if (value.includes('token')) return 'token-gated';

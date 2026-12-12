@@ -85,7 +85,13 @@ export function makeDrop(input: {
 export function stageTypeFromLabel(label: string): StageType {
   const value = label.toLowerCase();
   if (value.includes('gtd') || value.includes('guaranteed')) return 'gtd';
-  if (value.includes('allow') || value.includes('whitelist')) return 'allowlist';
+  if (
+    value.includes('allow') ||
+    value.includes('whitelist') ||
+    value.includes('community') ||
+    value.includes('members')
+  )
+    return 'allowlist';
   if (value.includes('signed') || value.includes('server')) return 'signed';
   if (value.includes('token') || value.includes('holder')) return 'token-gated';
   if (value.includes('public')) return 'public';

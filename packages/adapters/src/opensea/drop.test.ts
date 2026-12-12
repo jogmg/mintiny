@@ -88,6 +88,31 @@ describe('mapOpenSeaDrop', () => {
     });
   });
 
+  it('maps NFT community signed-presale stages to allowlists', () => {
+    const drop = mapOpenSeaDrop(
+      {
+        ...payload,
+        stages: [
+          {
+            uuid: 'community',
+            stage_type: 'signed_presale',
+            label: 'NFT community',
+            price: '0',
+            price_currency_address: ZERO,
+            max_per_wallet: '1',
+          },
+        ],
+      },
+      'ink',
+    );
+
+    expect(drop.stages[0]).toMatchObject({
+      type: 'allowlist',
+      label: 'NFT community',
+      maxPerWallet: 1,
+    });
+  });
+
   it('uses an ERC-20 currency when the stage price address is not native', () => {
     const erc20 = '0x00000000000000000000000000000000000000aa';
     const drop = mapOpenSeaDrop(
@@ -127,6 +152,10 @@ describe('stageTypeFromOpenSea', () => {
     ['token_gated', 'token-gated'],
   ] as const)('maps %s to %s', (type, expected) => {
     expect(stageTypeFromOpenSea(type, 'Stage')).toBe(expected);
+  });
+
+  it('maps community signed-presale labels to allowlists', () => {
+    expect(stageTypeFromOpenSea('signed_presale', 'NFT community')).toBe('allowlist');
   });
 
   it('falls back to the label for an unknown stage type', () => {
