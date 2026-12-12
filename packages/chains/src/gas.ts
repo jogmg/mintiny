@@ -1,4 +1,4 @@
-import type { PublicClient } from 'viem';
+import { decodeErrorResult, type PublicClient } from 'viem';
 
 export type GasPreset = 'low' | 'standard' | 'fast';
 
@@ -9,7 +9,15 @@ export interface MintTransaction {
   value: bigint;
 }
 
-export type MintSimulationCode = 'SIMULATION_REVERTED' | 'INSUFFICIENT_FUNDS' | 'RPC_TIMEOUT';
+export type MintSimulationCode =
+  | 'SIMULATION_REVERTED'
+  | 'INSUFFICIENT_FUNDS'
+  | 'RPC_TIMEOUT'
+  | 'STAGE_NOT_OPEN'
+  | 'STAGE_CLOSED'
+  | 'MINT_SOLD_OUT'
+  | 'WALLET_MINT_LIMIT_REACHED'
+  | 'ALLOWLIST_NOT_ELIGIBLE';
 
 export interface MintSimulationSuccess {
   ok: true;
@@ -22,6 +30,7 @@ export interface MintSimulationFailure {
   code: MintSimulationCode;
   message: string;
   retryable: boolean;
+  details?: Record<string, unknown>;
 }
 
 export type MintSimulationResult = MintSimulationSuccess | MintSimulationFailure;
@@ -146,6 +155,69 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
   const text = error instanceof Error ? error.message : String(error);
   const combined = `${text} ${String(error)}`;
 
+  const decodedName = decodeKnownRevertName(error);
+  const classifiedText = `${decodedName ?? ''} ${combined}`;
+
+  if (
+    /MintingNotStarted|MintNotStarted|PublicSaleMintNotActive|SaleNotActive/i.test(classifiedText)
+  ) {
+    return {
+      ok: false,
+      code: 'STAGE_NOT_OPEN',
+      message: 'The mint stage is not open yet.',
+      retryable: true,
+      details: { revert: decodedName },
+    };
+  }
+
+  if (/MintingEnded|MintEnded|PublicSaleMintEnded|SaleEnded/i.test(classifiedText)) {
+    return {
+      ok: false,
+      code: 'STAGE_CLOSED',
+      message: 'The mint stage has ended.',
+      retryable: false,
+      details: { revert: decodedName },
+    };
+  }
+
+  if (
+    /ExceededMaxSupply|MaxSupplyExceeded|SoldOut|sold out|supply.*exhausted|MaxSupply/i.test(
+      classifiedText,
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'MINT_SOLD_OUT',
+      message: 'The mint is sold out or there is not enough remaining supply.',
+      retryable: false,
+      details: { revert: decodedName },
+    };
+  }
+
+  if (
+    /ExceededMaxMintPerWallet|MaxMintPerWallet|MintLimitReached|WalletMintLimit|MinterLimit|wallet.*mint.*limit|mint.*limit.*wallet|reached.*mint limit/i.test(
+      classifiedText,
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'WALLET_MINT_LIMIT_REACHED',
+      message: 'This wallet has reached the maximum number of NFTs allowed for this mint.',
+      retryable: false,
+      details: { revert: decodedName },
+    };
+  }
+
+  if (/InvalidProof|NotInAllowlist|NotAllowlisted|Allowlist|Merkle/i.test(classifiedText)) {
+    return {
+      ok: false,
+      code: 'ALLOWLIST_NOT_ELIGIBLE',
+      message: 'This wallet is not eligible for the mint stage.',
+      retryable: false,
+      details: { revert: decodedName },
+    };
+  }
+
   if (/insufficient funds|not enough funds|exceeds the balance/i.test(combined)) {
     return {
       ok: false,
@@ -175,6 +247,50 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
     message: message || fallbackMessage,
     retryable: false,
   };
+}
+
+const KNOWN_MINT_REVERT_ABI = [
+  { type: 'error', name: 'MintQuantityCannotBeZero', inputs: [] },
+  { type: 'error', name: 'MintNotStarted', inputs: [] },
+  { type: 'error', name: 'MintingNotStarted', inputs: [] },
+  { type: 'error', name: 'MintEnded', inputs: [] },
+  { type: 'error', name: 'MintingEnded', inputs: [] },
+  { type: 'error', name: 'PublicSaleMintNotActive', inputs: [] },
+  { type: 'error', name: 'PublicSaleMintEnded', inputs: [] },
+  { type: 'error', name: 'ExceededMaxSupply', inputs: [] },
+  { type: 'error', name: 'MaxSupplyExceeded', inputs: [] },
+  { type: 'error', name: 'ExceededMaxMintPerWallet', inputs: [] },
+  { type: 'error', name: 'MintLimitReached', inputs: [] },
+  { type: 'error', name: 'InvalidProof', inputs: [] },
+  { type: 'error', name: 'NotInAllowlist', inputs: [] },
+  { type: 'error', name: 'OnlyAllowlisted', inputs: [] },
+] as const;
+
+function revertData(error: unknown): `0x${string}` | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+
+  const candidates = [
+    (error as { data?: unknown }).data,
+    (error as { cause?: { data?: unknown } }).cause?.data,
+    (error as { cause?: { cause?: { data?: unknown } } }).cause?.cause?.data,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && /^0x[0-9a-fA-F]*$/.test(candidate)) {
+      return candidate as `0x${string}`;
+    }
+  }
+  return undefined;
+}
+
+function decodeKnownRevertName(error: unknown): string | undefined {
+  const data = revertData(error);
+  if (!data) return undefined;
+  try {
+    const decoded = decodeErrorResult({ abi: KNOWN_MINT_REVERT_ABI, data });
+    return decoded.errorName;
+  } catch {
+    return undefined;
+  }
 }
 
 function presetMultiplier(preset: GasPreset): bigint {

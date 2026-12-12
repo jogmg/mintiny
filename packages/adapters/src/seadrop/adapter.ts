@@ -10,6 +10,7 @@ import type {
   ResolvedCollection,
   TargetHint,
 } from '../types';
+import { MintPreflightError } from '../types';
 import { makeDrop, makeStage, nativeCurrency, unixToDate } from '../normalize';
 import { chainIdFor } from '../chain-id';
 import { readGenericMetadata } from '../generic/probe';
@@ -178,15 +179,77 @@ export class SeadropAdapter implements MintAdapter {
     // The public window does not constrain allowlist mints; allowlist stages
     // carry their own window (or rely on the signed mint params).
     if (args.stage.type === 'public') {
-      if (blockTime < publicDrop.startTime || blockTime > publicDrop.endTime) {
-        throw new Error('The SeaDrop public stage is not currently open');
+      if (blockTime < publicDrop.startTime) {
+        throw new MintPreflightError(
+          'STAGE_NOT_OPEN',
+          'The SeaDrop public mint has not started yet.',
+          { startTime: publicDrop.startTime, currentTime: blockTime },
+        );
+      }
+      if (publicDrop.endTime === 0 || blockTime > publicDrop.endTime) {
+        throw new MintPreflightError(
+          'STAGE_CLOSED',
+          publicDrop.endTime === 0
+            ? 'The SeaDrop public stage is not currently open.'
+            : 'The SeaDrop public mint has ended.',
+          { endTime: publicDrop.endTime, currentTime: blockTime },
+        );
+      }
+
+      const stats = await readSeadropMintStats(reader, args.collection.contract, args.wallet).catch(
+        () => null,
+      );
+      if (stats && stats.maxSupply > 0n) {
+        const remainingSupply = stats.maxSupply - stats.currentTotalSupply;
+        if (remainingSupply < BigInt(args.quantity)) {
+          throw new MintPreflightError(
+            'MINT_SOLD_OUT',
+            remainingSupply === 0n
+              ? 'The mint is sold out.'
+              : `Only ${remainingSupply.toString()} mint(s) remain, but ${args.quantity} were requested.`,
+            {
+              currentTotalSupply: stats.currentTotalSupply.toString(),
+              maxSupply: stats.maxSupply.toString(),
+              remainingSupply: remainingSupply < 0n ? '0' : remainingSupply.toString(),
+              requestedQuantity: args.quantity,
+            },
+          );
+        }
+      }
+      if (publicDrop.maxTotalMintableByWallet > 0) {
+        const minted = stats?.minterNumMinted ?? 0n;
+        const remainingForWallet = BigInt(publicDrop.maxTotalMintableByWallet) - minted;
+        if (remainingForWallet < BigInt(args.quantity)) {
+          throw new MintPreflightError(
+            'WALLET_MINT_LIMIT_REACHED',
+            remainingForWallet <= 0n
+              ? 'This wallet has reached the maximum number of NFTs allowed for this mint.'
+              : `This wallet can mint ${remainingForWallet.toString()} more NFT(s), but ${args.quantity} were requested.`,
+            {
+              walletMinted: minted.toString(),
+              maxTotalMintableByWallet: publicDrop.maxTotalMintableByWallet,
+              remainingForWallet: remainingForWallet < 0n ? '0' : remainingForWallet.toString(),
+              requestedQuantity: args.quantity,
+            },
+          );
+        }
       }
     } else if (args.stage.type === 'allowlist') {
-      if (
-        (stageStartTime !== undefined && blockTime < stageStartTime) ||
-        (stageEndTime !== undefined && blockTime > stageEndTime)
-      ) {
-        throw new Error('The SeaDrop allowlist stage is not currently open');
+      if (stageStartTime !== undefined && blockTime < stageStartTime) {
+        throw new MintPreflightError(
+          'STAGE_NOT_OPEN',
+          'The SeaDrop allowlist mint has not started yet.',
+          {
+            startTime: stageStartTime,
+            currentTime: blockTime,
+          },
+        );
+      }
+      if (stageEndTime !== undefined && blockTime > stageEndTime) {
+        throw new MintPreflightError('STAGE_CLOSED', 'The SeaDrop allowlist mint has ended.', {
+          endTime: stageEndTime,
+          currentTime: blockTime,
+        });
       }
     }
 
@@ -215,7 +278,11 @@ export class SeadropAdapter implements MintAdapter {
 
       const resolution = resolveAllowlistWallet(payload, args.wallet, root);
       if (!resolution.found || !resolution.entry) {
-        throw new Error('Wallet is not in the allowlist');
+        throw new MintPreflightError(
+          'ALLOWLIST_NOT_ELIGIBLE',
+          'Wallet is not in the allowlist. This wallet is not eligible for the SeaDrop allowlist mint.',
+          { wallet: args.wallet },
+        );
       }
 
       const entry = resolution.entry;
@@ -230,6 +297,46 @@ export class SeadropAdapter implements MintAdapter {
         toBigInt(params?.maxTotalMintableByWallet) ??
         toBigInt(entry.maxMintable) ??
         BigInt(publicDrop.maxTotalMintableByWallet);
+
+      const stats = await readSeadropMintStats(reader, args.collection.contract, args.wallet).catch(
+        () => null,
+      );
+      if (stats && stats.maxSupply > 0n) {
+        const remainingSupply = stats.maxSupply - stats.currentTotalSupply;
+        if (remainingSupply < BigInt(args.quantity)) {
+          throw new MintPreflightError(
+            'MINT_SOLD_OUT',
+            remainingSupply === 0n
+              ? 'The mint is sold out.'
+              : `Only ${remainingSupply.toString()} mint(s) remain, but ${args.quantity} were requested.`,
+            {
+              currentTotalSupply: stats.currentTotalSupply.toString(),
+              maxSupply: stats.maxSupply.toString(),
+              remainingSupply: remainingSupply < 0n ? '0' : remainingSupply.toString(),
+              requestedQuantity: args.quantity,
+            },
+          );
+        }
+      }
+      if (maxMintable > 0n) {
+        const minted = stats?.minterNumMinted ?? 0n;
+        const remainingForWallet = maxMintable - minted;
+        if (remainingForWallet < BigInt(args.quantity)) {
+          throw new MintPreflightError(
+            'WALLET_MINT_LIMIT_REACHED',
+            remainingForWallet <= 0n
+              ? 'This wallet has reached the maximum number of NFTs allowed for this mint.'
+              : `This wallet can mint ${remainingForWallet.toString()} more NFT(s), but ${args.quantity} were requested.`,
+            {
+              walletMinted: minted.toString(),
+              maxTotalMintableByWallet: maxMintable.toString(),
+              remainingForWallet: remainingForWallet < 0n ? '0' : remainingForWallet.toString(),
+              requestedQuantity: args.quantity,
+            },
+          );
+        }
+      }
+
       const startTime =
         toBigInt(params?.startTime) ?? BigInt(stageStartTime ?? publicDrop.startTime);
       const endTime = toBigInt(params?.endTime) ?? BigInt(stageEndTime ?? publicDrop.endTime);
@@ -279,6 +386,14 @@ export class SeadropAdapter implements MintAdapter {
   }
 
   explainError(error: unknown): MintExplanation {
+    if (error instanceof MintPreflightError) {
+      return {
+        code: error.code,
+        message: error.message,
+        retryable: false,
+        details: error.details,
+      };
+    }
     const text = error instanceof Error ? error.message : String(error);
     if (/insufficient funds/i.test(text)) {
       return {

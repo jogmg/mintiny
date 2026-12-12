@@ -1,3 +1,5 @@
+export { MintPreflightError } from './types';
+
 export type {
   AdapterCapability,
   AdapterContext,

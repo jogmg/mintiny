@@ -149,7 +149,12 @@ export interface ResolveOutcome {
   adapter: MintAdapter;
 }
 
-export type MintExplanation = { code: ErrorCode; message: string; retryable: boolean };
+export interface MintExplanation {
+  code: ErrorCode;
+  message: string;
+  retryable: boolean;
+  details?: Record<string, unknown>;
+}
 
 export interface PreparedMint {
   chainId: number;
@@ -176,4 +181,15 @@ export interface MintBuildArgs {
   quantity: number;
   ctx: AdapterContext;
   session?: PlatformSession;
+}
+
+export class MintPreflightError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = 'MintPreflightError';
+  }
 }

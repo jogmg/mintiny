@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { PublicClient } from 'viem';
+import { encodeErrorResult, type Abi, type PublicClient } from 'viem';
 import {
   MintFeeCeilingExceededError,
   classifyMintSimulationError,
@@ -78,6 +78,46 @@ describe('mint simulation', () => {
 
     expect(result.message).toContain('wallet may have reached its mint limit');
     expect(result.message).not.toContain('Raw Call Arguments');
+  });
+
+  it('classifies wallet limit reverts', () => {
+    const result = classifyMintSimulationError(
+      new Error('Execution reverted: wallet may have reached its mint limit'),
+    );
+    expect(result.code).toBe('WALLET_MINT_LIMIT_REACHED');
+    expect(result.retryable).toBe(false);
+  });
+
+  it('classifies sold-out reverts', () => {
+    const result = classifyMintSimulationError(new Error('sold out'));
+    expect(result.code).toBe('MINT_SOLD_OUT');
+    expect(result.retryable).toBe(false);
+  });
+
+  it('classifies wallet mint-limit revert messages', () => {
+    const result = classifyMintSimulationError(
+      new Error('ExceededMaxMintPerWallet: this wallet cannot mint more'),
+    );
+
+    expect(result.code).toBe('WALLET_MINT_LIMIT_REACHED');
+    expect(result.message).toContain('maximum number');
+  });
+
+  it('classifies sold-out revert messages', () => {
+    const result = classifyMintSimulationError(new Error('ExceededMaxSupply'));
+
+    expect(result.code).toBe('MINT_SOLD_OUT');
+  });
+
+  it('decodes known SeaDrop custom revert data', () => {
+    const abi: Abi = [{ type: 'error', name: 'ExceededMaxMintPerWallet', inputs: [] }];
+    const data = encodeErrorResult({ abi, errorName: 'ExceededMaxMintPerWallet' });
+    const error = Object.assign(new Error('execution reverted'), { data });
+
+    const result = classifyMintSimulationError(error);
+
+    expect(result.code).toBe('WALLET_MINT_LIMIT_REACHED');
+    expect(result.details?.revert).toBe('ExceededMaxMintPerWallet');
   });
 });
 

@@ -12,6 +12,8 @@ import {
   createDefaultRegistry,
   createViemReader,
   fetchAllowlistPayload,
+  readSeadropMintStats,
+  readSeadropPublicDrop,
   SEADROP_STANDARD_ADDRESS,
   type AdapterContext,
   type ChainReader,
@@ -199,6 +201,7 @@ export class MintsService {
       if (explanation) {
         throw new AppError(explanation.code, explanation.message, {
           retryable: explanation.retryable,
+          ...(explanation.details ? { details: explanation.details } : {}),
           cause: error,
         });
       }
@@ -210,6 +213,10 @@ export class MintsService {
 
     if (!prepared) {
       throw new AppError('SIMULATION_REVERTED', 'This adapter cannot build a mint transaction');
+    }
+
+    if (drop.platform === 'seadrop' && stage.type === 'public') {
+      await this.preflightSeadropMint(collection, stage, wallet.address, input.quantity);
     }
 
     const unitPriceWei = stage.priceWei;
@@ -264,7 +271,10 @@ export class MintsService {
           throw new AppError(
             simulation.code,
             `The ERC-20 approval would fail: ${simulation.message}`,
-            { retryable: simulation.retryable },
+            {
+              retryable: simulation.retryable,
+              ...(simulation.details ? { details: simulation.details } : {}),
+            },
           );
         }
       }
@@ -276,7 +286,10 @@ export class MintsService {
 
     if (!simulation.ok) {
       const code = simulation.code;
-      throw new AppError(code, simulation.message, { retryable: simulation.retryable });
+      throw new AppError(code, simulation.message, {
+        retryable: simulation.retryable,
+        ...(simulation.details ? { details: simulation.details } : {}),
+      });
     }
 
     const gasTransaction =
@@ -423,6 +436,10 @@ export class MintsService {
 
     let txHash: Hex | undefined;
     try {
+      if (drop.platform === 'seadrop' && stage.type === 'public') {
+        await this.preflightSeadropMint(collection, stage, wallet.address, quote.quantity);
+      }
+
       assertPriceProtection({
         protection: quote.protection as PriceProtection,
         quantity: quote.quantity,
@@ -883,6 +900,7 @@ export class MintsService {
     if (!simulation.ok) {
       throw new AppError(simulation.code, `The ERC-20 approval would fail: ${simulation.message}`, {
         retryable: simulation.retryable,
+        ...(simulation.details ? { details: simulation.details } : {}),
       });
     }
 
@@ -1219,5 +1237,83 @@ export class MintsService {
     const prefix = `${this.env.KMS_PROVIDER}:v1:`;
     const ciphertext = Buffer.from(wallet.encryptedKey.slice(prefix.length), 'base64url');
     return (await provider.decrypt(ciphertext, aad)).toString('utf8');
+  }
+
+  private async preflightSeadropMint(
+    collection: NftCollectionDoc,
+    stage: StageDoc,
+    walletAddress: string,
+    quantity: number,
+  ): Promise<void> {
+    const reader = this.readerFor(collection.chain);
+    const nftContract = collection.contract as `0x${string}`;
+    const wallet = walletAddress as `0x${string}`;
+
+    try {
+      const [publicDrop, stats, blockTime] = await Promise.all([
+        readSeadropPublicDrop(reader, nftContract, SEADROP_STANDARD_ADDRESS),
+        readSeadropMintStats(reader, nftContract, wallet),
+        reader.getBlockTimestamp(),
+      ]);
+
+      if (publicDrop.startTime > 0 && blockTime < publicDrop.startTime) {
+        throw new AppError('STAGE_NOT_OPEN', 'The SeaDrop public mint has not started yet.', {
+          details: { startTime: publicDrop.startTime, currentTime: blockTime },
+        });
+      }
+      if (publicDrop.endTime > 0 && blockTime > publicDrop.endTime) {
+        throw new AppError('STAGE_CLOSED', 'The SeaDrop public mint has ended.', {
+          details: { endTime: publicDrop.endTime, currentTime: blockTime },
+        });
+      }
+
+      if (stats.maxSupply > 0n) {
+        const remainingSupply = stats.maxSupply - stats.currentTotalSupply;
+        if (remainingSupply < BigInt(quantity)) {
+          throw new AppError(
+            'MINT_SOLD_OUT',
+            remainingSupply === 0n
+              ? 'The mint is sold out.'
+              : `Only ${remainingSupply.toString()} mint(s) remain, but ${quantity} were requested.`,
+            {
+              details: {
+                currentTotalSupply: stats.currentTotalSupply.toString(),
+                maxSupply: stats.maxSupply.toString(),
+                remainingSupply: remainingSupply < 0n ? '0' : remainingSupply.toString(),
+                requestedQuantity: quantity,
+              },
+            },
+          );
+        }
+      }
+
+      if (publicDrop.maxTotalMintableByWallet > 0) {
+        const remainingForWallet =
+          BigInt(publicDrop.maxTotalMintableByWallet) - stats.minterNumMinted;
+        if (remainingForWallet < BigInt(quantity)) {
+          throw new AppError(
+            'WALLET_MINT_LIMIT_REACHED',
+            remainingForWallet <= 0n
+              ? 'This wallet has reached the maximum number of NFTs allowed for this mint.'
+              : `This wallet can mint ${remainingForWallet.toString()} more NFT(s), but ${quantity} were requested.`,
+            {
+              details: {
+                walletMinted: stats.minterNumMinted.toString(),
+                maxTotalMintableByWallet: publicDrop.maxTotalMintableByWallet,
+                remainingForWallet: remainingForWallet < 0n ? '0' : remainingForWallet.toString(),
+                requestedQuantity: quantity,
+              },
+            },
+          );
+        }
+      }
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.logger.warn('SeaDrop mint preflight reads failed; continuing to RPC simulation', {
+        collection: collection.contract,
+        chain: collection.chain,
+        stageId: stage._id,
+      });
+    }
   }
 }

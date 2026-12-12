@@ -25,6 +25,9 @@ export const ERROR_CODES = {
 
   STAGE_NOT_OPEN: { httpStatus: 409, retryable: true },
   STAGE_CLOSED: { httpStatus: 409, retryable: false },
+  MINT_SOLD_OUT: { httpStatus: 409, retryable: false },
+  WALLET_MINT_LIMIT_REACHED: { httpStatus: 409, retryable: false },
+  ALLOWLIST_NOT_ELIGIBLE: { httpStatus: 403, retryable: false },
   PRICE_ABOVE_LIMIT: { httpStatus: 409, retryable: false },
   FEE_ABOVE_LIMIT: { httpStatus: 409, retryable: false },
   SIMULATION_REVERTED: { httpStatus: 409, retryable: false },
