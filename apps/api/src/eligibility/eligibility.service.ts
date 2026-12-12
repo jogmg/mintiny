@@ -21,7 +21,7 @@ export interface EligibilityResult {
   wallet: `0x${string}`;
   stageId: string;
   stage: string;
-  result: 'eligible' | 'ineligible' | 'unknown';
+  result: 'eligible' | 'ineligible' | 'unknown' | 'entitlement_required';
   priceWei: string;
   maxMintable?: number;
   reason: string;
@@ -97,15 +97,22 @@ export class EligibilityService {
             wallet,
             error: String(error),
           });
+          const appError = error instanceof AppError ? error : undefined;
           result = {
             wallet,
             stageId: stage._id,
             stage: stage.label,
-            result: 'unknown',
+            result:
+              appError?.code === 'OPENSEA_ENTITLEMENT_REQUIRED'
+                ? 'entitlement_required'
+                : 'unknown',
             priceWei: stage.priceWei,
             ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
-            reason: 'The eligibility check failed; try again or use the public stage if available',
-            confidence: 'inferred',
+            reason:
+              appError?.code === 'OPENSEA_ENTITLEMENT_REQUIRED'
+                ? 'This OpenSea account is not entitled to read drop eligibility'
+                : 'The eligibility check failed; try again or use the public stage if available',
+            confidence: 'authenticated',
             publicFallback:
               (await Stage.exists({ dropId: stage.dropId, type: 'public' }).catch(() => null)) !=
               null,
@@ -180,7 +187,23 @@ export class EligibilityService {
       if (platform === 'scatter') {
         result = await this.checkScatterAllowlist(stage, wallet, slug);
       } else {
-        result = await this.checkAllowlist(chain, contract, stage, wallet);
+        const stageUuid = openSeaStageUuid(stage);
+        if (platform === 'opensea' && slug && stageUuid) {
+          const openSeaResult = await this.checkOpenSeaStage(
+            stage,
+            wallet,
+            slug,
+            stageUuid,
+            verifiedAddress,
+          );
+          if (openSeaResult.result !== 'unknown') {
+            result = openSeaResult;
+          } else {
+            result = await this.checkAllowlist(chain, contract, stage, wallet);
+          }
+        } else {
+          result = await this.checkAllowlist(chain, contract, stage, wallet);
+        }
       }
     } else if (stage.type === 'signed' || stage.type === 'gtd') {
       const stageUuid = openSeaStageUuid(stage);
@@ -232,9 +255,10 @@ export class EligibilityService {
     }
 
     const cacheable = !(
-      ((platform === 'opensea' && (stage.type === 'signed' || stage.type === 'gtd')) ||
+      ((platform === 'opensea' &&
+        (stage.type === 'signed' || stage.type === 'gtd' || stage.type === 'allowlist')) ||
         stage.type === 'allowlist') &&
-      result.result === 'unknown'
+      (result.result === 'unknown' || result.result === 'entitlement_required')
     );
     if (cacheable) {
       await this.redis
@@ -512,18 +536,22 @@ export class EligibilityService {
         checkedAt,
       };
     } catch (error) {
+      const appError = error instanceof AppError ? error : undefined;
+      const entitlementRequired = appError?.code === 'OPENSEA_ENTITLEMENT_REQUIRED';
       const message =
-        error instanceof AppError
-          ? error.message
-          : 'OpenSea eligibility could not be checked for this stage';
+        appError?.message ?? 'OpenSea eligibility could not be checked for this stage';
       return {
         wallet,
         stageId: stage._id,
         stage: stage.label,
-        result: 'unknown',
+        result: entitlementRequired ? 'entitlement_required' : 'unknown',
         priceWei: stage.priceWei,
         ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
-        reason: publicFallback ? `${message}; the public stage may still be available` : message,
+        reason: entitlementRequired
+          ? 'This OpenSea account is not entitled to read drop eligibility'
+          : publicFallback
+            ? `${message}; the public stage may still be available`
+            : message,
         confidence: 'authenticated',
         publicFallback,
         checkedAt,

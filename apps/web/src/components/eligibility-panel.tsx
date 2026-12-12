@@ -8,7 +8,7 @@ interface EligibilityResult {
   wallet: `0x${string}`;
   stageId: string;
   stage: string;
-  result: 'eligible' | 'ineligible' | 'unknown';
+  result: 'eligible' | 'ineligible' | 'unknown' | 'entitlement_required';
   priceWei: string;
   maxMintable?: number;
   reason: string;
@@ -87,7 +87,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
     void apiFetch<OpenSeaSessionStatus>('/v1/opensea/session')
       .then(setSession)
       .catch(() => undefined);
-  }, [dropId, stageId]);
+  }, [dropId, stageId, address]);
 
   async function verifyOpenSea() {
     if (!address) {
@@ -124,11 +124,14 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
   }
 
   const busy = loading || verifying || signing;
+  const sessionMatchesWallet = Boolean(
+    address && session?.verified && session.address?.toLowerCase() === address.toLowerCase(),
+  );
   const needsOpenSea = Boolean(
     data?.results.some(
       (item) =>
-        item.result === 'unknown' &&
-        /OpenSea|authenticated eligibility|signed or GTD/i.test(item.reason),
+        (item.result === 'unknown' || item.result === 'entitlement_required') &&
+        /OpenSea|authenticated eligibility|signed or GTD|entitled/i.test(item.reason),
     ),
   );
 
@@ -140,9 +143,9 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
           <p className="text-muted mt-1 text-xs">Check the signed-in wallet for this stage.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {session?.verified ? (
+          {sessionMatchesWallet ? (
             <span className="pill bg-success/15 text-success px-2 py-0.5 text-[11px]">
-              OpenSea verified
+              OpenSea verified for {shortAddress(address!)}
             </span>
           ) : (
             <button
@@ -165,14 +168,16 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
         </div>
       </div>
 
-      {needsOpenSea && !session?.verified ? (
+      {needsOpenSea && !sessionMatchesWallet ? (
         <p className="text-muted mt-3 text-xs">
-          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Sign a short
-          OpenSea message to let Mintiny check this wallet. The signature cannot move funds.
+          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
+          connected wallet with OpenSea before checking its stage eligibility.
         </p>
       ) : null}
 
-      {session?.error ? <p className="mt-3 text-sm text-danger">{session.error.message}</p> : null}
+      {sessionMatchesWallet && session?.error ? (
+        <p className="mt-3 text-sm text-danger">{session.error.message}</p>
+      ) : null}
       {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
 
       {data ? (
@@ -182,7 +187,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-semibold capitalize">{item.stage}</span>
                 <span className={`pill px-2 py-0.5 text-[11px] ${resultClass(item.result)}`}>
-                  {item.result}
+                  {item.result === 'entitlement_required' ? 'entitlement required' : item.result}
                 </span>
               </div>
               <p className="text-muted mt-1 text-xs">{item.reason}</p>
@@ -201,6 +206,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
 function resultClass(result: EligibilityResult['result']): string {
   if (result === 'eligible') return 'bg-success/15 text-success';
   if (result === 'ineligible') return 'bg-danger/15 text-danger';
+  if (result === 'entitlement_required') return 'bg-warning/15 text-warning';
   return 'bg-warning/15 text-warning';
 }
 

@@ -6,7 +6,7 @@ export interface EligibilityCheckDoc {
   _id: string;
   walletId: string;
   stageId: string;
-  result: 'eligible' | 'ineligible' | 'unknown';
+  result: 'eligible' | 'ineligible' | 'unknown' | 'entitlement_required';
   priceWei?: string;
   maxMintable?: number;
   reason?: string;
@@ -21,7 +21,11 @@ const EligibilityCheckSchema = new Schema<EligibilityCheckDoc>(
     _id: { type: String, default: newId },
     walletId: { type: String, required: true },
     stageId: { type: String, required: true },
-    result: { type: String, enum: ['eligible', 'ineligible', 'unknown'], required: true },
+    result: {
+      type: String,
+      enum: ['eligible', 'ineligible', 'unknown', 'entitlement_required'],
+      required: true,
+    },
     priceWei: String,
     maxMintable: Number,
     reason: String,

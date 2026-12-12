@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppError } from '@mintiny/core';
 
 const mocks = vi.hoisted(() => ({
   Drop: { findById: vi.fn() },
@@ -119,5 +120,96 @@ describe('EligibilityService bulk checks', () => {
 
     expect(result.wallets).toBe(1);
     expect(result.results).toHaveLength(1);
+  });
+
+  it('reports OpenSea entitlement-required separately from unknown', async () => {
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'col_1',
+      chain: 'base',
+      contract: '0x0000000000000000000000000000000000000001',
+      platform: 'opensea',
+      slug: 'perpsquad',
+    });
+    mocks.Stage.find.mockReturnValue({
+      sort: vi.fn().mockResolvedValue([
+        stage({
+          _id: 'stage_signed',
+          type: 'signed',
+          label: 'PERPs TEAM',
+          raw: { uuid: 'team-stage' },
+        }),
+      ]),
+    });
+
+    const service = new EligibilityService({} as never, redis(), {
+      resolveStage: vi
+        .fn()
+        .mockRejectedValue(
+          new AppError('OPENSEA_ENTITLEMENT_REQUIRED', 'No eligibility entitlement'),
+        ),
+    } as never);
+
+    const result = await service.check(
+      'drop_1',
+      'stage_signed',
+      ['0x1111111111111111111111111111111111111111'],
+      '0x1111111111111111111111111111111111111111',
+    );
+
+    expect(result.results[0]).toMatchObject({
+      result: 'entitlement_required',
+      confidence: 'authenticated',
+    });
+  });
+
+  it('checks an OpenSea allowlist stage before on-chain fallback', async () => {
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'col_1',
+      chain: 'base',
+      contract: '0x0000000000000000000000000000000000000001',
+      platform: 'opensea',
+      slug: 'perpsquad',
+    });
+    mocks.Stage.find.mockReturnValue({
+      sort: vi.fn().mockResolvedValue([
+        stage({
+          _id: 'stage_allowlist',
+          type: 'allowlist',
+          label: 'PERPs GTD',
+          raw: { uuid: 'gtd-stage' },
+        }),
+      ]),
+    });
+
+    const resolveStage = vi.fn().mockResolvedValue({
+      found: true,
+      eligible: true,
+      stageUuid: 'gtd-stage',
+      priceWei: '1000000000000000',
+      maxMintable: 2,
+      reason: 'Wallet is eligible for this stage',
+    });
+    const service = new EligibilityService({} as never, redis(), {
+      resolveStage,
+    } as never);
+
+    const result = await service.check(
+      'drop_1',
+      'stage_allowlist',
+      ['0x1111111111111111111111111111111111111111'],
+      '0x1111111111111111111111111111111111111111',
+    );
+
+    expect(resolveStage).toHaveBeenCalledWith(
+      'perpsquad',
+      '0x1111111111111111111111111111111111111111',
+      'gtd-stage',
+      '1000000000000000',
+    );
+    expect(result.results[0]).toMatchObject({
+      result: 'eligible',
+      confidence: 'authenticated',
+      maxMintable: 2,
+    });
   });
 });
