@@ -691,12 +691,14 @@ describe('MintsService external broadcast', () => {
         return { modifiedCount: 1 };
       },
     );
+    const getTransaction = vi.fn().mockResolvedValue(transaction);
     mocks.createChainClient.mockReturnValue({
       readContract: vi.fn().mockResolvedValue(allowance),
-      getTransaction: vi.fn().mockResolvedValue(transaction),
+      getTransaction,
       waitForTransactionReceipt: vi.fn().mockResolvedValue(receipt),
       getTransactionReceipt: vi.fn().mockResolvedValue(receipt),
     });
+    return getTransaction;
   }
 
   const validTransaction = {
@@ -719,6 +721,19 @@ describe('MintsService external broadcast', () => {
       txHash,
     });
     expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('retries when the RPC has not indexed a just-broadcast transaction yet', async () => {
+    const getTransaction = setupExternal(validTransaction);
+    getTransaction.mockRejectedValueOnce(
+      new Error('TransactionNotFoundError: Transaction with hash could not be found'),
+    );
+    const service = new MintsService(env(), redis());
+
+    const result = await service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash });
+
+    expect(result).toMatchObject({ status: 'confirmed', txHash });
+    expect(getTransaction).toHaveBeenCalledTimes(2);
   });
 
   it('rejects a transaction sent to a different target without consuming the quote', async () => {

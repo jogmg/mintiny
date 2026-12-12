@@ -1114,7 +1114,7 @@ export class MintsService {
         );
       }
     }
-    const submitted = await client.getTransaction({ hash: input.txHash as Hex }).catch(() => null);
+    const submitted = await this.findExternalTransaction(client, input.txHash as Hex);
     if (!submitted) {
       throw new AppError('CONFLICT', 'The transaction was not found on the expected chain');
     }
@@ -1149,6 +1149,24 @@ export class MintsService {
     }
 
     return this.getExecution(userId, execution._id);
+  }
+
+  private async findExternalTransaction(client: ReturnType<typeof createChainClient>, txHash: Hex) {
+    const attempts = 5;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        return await client.getTransaction({ hash: txHash });
+      } catch (error) {
+        const notFound =
+          error instanceof Error &&
+          /transaction.*(?:not found|could not be found|does not exist)|could not find transaction/i.test(
+            `${error.name} ${error.message}`,
+          );
+        if (!notFound || attempt === attempts - 1) return null;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    }
+    return null;
   }
 
   private assertExternalTransaction(

@@ -164,10 +164,15 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
     };
   }
 
+  const fallbackMessage =
+    'The mint call reverted during simulation. The drop may be closed, sold out, or the wallet may have reached its mint limit. No transaction was sent.';
+  const message =
+    text && !/raw call arguments:|version:\s*viem@/i.test(text) ? text : fallbackMessage;
+
   return {
     ok: false,
     code: 'SIMULATION_REVERTED',
-    message: text || 'The mint transaction would revert. No transaction was broadcast.',
+    message: message || fallbackMessage,
     retryable: false,
   };
 }

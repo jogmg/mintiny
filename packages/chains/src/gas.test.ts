@@ -68,6 +68,17 @@ describe('mint simulation', () => {
     expect(result.code).toBe('RPC_TIMEOUT');
     expect(result.retryable).toBe(true);
   });
+
+  it('replaces raw unknown-revert dumps with actionable guidance', () => {
+    const result = classifyMintSimulationError(
+      new Error(
+        'Execution reverted for an unknown reason. Raw Call Arguments: ... Version: viem@2',
+      ),
+    );
+
+    expect(result.message).toContain('wallet may have reached its mint limit');
+    expect(result.message).not.toContain('Raw Call Arguments');
+  });
 });
 
 describe('mint gas estimation', () => {
