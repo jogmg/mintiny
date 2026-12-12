@@ -1,23 +1,37 @@
 import { createConfig, http, injected } from 'wagmi';
-import { arbitrum, base, mainnet, optimism, polygon } from 'wagmi/chains';
+import { CHAINS } from '@mintiny/chains';
+
+const chains = [
+  CHAINS.ethereum,
+  CHAINS.base,
+  CHAINS.polygon,
+  CHAINS.arbitrum,
+  CHAINS.optimism,
+  CHAINS.zora,
+  CHAINS.bsc,
+  CHAINS.avalanche,
+  CHAINS.bera,
+  CHAINS.ink,
+  CHAINS.robinhood,
+] as const;
 
 export const wagmiConfig = createConfig({
-  chains: [mainnet, base, polygon, arbitrum, optimism],
+  chains,
   connectors: [injected()],
   ssr: true,
   transports: {
-    [mainnet.id]: http(),
-    [base.id]: http(),
-    [polygon.id]: http(),
-    [arbitrum.id]: http(),
-    [optimism.id]: http(),
+    [CHAINS.ethereum.id]: http(),
+    [CHAINS.base.id]: http(),
+    [CHAINS.polygon.id]: http(),
+    [CHAINS.arbitrum.id]: http(),
+    [CHAINS.optimism.id]: http(),
+    [CHAINS.zora.id]: http(),
+    [CHAINS.bsc.id]: http(),
+    [CHAINS.avalanche.id]: http(),
+    [CHAINS.bera.id]: http(),
+    [CHAINS.ink.id]: http(),
+    [CHAINS.robinhood.id]: http(),
   },
 });
 
-export const supportedChains = [
-  { id: mainnet.id, name: 'Ethereum' },
-  { id: base.id, name: 'Base' },
-  { id: polygon.id, name: 'Polygon' },
-  { id: arbitrum.id, name: 'Arbitrum' },
-  { id: optimism.id, name: 'Optimism' },
-];
+export const supportedChains = chains.map(({ id, name }) => ({ id, name }));
