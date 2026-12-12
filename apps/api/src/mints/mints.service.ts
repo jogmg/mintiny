@@ -782,7 +782,7 @@ export class MintsService {
   ): Promise<PlatformSession | undefined> {
     // Only SeaDrop-backed allowlists have a session payload this service can
     // derive server-side. OpenSea delegates to SeaDrop for on-chain mints.
-    if (stage.type !== 'allowlist') return undefined;
+    if (stage.type !== 'allowlist' && stage.type !== 'signed') return undefined;
     if (platform !== 'seadrop' && platform !== 'opensea') return undefined;
 
     const cacheKey = `seadrop:allowlist:v1:${chain}:${contract.toLowerCase()}`;

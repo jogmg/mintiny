@@ -232,8 +232,8 @@ export class EligibilityService {
     }
 
     const cacheable = !(
-      platform === 'opensea' &&
-      (stage.type === 'signed' || stage.type === 'gtd') &&
+      ((platform === 'opensea' && (stage.type === 'signed' || stage.type === 'gtd')) ||
+        stage.type === 'allowlist') &&
       result.result === 'unknown'
     );
     if (cacheable) {

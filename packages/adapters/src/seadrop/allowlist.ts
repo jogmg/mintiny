@@ -8,6 +8,7 @@ export interface AllowlistEntry {
   maxMintable?: number;
   quantity?: number;
   raw: unknown;
+  signature?: `0x${string}`;
 }
 
 export interface AllowlistResolution {
@@ -64,12 +65,17 @@ export function parseAllowlistPayload(payload: unknown): AllowlistEntry[] {
           : typeof record.price === 'string'
             ? record.price
             : undefined;
+      const signature =
+        typeof record.signature === 'string' && /^0x[0-9a-fA-F]+$/.test(record.signature)
+          ? (record.signature as `0x${string}`)
+          : undefined;
 
       return {
         address: addressValue.toLowerCase() as `0x${string}`,
         proof,
         ...(mintParams !== undefined ? { mintParams } : {}),
         ...(mintPrice !== undefined ? { mintPrice } : {}),
+        ...(signature !== undefined ? { signature } : {}),
         ...(asNumber(record.maxMintable) !== undefined
           ? { maxMintable: asNumber(record.maxMintable) }
           : asNumber(record.maxMints) !== undefined

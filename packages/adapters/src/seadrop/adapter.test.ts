@@ -249,7 +249,7 @@ describe('SeadropAdapter', () => {
           raw: { allowList: [{ address: OWNER, proof: [], mintPrice: '300000000000000' }] },
         },
       }),
-    ).rejects.toThrow('Wallet is not in the allowlist');
+    ).rejects.toThrow('This wallet is not in the allowlist for the current mint stage');
   });
 
   it('uses the allowlist stage window instead of the public window', async () => {
@@ -289,7 +289,7 @@ describe('SeadropAdapter', () => {
   it('uses signed allowlist mint params when the payload provides them', async () => {
     const adapter = new SeadropAdapter();
     const leaf = allowlistAddressLeaf(OWNER);
-    const ctx = makeContext({ root: leaf });
+    const ctx = makeContext({ root: leaf, blockTime: 1 });
     const collection = await adapter.resolve(
       { input: CONTRACT, chain: 'base', contract: CONTRACT },
       ctx,

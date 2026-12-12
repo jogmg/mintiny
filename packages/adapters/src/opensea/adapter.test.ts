@@ -99,6 +99,65 @@ function fakeGeneric(
   } as unknown as MintAdapter;
 }
 
+describe('OpenSeaAdapter.buildMint', () => {
+  it('delegates NFT community allowlists to the SeaDrop signed stage', async () => {
+    const signedDrop: NormalizedDrop = {
+      platform: 'seadrop',
+      capability: 'verified',
+      stages: [
+        {
+          index: 0,
+          type: 'signed',
+          label: 'Signed',
+          priceWei: '0',
+          currency: { symbol: 'ETH', decimals: 18 },
+        },
+        {
+          index: 1,
+          type: 'public',
+          label: 'Public',
+          priceWei: '0',
+          currency: { symbol: 'ETH', decimals: 18 },
+        },
+      ],
+    };
+    const prepared = { chainId: 1, to: CONTRACT, data: '0x1234', value: 0n };
+    const seadrop = {
+      platform: 'seadrop' as const,
+      capability: 'verified' as const,
+      supports: () => true,
+      resolve: vi.fn(async () => ({ ...collection, platform: 'seadrop' as const })),
+      fetchDrop: vi.fn(async () => signedDrop),
+      buildMint: vi.fn(async (args: unknown) => {
+        const mintArgs = args as { stage: { type: string } };
+        expect(mintArgs.stage.type).toBe('signed');
+        return prepared;
+      }),
+    } as unknown as MintAdapter;
+
+    const result = await new OpenSeaAdapter(
+      { getDropBySlug: vi.fn() } as unknown as OpenSeaClient,
+      seadrop,
+      fakeGeneric(),
+    ).buildMint({
+      collection,
+      drop: { platform: 'opensea', capability: 'best-effort', stages: [] },
+      stage: {
+        index: 0,
+        type: 'allowlist',
+        label: 'NFT community',
+        priceWei: '0',
+        currency: { symbol: 'ETH', decimals: 18 },
+      },
+      wallet: CONTRACT,
+      quantity: 1,
+      ctx: context(),
+    });
+
+    expect(result).toBe(prepared);
+  });
+});
+
 describe('OpenSeaAdapter.fetchDrop', () => {
   it('prefers the OS2 drop timeline over on-chain probes', async () => {
     const client = {

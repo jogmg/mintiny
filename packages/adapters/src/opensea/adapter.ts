@@ -213,10 +213,23 @@ function matchStage(
   stages: NormalizedStage[],
   requested: NormalizedStage,
 ): NormalizedStage | undefined {
+  if (requested.type === 'allowlist') {
+    return (
+      stages.find((stage) => stage.type === 'allowlist') ??
+      stages.find((stage) => stage.type === 'signed') ??
+      stages.find((stage) => stage.type === 'gtd')
+    );
+  }
+  if (requested.type === 'signed' || requested.type === 'gtd') {
+    return (
+      stages.find((stage) => stage.type === 'signed') ??
+      stages.find((stage) => stage.type === 'gtd') ??
+      stages.find((stage) => stage.type === 'allowlist')
+    );
+  }
   return (
     stages.find((stage) => stage.type === requested.type) ??
-    stages.find((stage) => stage.index === requested.index) ??
-    stages[0]
+    stages.find((stage) => stage.index === requested.index)
   );
 }
 
