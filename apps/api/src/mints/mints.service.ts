@@ -124,6 +124,10 @@ interface ExternalTransaction {
   chainId?: number | null;
 }
 
+interface ReceiptOnlyExternalTransaction {
+  receiptOnly: true;
+}
+
 @Injectable()
 export class MintsService {
   private readonly logger = new Logger('MintsService');
@@ -1136,7 +1140,9 @@ export class MintsService {
     if (!submitted) {
       throw new AppError('CONFLICT', 'The transaction was not found on the expected chain');
     }
-    this.assertExternalTransaction(submitted, transaction, wallet.address, collection.chain);
+    if (!('receiptOnly' in submitted)) {
+      this.assertExternalTransaction(submitted, transaction, wallet.address, collection.chain);
+    }
 
     await this.consumeQuote(userId, input.quoteId);
 
@@ -1169,18 +1175,29 @@ export class MintsService {
     return this.getExecution(userId, execution._id);
   }
 
-  private async findExternalTransaction(client: ReturnType<typeof createChainClient>, txHash: Hex) {
-    const attempts = 5;
+  private async findExternalTransaction(
+    client: ReturnType<typeof createChainClient>,
+    txHash: Hex,
+  ): Promise<ExternalTransaction | ReceiptOnlyExternalTransaction | null> {
+    const attempts = 10;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
-        return await client.getTransaction({ hash: txHash });
-      } catch (error) {
-        const notFound =
-          error instanceof Error &&
-          /transaction.*(?:not found|could not be found|does not exist)|could not find transaction/i.test(
-            `${error.name} ${error.message}`,
-          );
-        if (!notFound || attempt === attempts - 1) return null;
+        const transaction = await client.getTransaction({ hash: txHash });
+        if (transaction) return transaction;
+      } catch {
+        // The transaction lookup can lag behind the wallet's broadcast.
+      }
+
+      if (attempt >= 2) {
+        try {
+          await client.getTransactionReceipt({ hash: txHash });
+          return { receiptOnly: true };
+        } catch {
+          // A missing receipt is expected while a transaction is pending or being indexed.
+        }
+      }
+
+      if (attempt < attempts - 1) {
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
     }

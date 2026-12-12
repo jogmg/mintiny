@@ -736,6 +736,19 @@ describe('MintsService external broadcast', () => {
     expect(getTransaction).toHaveBeenCalledTimes(2);
   });
 
+  it('accepts the transaction once a receipt is available before transaction metadata is indexed', async () => {
+    const getTransaction = setupExternal(validTransaction);
+    getTransaction.mockRejectedValue(
+      new Error('TransactionNotFoundError: Transaction with hash could not be found'),
+    );
+    const service = new MintsService(env(), redis());
+
+    const result = await service.submitExternalMint('user_1', { quoteId: 'quote_1', txHash });
+
+    expect(result).toMatchObject({ status: 'confirmed', txHash });
+    expect(mocks.Quote.findOneAndUpdate).toHaveBeenCalledOnce();
+  });
+
   it('rejects a transaction sent to a different target without consuming the quote', async () => {
     setupExternal({
       ...validTransaction,
