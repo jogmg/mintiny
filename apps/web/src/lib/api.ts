@@ -20,7 +20,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       headers,
     });
   } catch {
-    throw new Error(`Could not reach the API at ${apiUrl(path)}. Check your connection and try again.`);
+    throw new Error(
+      `Could not reach the API at ${apiUrl(path)}. Check your connection and try again.`,
+    );
   }
 
   const payload = (await response.json().catch(() => null)) as (T & ApiError) | null;
