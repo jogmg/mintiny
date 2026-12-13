@@ -10,6 +10,7 @@ import type {
   Socials,
   TargetHint,
 } from '../types';
+import { MintPreflightError } from '../types';
 import { GenericAdapter } from '../generic/adapter';
 import { SeadropAdapter } from '../seadrop/adapter';
 import {
@@ -120,7 +121,33 @@ export class OpenSeaAdapter implements MintAdapter {
 
   async buildMint(args: MintBuildArgs): Promise<PreparedMint> {
     if (!Number.isInteger(args.quantity) || args.quantity < 1) {
-      throw new Error('Mint quantity must be a positive integer');
+      throw new MintPreflightError(
+        'VALIDATION_ERROR',
+        'Mint quantity must be a positive integer.',
+        { quantity: args.quantity },
+      );
+    }
+
+    const now = Math.floor(args.ctx.now().getTime() / 1000);
+    if (args.stage.startTime) {
+      const startTime = Math.floor(args.stage.startTime.getTime() / 1000);
+      if (now < startTime) {
+        throw new MintPreflightError(
+          'STAGE_NOT_OPEN',
+          `The ${args.stage.label} mint stage has not started yet.`,
+          { stageId: args.stage.index, startTime, currentTime: now },
+        );
+      }
+    }
+    if (args.stage.endTime) {
+      const endTime = Math.floor(args.stage.endTime.getTime() / 1000);
+      if (now > endTime) {
+        throw new MintPreflightError(
+          'STAGE_CLOSED',
+          `The ${args.stage.label} mint stage has ended.`,
+          { stageId: args.stage.index, endTime, currentTime: now },
+        );
+      }
     }
 
     // The OS2 timeline is display metadata. The actual mint is always the
@@ -132,7 +159,16 @@ export class OpenSeaAdapter implements MintAdapter {
     const generic = await this.delegate(args, this.generic);
     if (generic) return generic;
 
-    throw new Error('OpenSea mint is not available for this contract');
+    throw new MintPreflightError(
+      'SIMULATION_REVERTED',
+      `No supported mint implementation was found for contract ${args.collection.contract} on ${args.collection.chain} in the ${args.stage.label} stage.`,
+      {
+        contract: args.collection.contract,
+        chain: args.collection.chain,
+        stageType: args.stage.type,
+        stageLabel: args.stage.label,
+      },
+    );
   }
 
   private async delegate(args: MintBuildArgs, adapter: MintAdapter): Promise<PreparedMint | null> {
@@ -157,6 +193,14 @@ export class OpenSeaAdapter implements MintAdapter {
   }
 
   explainError(error: unknown): MintExplanation {
+    if (error instanceof MintPreflightError) {
+      return {
+        code: error.code,
+        message: error.message,
+        retryable: false,
+        details: error.details,
+      };
+    }
     const text = error instanceof Error ? error.message : String(error);
     if (/insufficient funds/i.test(text)) {
       return {

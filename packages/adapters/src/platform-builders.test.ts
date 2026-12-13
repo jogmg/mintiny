@@ -686,8 +686,36 @@ describe('OpenSeaAdapter.buildMint', () => {
     );
 
     await expect(adapter.buildMint(openSeaArgs())).rejects.toThrow(
-      'OpenSea mint is not available for this contract',
+      'No supported mint implementation was found for contract',
     );
+  });
+
+  it('rejects an upcoming stage with a stage-specific error', async () => {
+    const adapter = new OpenSeaAdapter();
+    const stage = {
+      ...BASE_STAGE,
+      label: 'Collector Allowlist',
+      startTime: new Date('2026-12-20T00:00:00Z'),
+    };
+
+    await expect(adapter.buildMint(openSeaArgs(stage))).rejects.toMatchObject({
+      code: 'STAGE_NOT_OPEN',
+      message: 'The Collector Allowlist mint stage has not started yet.',
+    });
+  });
+
+  it('rejects an ended stage with a stage-specific error', async () => {
+    const adapter = new OpenSeaAdapter();
+    const stage = {
+      ...BASE_STAGE,
+      label: 'Public Sale',
+      endTime: new Date('2026-12-01T00:00:00Z'),
+    };
+
+    await expect(adapter.buildMint(openSeaArgs(stage))).rejects.toMatchObject({
+      code: 'STAGE_CLOSED',
+      message: 'The Public Sale mint stage has ended.',
+    });
   });
 
   it('explains insufficient funds', () => {
