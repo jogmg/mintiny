@@ -1,7 +1,16 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiUrl } from './api';
+
+export type RealtimeStatus = 'connecting' | 'live' | 'offline';
+
+export interface RealtimeState {
+  /** Current socket state, used to show a live/polling indicator. */
+  status: RealtimeStatus;
+  /** Timestamp (ms) of the last frame received, or null before the first one. */
+  lastEventAt: number | null;
+}
 
 export interface RealtimeResume {
   /** Job whose persisted events should be replayed after a reconnect. */
@@ -22,15 +31,20 @@ const MAX_RETRY_MS = 30_000;
  * The latest callback and resume target are kept in refs so re-renders do not
  * reconnect. On reconnect the hook sends a `resume` frame with the client's
  * last event sequence; the gateway replays the missed `JobEvent` rows.
+ *
+ * The returned status lets pages show whether frames are live or whether they
+ * are currently relying on the polling fallback.
  */
 export function useRealtimeEvents(
   onEvent: (event: Record<string, unknown>) => void,
   options: RealtimeOptions = {},
-): void {
+): RealtimeState {
   const handler = useRef(onEvent);
   handler.current = onEvent;
   const resume = useRef(options.resume);
   resume.current = options.resume;
+  const [status, setStatus] = useState<RealtimeStatus>('connecting');
+  const [lastEventAt, setLastEventAt] = useState<number | null>(null);
 
   useEffect(() => {
     const url = apiUrl('/ws').replace(/^http/, 'ws');
@@ -52,13 +66,17 @@ export function useRealtimeEvents(
       try {
         next = new WebSocket(url);
       } catch {
+        setStatus('offline');
         schedule();
         return;
       }
       socket = next;
+      setStatus('connecting');
 
       next.onopen = () => {
+        if (socket !== next) return;
         retries = 0;
+        setStatus('live');
         const target = resume.current;
         if (!target) return;
         try {
@@ -75,6 +93,8 @@ export function useRealtimeEvents(
       };
 
       next.onmessage = (message) => {
+        if (socket !== next) return;
+        setLastEventAt(Date.now());
         try {
           handler.current(JSON.parse(message.data) as Record<string, unknown>);
         } catch {
@@ -84,7 +104,9 @@ export function useRealtimeEvents(
 
       next.onclose = (event) => {
         // 1008 is a policy rejection (missing/expired session); do not loop.
-        if (closed || event.code === 1008) return;
+        if (closed || socket !== next) return;
+        setStatus('offline');
+        if (event.code === 1008) return;
         schedule();
       };
 
@@ -97,12 +119,34 @@ export function useRealtimeEvents(
       };
     }
 
+    // Laptops and phones suspend sockets; reconnect as soon as the page is
+    // visible again instead of waiting for the backoff timer.
+    function handleVisibility(): void {
+      if (closed || document.visibilityState !== 'visible') return;
+      if (
+        socket &&
+        (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+      retries = 0;
+      connect();
+    }
+
     connect();
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       closed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (timer !== undefined) window.clearTimeout(timer);
       socket?.close();
     };
   }, []);
+
+  return { status, lastEventAt };
 }

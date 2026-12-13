@@ -178,6 +178,14 @@ Rules:
 └─────────────────────────────────────────────┘
 ```
 
+> **Implemented (web, 2026-12-13).** The drop page exposes this sheet as a
+> **Schedule / watch** tab beside **Mint now**. It defaults to watch-on-open for
+> upcoming stages and a set time otherwise, offers vault wallets on the drop's
+> chain (external wallets are mint-now only), and supports quantity, gas preset,
+> auto/free/off protection plus an optional max unit price, a run time within 30
+> days, and a 1–60 minute watch window. The created-job summary links to the
+> detail page, which shows the watch deadline.
+
 ### 3.6 Jobs (`/app/jobs`)
 
 ```
@@ -218,6 +226,13 @@ Wallets
 
 [ Cancel ]  (disabled after firing)
 ```
+
+> **Implemented (web, 2026-12-13).** The list merges live `job.updated` frames
+> in place, offers Active/All filters, and shows a Live/Polling indicator with a
+> fifteen-second fallback. Active open jobs show the watch deadline and countdown;
+> cancel is optimistic. The detail page merges status frames, debounces a timeline
+> refresh, replays missed events after `lastEventId`, and sends a retry to the new
+> job's detail page.
 
 ### 3.8 Wallets (`/app/wallets`)
 

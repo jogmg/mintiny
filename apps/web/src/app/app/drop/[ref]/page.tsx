@@ -7,7 +7,7 @@ import type { CollectionResponse, StageStatus, StageView } from '@/lib/collectio
 import { getDropForRef } from '@/lib/server-collections';
 import { Countdown } from '@/components/countdown';
 import { EligibilityPanel } from '@/components/eligibility-panel';
-import { MintPanel } from '@/components/mint-panel';
+import { MintActions } from '@/components/mint-actions';
 
 const loadDrop = cache(getDropForRef);
 
@@ -79,6 +79,9 @@ export default async function DropPage({ params }: PageProps) {
   const socials = Object.entries(collection.socials).filter((entry): entry is [string, string] =>
     Boolean(entry[1]),
   );
+  const hasLiveStage = drop.stages.some((stage) => stage.status === 'live');
+  const hasUpcomingStage = drop.stages.some((stage) => stage.status === 'upcoming');
+  const initialMintTab = hasUpcomingStage && !hasLiveStage ? 'schedule' : 'now';
 
   return (
     <main className="min-h-screen">
@@ -175,7 +178,11 @@ export default async function DropPage({ params }: PageProps) {
           </div>
 
           <aside className="card flex flex-col p-6">
-            <MintPanel collectionChain={collection.chain} stages={drop.stages} />
+            <MintActions
+              collectionChain={collection.chain}
+              stages={drop.stages}
+              initialTab={initialMintTab}
+            />
 
             <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
               <p>
