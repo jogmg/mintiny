@@ -1,8 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAccount, useSignMessage } from 'wagmi';
 import { apiFetch } from '@/lib/api';
+import {
+  isSessionActiveForWallet,
+  normalizeWallet,
+  WalletRequestEpoch,
+  type WalletRequestToken,
+} from '@/lib/opensea-session';
 
 interface EligibilityResult {
   wallet: `0x${string}`;
@@ -59,95 +65,131 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const { address } = useAccount();
   const { signMessageAsync, isPending: signing } = useSignMessage();
 
-  const check = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await apiFetch<EligibilityResponse>(`/v1/drops/${dropId}/eligibility`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(stageId ? { stageId } : {}),
-          ...(address ? { wallets: [address] } : {}),
-        }),
-      });
-      setData(response);
-    } catch (cause) {
-      setError(errorMessage(cause));
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [dropId, stageId, address]);
+  // Every wallet gets a fresh epoch. A response from a previous wallet (or an
+  // older request for the same wallet) is stale and is dropped on arrival.
+  const epoch = useRef(new WalletRequestEpoch());
+  const activeWallet = normalizeWallet(address);
 
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setError(null);
-    setSession(null);
+  const load = useCallback(
+    async (wallet: string): Promise<void> => {
+      const token = epoch.current.begin(wallet);
+      setLoading(true);
+      setError(null);
 
-    if (address) {
-      void apiFetch<OpenSeaSessionStatus>(
-        `/v1/opensea/session?address=${encodeURIComponent(address)}`,
+      // Status and eligibility are requested for the same wallet, so a
+      // previously verified wallet restores its own label on reconnect while
+      // an unverified one keeps the clickable button.
+      const statusRequest = apiFetch<OpenSeaSessionStatus>(
+        `/v1/opensea/session?address=${encodeURIComponent(wallet)}`,
       )
         .then((status) => {
-          if (!cancelled) setSession(status);
+          if (epoch.current.isCurrent(token, wallet)) setSession(status);
         })
-        .catch(() => undefined);
-    }
+        .catch(() => {
+          if (epoch.current.isCurrent(token, wallet)) setSession(null);
+        });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [dropId, stageId, address]);
+      try {
+        const response = await apiFetch<EligibilityResponse>(`/v1/drops/${dropId}/eligibility`, {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(stageId ? { stageId } : {}),
+            wallets: [wallet],
+          }),
+        });
+        if (epoch.current.isCurrent(token, wallet)) setData(response);
+      } catch (cause) {
+        if (epoch.current.isCurrent(token, wallet)) {
+          setData(null);
+          setError(errorMessage(cause));
+        }
+      } finally {
+        if (epoch.current.isCurrent(token, wallet)) setLoading(false);
+      }
 
-  async function verifyOpenSea() {
-    if (!address) {
-      setError('Connect the wallet you use for this account before verifying with OpenSea');
+      await statusRequest;
+    },
+    [dropId, stageId],
+  );
+
+  useEffect(() => {
+    // Clear the rendered state before any request resolves so the previous
+    // wallet's verified label, results, and errors can never linger.
+    setData(null);
+    setSession(null);
+    setError(null);
+    setLoading(false);
+
+    if (!activeWallet) {
+      epoch.current.begin(null);
       return;
     }
 
+    void load(activeWallet);
+  }, [activeWallet, load, refreshNonce]);
+
+  async function verifyOpenSea() {
+    if (!activeWallet) {
+      setError('Connect the wallet you use for this drop before verifying with OpenSea');
+      return;
+    }
+
+    const token: WalletRequestToken = epoch.current.begin(activeWallet);
     setVerifying(true);
     setError(null);
+
     try {
       const challenge = await apiFetch<OpenSeaChallenge>('/v1/opensea/session/challenge', {
         method: 'POST',
-        body: JSON.stringify({ address }),
+        body: JSON.stringify({ address: activeWallet }),
       });
+      if (!epoch.current.isCurrent(token, activeWallet)) return;
 
-      if (challenge.message.address.toLowerCase() !== address.toLowerCase()) {
+      if (normalizeWallet(challenge.message.address) !== activeWallet) {
         throw new Error(
           `Switch your connected wallet to ${shortAddress(challenge.message.address)} before verifying with OpenSea`,
         );
       }
 
       const signature = await signMessageAsync({ message: challenge.text });
+      if (!epoch.current.isCurrent(token, activeWallet)) return;
+
       const status = await apiFetch<OpenSeaSessionStatus>('/v1/opensea/session/verify', {
         method: 'POST',
-        body: JSON.stringify({ address, message: challenge.message, signature }),
+        body: JSON.stringify({
+          address: activeWallet,
+          message: challenge.message,
+          signature,
+        }),
       });
+      if (!epoch.current.isCurrent(token, activeWallet)) return;
+
       setSession(status);
-      await check();
+      // Re-check eligibility for the wallet that just verified. The effect
+      // begins a new epoch, discarding any still-running pre-verification work.
+      setRefreshNonce((value) => value + 1);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (epoch.current.isCurrent(token, activeWallet)) setError(errorMessage(cause));
     } finally {
       setVerifying(false);
     }
   }
 
   const busy = loading || verifying || signing;
-  const sessionMatchesWallet = Boolean(
-    address && session?.verified && session.address?.toLowerCase() === address.toLowerCase(),
+  const verifiedForActiveWallet = isSessionActiveForWallet(session, activeWallet);
+  // Never render another wallet's rows, even if a response slipped through.
+  const results = (data?.results ?? []).filter(
+    (item) => normalizeWallet(item.wallet) === activeWallet,
   );
-  const needsOpenSea = Boolean(
-    data?.results.some(
-      (item) =>
-        (item.result === 'unknown' || item.result === 'entitlement_required') &&
-        /OpenSea|authenticated eligibility|signed or GTD|entitled/i.test(item.reason),
-    ),
+  const needsOpenSea = results.some(
+    (item) =>
+      (item.result === 'unknown' || item.result === 'entitlement_required') &&
+      /OpenSea|authenticated eligibility|signed or GTD|entitled/i.test(item.reason),
   );
 
   return (
@@ -155,19 +197,19 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold">Eligibility</p>
-          <p className="text-muted mt-1 text-xs">Check the signed-in wallet for this stage.</p>
+          <p className="text-muted mt-1 text-xs">Check the connected wallet for this stage.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {sessionMatchesWallet ? (
+          {verifiedForActiveWallet ? (
             <span className="pill bg-success/15 text-success px-2 py-0.5 text-[11px]">
-              OpenSea verified for {shortAddress(address!)}
+              OpenSea verified for {shortAddress(activeWallet!)}
             </span>
           ) : (
             <button
               className="btn btn-ghost px-3 py-2 text-xs"
               type="button"
               onClick={() => void verifyOpenSea()}
-              disabled={busy}
+              disabled={!activeWallet || busy}
             >
               {verifying || signing ? 'Waiting for signature…' : 'Verify with OpenSea'}
             </button>
@@ -175,29 +217,33 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
           <button
             className="btn btn-secondary px-3 py-2 text-xs"
             type="button"
-            onClick={() => void check()}
-            disabled={busy}
+            onClick={() => setRefreshNonce((value) => value + 1)}
+            disabled={!activeWallet || busy}
           >
             {loading ? 'Checking…' : 'Check eligibility'}
           </button>
         </div>
       </div>
 
-      {needsOpenSea && !sessionMatchesWallet ? (
+      {!activeWallet ? (
+        <p className="text-muted mt-3 text-xs">Connect a wallet to check this drop.</p>
+      ) : null}
+
+      {needsOpenSea && !verifiedForActiveWallet ? (
         <p className="text-muted mt-3 text-xs">
           Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
           connected wallet with OpenSea before checking its stage eligibility.
         </p>
       ) : null}
 
-      {sessionMatchesWallet && session?.error ? (
+      {session?.error && !verifiedForActiveWallet ? (
         <p className="mt-3 text-sm text-danger">{session.error.message}</p>
       ) : null}
       {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
 
-      {data ? (
+      {results.length ? (
         <ul className="mt-3 grid gap-2">
-          {data.results.map((item) => (
+          {results.map((item) => (
             <li key={`${item.wallet}:${item.stageId}`} className="bg-surface-muted rounded-lg p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-semibold capitalize">{item.stage}</span>

@@ -25,6 +25,10 @@ vi.mock('../config/env', () => ({ ENV: Symbol('MINTINY_ENV'), env: {} }));
 
 import { EligibilityService } from './eligibility.service';
 
+const USER = 'user_1';
+const WALLET = '0x1111111111111111111111111111111111111111' as const;
+const OTHER_WALLET = '0x2222222222222222222222222222222222222222' as const;
+
 const stage = (overrides: Record<string, unknown> = {}) => ({
   _id: 'stage_public',
   dropId: 'drop_1',
@@ -71,12 +75,7 @@ describe('EligibilityService bulk checks', () => {
       resolveStage: vi.fn(),
     } as never);
 
-    const result = await service.check(
-      'drop_1',
-      undefined,
-      [],
-      '0x1111111111111111111111111111111111111111',
-    );
+    const result = await service.check('drop_1', undefined, [WALLET], USER);
 
     expect(result.results).toHaveLength(1);
     expect(result.results[0]).toMatchObject({
@@ -141,25 +140,28 @@ describe('EligibilityService bulk checks', () => {
       ]),
     });
 
+    const resolveStage = vi
+      .fn()
+      .mockRejectedValue(
+        new AppError('OPENSEA_ENTITLEMENT_REQUIRED', 'No eligibility entitlement'),
+      );
     const service = new EligibilityService({} as never, redis(), {
-      resolveStage: vi
-        .fn()
-        .mockRejectedValue(
-          new AppError('OPENSEA_ENTITLEMENT_REQUIRED', 'No eligibility entitlement'),
-        ),
+      resolveStage,
     } as never);
 
-    const result = await service.check(
-      'drop_1',
-      'stage_signed',
-      ['0x1111111111111111111111111111111111111111'],
-      '0x1111111111111111111111111111111111111111',
-    );
+    const result = await service.check('drop_1', 'stage_signed', [WALLET], USER);
 
     expect(result.results[0]).toMatchObject({
       result: 'entitlement_required',
       confidence: 'authenticated',
     });
+    expect(resolveStage).toHaveBeenCalledWith(
+      USER,
+      'perpsquad',
+      WALLET,
+      'team-stage',
+      '1000000000000000',
+    );
   });
 
   it('checks an OpenSea allowlist stage before on-chain fallback', async () => {
@@ -193,16 +195,12 @@ describe('EligibilityService bulk checks', () => {
       resolveStage,
     } as never);
 
-    const result = await service.check(
-      'drop_1',
-      'stage_allowlist',
-      ['0x1111111111111111111111111111111111111111'],
-      '0x1111111111111111111111111111111111111111',
-    );
+    const result = await service.check('drop_1', 'stage_allowlist', [WALLET], USER);
 
     expect(resolveStage).toHaveBeenCalledWith(
+      USER,
       'perpsquad',
-      '0x1111111111111111111111111111111111111111',
+      WALLET,
       'gtd-stage',
       '1000000000000000',
     );
@@ -210,6 +208,126 @@ describe('EligibilityService bulk checks', () => {
       result: 'eligible',
       confidence: 'authenticated',
       maxMintable: 2,
+    });
+  });
+
+  it('resolves authenticated eligibility for each wallet independently', async () => {
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'col_1',
+      chain: 'base',
+      contract: '0x0000000000000000000000000000000000000001',
+      platform: 'opensea',
+      slug: 'perpsquad',
+    });
+    mocks.Stage.find.mockReturnValue({
+      sort: vi.fn().mockResolvedValue([
+        stage({
+          _id: 'stage_signed',
+          type: 'signed',
+          label: 'PERPs TEAM',
+          raw: { uuid: 'team-stage' },
+        }),
+      ]),
+    });
+
+    const resolveStage = vi.fn(async (_userId: string, _slug: string, wallet: string) => ({
+      found: true,
+      eligible: wallet === WALLET,
+      stageUuid: 'team-stage',
+      priceWei: '1000000000000000',
+      maxMintable: 1,
+      reason: wallet === WALLET ? 'Wallet is eligible' : 'Wallet is not eligible',
+    }));
+    const service = new EligibilityService({} as never, redis(), { resolveStage } as never);
+
+    const result = await service.check('drop_1', 'stage_signed', [WALLET, OTHER_WALLET], USER);
+
+    expect(resolveStage).toHaveBeenCalledTimes(2);
+    expect(resolveStage).toHaveBeenCalledWith(
+      USER,
+      'perpsquad',
+      WALLET,
+      'team-stage',
+      '1000000000000000',
+    );
+    expect(resolveStage).toHaveBeenCalledWith(
+      USER,
+      'perpsquad',
+      OTHER_WALLET,
+      'team-stage',
+      '1000000000000000',
+    );
+    expect(result.results).toMatchObject([
+      { wallet: WALLET, result: 'eligible' },
+      { wallet: OTHER_WALLET, result: 'ineligible' },
+    ]);
+  });
+
+  it('does not reuse authenticated eligibility cached for another account', async () => {
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'col_1',
+      chain: 'base',
+      contract: '0x0000000000000000000000000000000000000001',
+      platform: 'opensea',
+      slug: 'perpsquad',
+    });
+    mocks.Stage.find.mockReturnValue({
+      sort: vi.fn().mockResolvedValue([
+        stage({
+          _id: 'stage_signed',
+          type: 'signed',
+          label: 'PERPs TEAM',
+          raw: { uuid: 'team-stage' },
+        }),
+      ]),
+    });
+
+    const resolveStage = vi.fn().mockResolvedValue({
+      found: true,
+      eligible: true,
+      stageUuid: 'team-stage',
+      priceWei: '1000000000000000',
+      maxMintable: 1,
+      reason: 'Wallet is eligible',
+    });
+    const service = new EligibilityService({} as never, redis(), { resolveStage } as never);
+
+    await service.check('drop_1', 'stage_signed', [WALLET], USER);
+    await service.check('drop_1', 'stage_signed', [WALLET], 'user_2');
+    // The same account and wallet can reuse its own cached result.
+    await service.check('drop_1', 'stage_signed', [WALLET], USER);
+
+    expect(resolveStage).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports authenticated stages as unknown without a signed-in account', async () => {
+    mocks.NftCollection.findById.mockResolvedValue({
+      _id: 'col_1',
+      chain: 'base',
+      contract: '0x0000000000000000000000000000000000000001',
+      platform: 'opensea',
+      slug: 'perpsquad',
+    });
+    mocks.Stage.find.mockReturnValue({
+      sort: vi.fn().mockResolvedValue([
+        stage({
+          _id: 'stage_signed',
+          type: 'signed',
+          label: 'PERPs TEAM',
+          raw: { uuid: 'team-stage' },
+        }),
+      ]),
+    });
+
+    const resolveStage = vi.fn();
+    const service = new EligibilityService({} as never, redis(), { resolveStage } as never);
+
+    const result = await service.check('drop_1', 'stage_signed', [WALLET], undefined);
+
+    expect(resolveStage).not.toHaveBeenCalled();
+    expect(result.results[0]).toMatchObject({
+      result: 'unknown',
+      confidence: 'authenticated',
     });
   });
 });

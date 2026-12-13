@@ -46,7 +46,7 @@ export class EligibilityService {
     dropId: string,
     stageId: string | undefined,
     wallets: `0x${string}`[],
-    userAddress?: string,
+    userId?: string,
     onProgress?: (progress: {
       index: number;
       total: number;
@@ -54,9 +54,7 @@ export class EligibilityService {
     }) => void | Promise<void>,
   ) {
     if (wallets.length === 0) {
-      if (!userAddress)
-        throw new AppError('VALIDATION_ERROR', 'Supply at least one wallet address');
-      wallets = [userAddress.toLowerCase() as `0x${string}`];
+      throw new AppError('VALIDATION_ERROR', 'Supply at least one wallet address');
     }
 
     const drop = await Drop.findById(dropId);
@@ -87,7 +85,7 @@ export class EligibilityService {
             wallet as `0x${string}`,
             collection.platform,
             collection.slug,
-            userAddress?.toLowerCase(),
+            userId,
           );
         } catch (error) {
           this.logger.warn('Eligibility target check failed', {
@@ -156,9 +154,11 @@ export class EligibilityService {
     wallet: `0x${string}`,
     platform?: 'opensea' | 'seadrop' | 'scatter' | 'manifold' | 'zora' | 'generic',
     slug?: string,
-    verifiedAddress?: string,
+    userId?: string,
   ): Promise<EligibilityResult> {
-    const cacheKey = `elig:v1:${chain}:${contract}:${stage._id}:${wallet}`;
+    // Authenticated results depend on the caller's own OpenSea session, so the
+    // account is part of the cache key as well as the wallet and stage.
+    const cacheKey = `elig:v2:${userId ?? 'anonymous'}:${chain}:${contract}:${stage._id}:${wallet}`;
     const cached = await this.redis.get(cacheKey).catch(() => null);
     if (cached) {
       try {
@@ -194,7 +194,7 @@ export class EligibilityService {
             wallet,
             slug,
             stageUuid,
-            verifiedAddress,
+            userId,
           );
           if (openSeaResult.result !== 'unknown') {
             result = openSeaResult;
@@ -208,7 +208,7 @@ export class EligibilityService {
     } else if (stage.type === 'signed' || stage.type === 'gtd') {
       const stageUuid = openSeaStageUuid(stage);
       if (platform === 'opensea' && slug && stageUuid) {
-        result = await this.checkOpenSeaStage(stage, wallet, slug, stageUuid, verifiedAddress);
+        result = await this.checkOpenSeaStage(stage, wallet, slug, stageUuid, userId);
       } else {
         result = {
           wallet,
@@ -478,12 +478,12 @@ export class EligibilityService {
     wallet: `0x${string}`,
     slug: string,
     stageUuid: string,
-    verifiedAddress?: string,
+    userId?: string,
   ): Promise<EligibilityResult> {
     const checkedAt = new Date().toISOString();
     const publicFallback = (await Stage.exists({ dropId: stage.dropId, type: 'public' })) != null;
 
-    if (verifiedAddress !== wallet) {
+    if (!userId) {
       return {
         wallet,
         stageId: stage._id,
@@ -492,7 +492,7 @@ export class EligibilityService {
         priceWei: stage.priceWei,
         ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
         reason:
-          'OpenSea verification is only available for the signed-in wallet; verify this wallet from its own session',
+          'Sign in to check OpenSea eligibility; the authenticated session belongs to the signed-in account',
         confidence: 'authenticated',
         publicFallback,
         checkedAt,
@@ -500,7 +500,13 @@ export class EligibilityService {
     }
 
     try {
-      const resolution = await this.openSea.resolveStage(slug, wallet, stageUuid, stage.priceWei);
+      const resolution = await this.openSea.resolveStage(
+        userId,
+        slug,
+        wallet,
+        stageUuid,
+        stage.priceWei,
+      );
       if (!resolution.found) {
         return {
           wallet,

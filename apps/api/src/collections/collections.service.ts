@@ -404,7 +404,7 @@ export class CollectionsService {
           const [next, keys] = await this.redis.scan(
             cursor,
             'MATCH',
-            `elig:v1:*:*:${stageId}:*`,
+            `elig:v2:*:*:*:${stageId}:*`,
             'COUNT',
             100,
           );

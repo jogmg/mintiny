@@ -22,8 +22,8 @@ export class EligibilityController {
     return this.eligibility.check(
       dropId,
       input.stageId,
-      wallets?.length ? wallets : [],
-      wallets?.length ? undefined : user.address,
+      wallets?.length ? wallets : [user.address.toLowerCase() as `0x${string}`],
+      user.userId,
     );
   }
 
@@ -49,8 +49,8 @@ export class EligibilityController {
     const result = await this.eligibility.check(
       dropId,
       input.stageId,
-      wallets?.length ? wallets : [],
-      wallets?.length ? undefined : user.address,
+      wallets?.length ? wallets : [user.address.toLowerCase() as `0x${string}`],
+      user.userId,
       onProgress,
     );
     response.write(`${JSON.stringify({ type: 'complete', ...result })}\n`);

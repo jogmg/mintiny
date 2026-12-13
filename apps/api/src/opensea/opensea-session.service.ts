@@ -12,6 +12,7 @@ import {
   type OpenSeaEligibilityResolution,
   type OpenSeaSiweChallenge,
   type OpenSeaSiweMessage,
+  type OpenSeaUserPayload,
 } from '@mintiny/adapters';
 import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
@@ -29,12 +30,16 @@ const ERROR_TTL_SECONDS = 60 * 60;
 const JWT_REFRESH_MARGIN_MS = 60 * 1000;
 
 interface PendingChallenge {
+  address: string;
   nonce: string;
   issuedAt: string;
   cookies: OpenSeaCookieJar;
 }
 
 interface StoredSession {
+  /** Mintiny account that created the session. */
+  userId: string;
+  /** Normalized wallet that completed the OpenSea SIWE flow. */
   address: string;
   cookies: OpenSeaCookieJar;
   scopedToken: string;
@@ -54,16 +59,27 @@ export interface OpenSeaSessionStatus {
   error?: { code: string; message: string };
 }
 
-function sessionKey(address: string): string {
-  return `siwe:${address.toLowerCase()}`;
+/**
+ * OpenSea sessions are isolated per Mintiny user and wallet. The user id is
+ * part of every key so one account can never read or overwrite another
+ * account's session, even for the same wallet address. The address segment
+ * keeps wallets isolated from each other.
+ */
+function sessionKey(userId: string, address: string): string {
+  return `opensea:siwe:session:${userId}:${address}`;
 }
 
-function errorKey(address: string): string {
-  return `${sessionKey(address)}:lastError`;
+function errorKey(userId: string, address: string): string {
+  return `${sessionKey(userId, address)}:lastError`;
 }
 
-function challengeKey(address: string): string {
-  return `opensea:siwe:challenge:${address.toLowerCase()}`;
+function challengeKey(userId: string, address: string): string {
+  return `opensea:siwe:challenge:${userId}:${address}`;
+}
+
+/** Envelope AAD binds the ciphertext to both the account and the wallet. */
+function envelopeAad(userId: string, address: string): string {
+  return `opensea-siwe:${userId}:${address}`;
 }
 
 function isOpenSeaMessage(value: unknown): value is OpenSeaSiweMessage {
@@ -82,6 +98,12 @@ function isOpenSeaMessage(value: unknown): value is OpenSeaSiweMessage {
   );
 }
 
+/** The wallet OpenSea reports for the verified sign-in, when it returns one. */
+function openSeaUserAddress(user: OpenSeaUserPayload | null | undefined): string | undefined {
+  const value = user?.wallet?.address ?? user?.address;
+  return typeof value === 'string' && isAddress(value) ? value.toLowerCase() : undefined;
+}
+
 @Injectable()
 export class OpenSeaSessionService {
   private readonly logger = new Logger('OpenSeaSessionService');
@@ -92,7 +114,8 @@ export class OpenSeaSessionService {
     @Inject(OPENSEA_SESSION_CLIENT) private readonly client: OpenSeaSessionClient,
   ) {}
 
-  async challenge(address: string): Promise<OpenSeaSiweChallenge> {
+  async challenge(userId: string, address: string): Promise<OpenSeaSiweChallenge> {
+    const scope = this.scope(userId);
     const normalized = this.assertAddress(address);
 
     let nonce: { nonce: string; cookies: OpenSeaCookieJar };
@@ -104,22 +127,25 @@ export class OpenSeaSessionService {
 
     const challenge = buildOpenSeaSiweChallenge(normalized, nonce.nonce);
     const pending: PendingChallenge = {
+      address: normalized,
       nonce: challenge.nonce,
       issuedAt: challenge.issuedAt,
       cookies: nonce.cookies,
     };
 
     await this.redis
-      .set(challengeKey(normalized), JSON.stringify(pending), 'EX', CHALLENGE_TTL_SECONDS)
+      .set(challengeKey(scope, normalized), JSON.stringify(pending), 'EX', CHALLENGE_TTL_SECONDS)
       .catch(() => undefined);
 
     return challenge;
   }
 
   async verify(
+    userId: string,
     address: string,
     input: { message: unknown; signature: string },
   ): Promise<OpenSeaSessionStatus> {
+    const scope = this.scope(userId);
     const normalized = this.assertAddress(address);
 
     if (!input.signature || !/^0x[0-9a-fA-F]{10,}$/.test(input.signature)) {
@@ -132,9 +158,10 @@ export class OpenSeaSessionService {
       throw new AppError('OPENSEA_AUTH_FAILED', 'The signed wallet does not match this account');
     }
 
-    const pending = await this.readJson<PendingChallenge>(challengeKey(normalized));
+    const pending = await this.readJson<PendingChallenge>(challengeKey(scope, normalized));
     if (
       !pending ||
+      pending.address !== normalized ||
       pending.nonce !== input.message.nonce ||
       pending.issuedAt !== input.message.issuedAt
     ) {
@@ -150,6 +177,16 @@ export class OpenSeaSessionService {
         signature: input.signature,
         cookies: pending.cookies,
       });
+
+      // OpenSea normally echoes the wallet it verified. When it does, make
+      // sure the session is not being stored for a different address.
+      const reported = openSeaUserAddress(verified.user);
+      if (reported && reported !== normalized) {
+        throw new AppError(
+          'OPENSEA_AUTH_FAILED',
+          'OpenSea verified a different wallet than the one requested',
+        );
+      }
 
       const scoped = await this.client.createScopedToken({
         cookies: verified.cookies,
@@ -167,6 +204,7 @@ export class OpenSeaSessionService {
       ).toISOString();
 
       const session: StoredSession = {
+        userId: scope,
         address: normalized,
         cookies: mergeSetCookies(verified.cookies, []),
         scopedToken: scoped.token,
@@ -176,32 +214,34 @@ export class OpenSeaSessionService {
         scopes: scoped.scopes ?? ['read:eligibility'],
         verifiedAt: new Date(now).toISOString(),
       };
-      await this.writeSession(session);
-      await this.redis.del(challengeKey(normalized), errorKey(normalized)).catch(() => undefined);
+      await this.writeSession(scope, session);
+      await this.redis
+        .del(challengeKey(scope, normalized), errorKey(scope, normalized))
+        .catch(() => undefined);
 
       return this.summarize(session);
     } catch (error) {
       const appError = this.toAppError(error, 'OpenSea sign-in failed');
       if (appError.code === 'OPENSEA_ENTITLEMENT_REQUIRED') {
-        await this.recordError(normalized, appError.code, appError.message);
+        await this.recordError(scope, normalized, appError.code, appError.message);
       }
       throw appError;
     }
   }
 
-  async status(address: string, connectedAddress?: string): Promise<OpenSeaSessionStatus> {
+  /**
+   * Return the status of one wallet's session for the signed-in account. The
+   * address is the connected wallet, never a stand-in for the sign-in wallet,
+   * so switching wallets can only ever read the new wallet's own session.
+   */
+  async status(userId: string, address: string): Promise<OpenSeaSessionStatus> {
+    const scope = this.scope(userId);
     const normalized = this.assertAddress(address);
-    if (connectedAddress) {
-      const normalizedConnected = this.assertAddress(connectedAddress);
-      if (normalizedConnected !== normalized) {
-        return { verified: false, address: normalizedConnected };
-      }
-    }
 
-    const session = await this.readSession(normalized);
+    const session = await this.readSession(scope, normalized);
     if (session) {
-      if (session.scopedTokenExpiresAt && Date.parse(session.scopedTokenExpiresAt) <= Date.now()) {
-        await this.redis.del(sessionKey(normalized)).catch(() => undefined);
+      if (this.isExpired(session)) {
+        await this.redis.del(sessionKey(scope, normalized)).catch(() => undefined);
         return this.revokedStatus(normalized);
       }
 
@@ -214,11 +254,11 @@ export class OpenSeaSessionService {
             Date.now() + (access.expiresIn ?? 12 * 60 * 60) * 1000,
           ).toISOString(),
         };
-        await this.writeSession(refreshed);
+        await this.writeSession(scope, refreshed);
         return this.summarize(refreshed);
       } catch (error) {
         if (error instanceof OpenSeaAuthError && error.status > 0 && error.status < 500) {
-          await this.redis.del(sessionKey(normalized)).catch(() => undefined);
+          await this.redis.del(sessionKey(scope, normalized)).catch(() => undefined);
           return this.revokedStatus(normalized);
         }
         // Preserve the stored session when OpenSea is temporarily unavailable.
@@ -226,7 +266,9 @@ export class OpenSeaSessionService {
       }
     }
 
-    const error = await this.readJson<{ code: string; message: string }>(errorKey(normalized));
+    const error = await this.readJson<{ code: string; message: string }>(
+      errorKey(scope, normalized),
+    );
     return {
       verified: false,
       address: normalized,
@@ -234,31 +276,38 @@ export class OpenSeaSessionService {
     };
   }
 
-  async disconnect(address: string): Promise<void> {
+  async disconnect(userId: string, address: string): Promise<void> {
+    const scope = this.scope(userId);
     const normalized = this.assertAddress(address);
-    await this.redis.del(sessionKey(normalized), challengeKey(normalized), errorKey(normalized));
+    await this.redis.del(
+      sessionKey(scope, normalized),
+      challengeKey(scope, normalized),
+      errorKey(scope, normalized),
+    );
   }
 
   /**
-   * Resolve one persisted stage through OpenSea's authenticated endpoint.
-   * Sessions are keyed by wallet, so the caller must have verified this exact
-   * address with OpenSea first.
+   * Resolve one persisted stage through OpenSea's authenticated endpoint for a
+   * specific wallet. Sessions are keyed by (user, wallet), so a caller can only
+   * ever use a session the same account created for that exact wallet.
    */
   async resolveStage(
+    userId: string,
     slug: string,
     address: string,
     stageUuid: string,
     fallbackPriceWei: string,
   ): Promise<OpenSeaEligibilityResolution> {
+    const scope = this.scope(userId);
     const normalized = this.assertAddress(address);
-    const accessToken = await this.accessToken(normalized);
+    const accessToken = await this.accessToken(scope, normalized);
 
     try {
       const payload = await this.client.getDropEligibility(slug, accessToken);
       return resolveOpenSeaStageEligibility(payload, stageUuid, fallbackPriceWei);
     } catch (error) {
       if (error instanceof OpenSeaAuthError && error.code === 'OPENSEA_SESSION_EXPIRED') {
-        await this.redis.del(sessionKey(normalized)).catch(() => undefined);
+        await this.redis.del(sessionKey(scope, normalized)).catch(() => undefined);
         throw new AppError(
           'OPENSEA_SESSION_EXPIRED',
           'The OpenSea session has expired; verify with OpenSea again',
@@ -268,8 +317,8 @@ export class OpenSeaSessionService {
     }
   }
 
-  private async accessToken(address: string): Promise<string> {
-    const session = await this.readSession(address);
+  private async accessToken(userId: string, address: string): Promise<string> {
+    const session = await this.readSession(userId, address);
     if (!session) {
       throw new AppError(
         'OPENSEA_SESSION_REQUIRED',
@@ -285,8 +334,8 @@ export class OpenSeaSessionService {
       return session.accessToken;
     }
 
-    if (session.scopedTokenExpiresAt && Date.parse(session.scopedTokenExpiresAt) <= Date.now()) {
-      await this.redis.del(sessionKey(address)).catch(() => undefined);
+    if (this.isExpired(session)) {
+      await this.redis.del(sessionKey(userId, address)).catch(() => undefined);
       throw new AppError(
         'OPENSEA_SESSION_EXPIRED',
         'The OpenSea session has expired; verify with OpenSea again',
@@ -302,10 +351,10 @@ export class OpenSeaSessionService {
           Date.now() + (access.expiresIn ?? 12 * 60 * 60) * 1000,
         ).toISOString(),
       };
-      await this.writeSession(updated);
+      await this.writeSession(userId, updated);
       return access.accessToken;
     } catch (error) {
-      await this.redis.del(sessionKey(address)).catch(() => undefined);
+      await this.redis.del(sessionKey(userId, address)).catch(() => undefined);
       const appError = this.toAppError(error, 'The OpenSea session could not be refreshed');
       if (appError.code === 'OPENSEA_AUTH_FAILED') {
         throw new AppError(
@@ -327,40 +376,75 @@ export class OpenSeaSessionService {
     };
   }
 
-  private async readSession(address: string): Promise<StoredSession | null> {
-    const sealed = await this.redis.get(sessionKey(address)).catch(() => null);
+  private async readSession(userId: string, address: string): Promise<StoredSession | null> {
+    const sealed = await this.redis.get(sessionKey(userId, address)).catch(() => null);
     if (!sealed) return null;
     try {
-      const plaintext = await this.secretCipher().decrypt(sealed, `opensea-siwe:${address}`);
-      return JSON.parse(plaintext) as StoredSession;
+      const plaintext = await this.secretCipher().decrypt(sealed, envelopeAad(userId, address));
+      const session = JSON.parse(plaintext) as StoredSession;
+      // Defence in depth: a session must match both its key and its envelope.
+      if (
+        session.userId !== userId ||
+        session.address !== address ||
+        typeof session.scopedToken !== 'string' ||
+        session.scopedToken.length === 0
+      ) {
+        this.logger.warn('Discarding an OpenSea session that does not match its key', { address });
+        await this.redis.del(sessionKey(userId, address)).catch(() => undefined);
+        return null;
+      }
+      return session;
     } catch (error) {
       this.logger.warn('Could not decrypt an OpenSea session', { address, error: String(error) });
-      await this.redis.del(sessionKey(address)).catch(() => undefined);
+      await this.redis.del(sessionKey(userId, address)).catch(() => undefined);
       return null;
     }
   }
 
-  private async writeSession(session: StoredSession): Promise<void> {
+  private async writeSession(userId: string, session: StoredSession): Promise<void> {
     let sealed: string;
     try {
       sealed = await this.secretCipher().encrypt(
         JSON.stringify(session),
-        `opensea-siwe:${session.address}`,
+        envelopeAad(userId, session.address),
       );
     } catch (error) {
       throw new AppError('DEPENDENCY_UNAVAILABLE', 'OpenSea session storage is not configured', {
         cause: error,
       });
     }
-    const ttl = session.scopedTokenExpiresAt
-      ? Math.max(60, Math.floor((Date.parse(session.scopedTokenExpiresAt) - Date.now()) / 1000))
-      : SESSION_TTL_SECONDS;
-    await this.redis.set(sessionKey(session.address), sealed, 'EX', ttl);
+    await this.redis.set(
+      sessionKey(userId, session.address),
+      sealed,
+      'EX',
+      this.sessionTtlSeconds(session),
+    );
   }
 
-  private async recordError(address: string, code: string, message: string): Promise<void> {
+  private sessionTtlSeconds(session: StoredSession): number {
+    const expires = session.scopedTokenExpiresAt
+      ? Date.parse(session.scopedTokenExpiresAt)
+      : Number.NaN;
+    if (!Number.isFinite(expires)) return 60;
+    return Math.max(60, Math.floor((expires - Date.now()) / 1000));
+  }
+
+  /** Fail closed when the scoped token is missing, malformed, or expired. */
+  private isExpired(session: StoredSession): boolean {
+    const expires = session.scopedTokenExpiresAt
+      ? Date.parse(session.scopedTokenExpiresAt)
+      : Number.NaN;
+    return !Number.isFinite(expires) || expires <= Date.now();
+  }
+
+  private async recordError(
+    userId: string,
+    address: string,
+    code: string,
+    message: string,
+  ): Promise<void> {
     await this.redis
-      .set(errorKey(address), JSON.stringify({ code, message }), 'EX', ERROR_TTL_SECONDS)
+      .set(errorKey(userId, address), JSON.stringify({ code, message }), 'EX', ERROR_TTL_SECONDS)
       .catch(() => undefined);
   }
 
@@ -380,6 +464,14 @@ export class OpenSeaSessionService {
       masterKey: this.env.MASTER_KEY,
       keyId: this.env.KMS_KEY_ID,
     });
+  }
+
+  private scope(userId: string): string {
+    const value = typeof userId === 'string' ? userId.trim() : '';
+    if (!value) {
+      throw new AppError('UNAUTHORIZED', 'A signed-in account is required');
+    }
+    return value;
   }
 
   private assertAddress(address: string): string {

@@ -207,9 +207,12 @@ material in chat.
 ### 4.5 OpenSea session security
 
 - The wallet signs the exact `opensea.io` EIP-4361 text in the browser; Mintiny never receives a private key for this flow.
-- The API verifies the signed message, creates a scoped PAT with only `read:eligibility`, exchanges it for a short-lived wallet JWT, and stores the cookies, PAT, and JWT as one encrypted envelope in Redis under `siwe:{address}` using the configured KMS provider (local AES-256-GCM or AWS/GCP).
-- The envelope AAD binds the session to the wallet address. The session is never written to MongoDB and never logged.
-- Wallet JWTs are refreshed through the PAT until the PAT expires. A 401 from OpenSea invalidates the local session and asks for re-verification.
+- The API verifies the signed message, creates a scoped PAT with only `read:eligibility`, exchanges it for a short-lived wallet JWT, and stores the cookies, PAT, and JWT as one encrypted envelope in Redis under `opensea:siwe:session:{userId}:{address}` using the configured KMS provider (local AES-256-GCM or AWS/GCP).
+- Sessions are keyed by both the Mintiny account and the normalized wallet address. One account can never read or overwrite another account's session, and one wallet can never reuse another wallet's session, even when both connect to the same account. Pending challenges use `opensea:siwe:challenge:{userId}:{address}` and remembered entitlement errors use `opensea:siwe:session:{userId}:{address}:lastError`.
+- The envelope AAD binds the session to `opensea-siwe:{userId}:{address}`, so a ciphertext copied under another account's or wallet's key fails authentication. The session is never written to MongoDB and never logged.
+- `GET`/`DELETE /v1/opensea/session` operate on the connected wallet passed as `?address=` (falling back to the sign-in wallet). `POST /v1/opensea/session/verify` requires the challenge wallet, the signed message wallet, and any wallet OpenSea reports to match the requested address; client input cannot claim another wallet's session.
+- Wallet JWTs are refreshed through the PAT until the PAT expires. A 401 from OpenSea, a revoked scoped token, or an expired PAT invalidates only that wallet's local session and asks for re-verification; a still-valid session is restored when the wallet reconnects.
+- Authenticated eligibility is cached per account, wallet, and stage (`elig:v2:{userId}:{chain}:{contract}:{stageId}:{wallet}`), so one wallet's OpenSea result is never served to another wallet or account.
 - A `Requested scopes exceed account entitlement` response is surfaced as `OPENSEA_ENTITLEMENT_REQUIRED` with an actionable message; Mintiny does not retry scopes the account cannot grant.
 
 ---

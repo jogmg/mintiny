@@ -572,12 +572,12 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | --- | --- | --- | --- |
 | `session:{userId}:{sessionId}` | string | 15 min | Access token revocation check |
 | `nonce:{wallet}` | string | 5 min | SIWE nonce |
-| `siwe:{address}` | string (AES-256-GCM envelope) | scoped-token life | OpenSea SIWE cookies, PAT, wallet JWT (never plaintext) |
-| `siwe:{address}:lastError` | JSON | 1 h | Last OpenSea session/entitlement error |
-| `opensea:siwe:challenge:{address}` | JSON | 5 min | Pending nonce, issued-at, and Cloudflare cookie |
+| `opensea:siwe:session:{userId}:{address}` | string (AES-256-GCM envelope) | scoped-token life | OpenSea SIWE cookies, PAT, wallet JWT for one account and wallet (never plaintext) |
+| `opensea:siwe:session:{userId}:{address}:lastError` | JSON | 1 h | Last OpenSea session/entitlement error for that account and wallet |
+| `opensea:siwe:challenge:{userId}:{address}` | JSON | 5 min | Pending nonce, issued-at, and Cloudflare cookie for that account and wallet |
 | `drop:{chain}:{contract}` | JSON | 60 s | Stage cache |
 | `collection:{chain}:{contract}` | JSON | 10 min | Metadata cache |
-| `elig:{wallet}:{stageId}` | JSON | 60 s | Eligibility cache |
+| `elig:v2:{userId}:{chain}:{contract}:{stageId}:{wallet}` | JSON | 60 s | Eligibility cache, isolated per account and wallet |
 | `quote:{id}` | JSON | 60 s | Single-use quote |
 | `lock:wallet:{id}:nonce` | string | 30 s | Nonce/send mutex |
 | `lock:job:{id}` | string | 60 s | Single firing worker |
@@ -643,10 +643,10 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | POST | `/collections/:chain/:address/refresh` | Force refresh |
 | POST | `/drops/:dropId/eligibility` | Check wallets against a stage/drop (JSON) |
 | POST | `/drops/:dropId/eligibility-stream` | Check wallets with NDJSON progress |
-| POST | `/opensea/session/challenge` | Build the exact `opensea.io` SIWE challenge for the signed-in wallet |
-| POST | `/opensea/session/verify` | Verify the wallet signature, create/read the scoped PAT, and cache the session |
-| GET | `/opensea/session` | Session status, scopes, expiry, and last entitlement error |
-| DELETE | `/opensea/session` | Revoke the local OpenSea session |
+| POST | `/opensea/session/challenge` | Build the exact `opensea.io` SIWE challenge for the requested connected wallet |
+| POST | `/opensea/session/verify` | Verify the wallet signature and store the scoped PAT and wallet JWT for that wallet |
+| GET | `/opensea/session?address=` | Session status, scopes, expiry, and last entitlement error for the requested wallet |
+| DELETE | `/opensea/session?address=` | Revoke the requested wallet's local OpenSea session only |
 | GET | `/share/drops/:ref` | Public share card data |
 
 **Resolve request**
