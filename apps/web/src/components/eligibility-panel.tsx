@@ -69,7 +69,10 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
     try {
       const response = await apiFetch<EligibilityResponse>(`/v1/drops/${dropId}/eligibility`, {
         method: 'POST',
-        body: JSON.stringify(stageId ? { stageId } : {}),
+        body: JSON.stringify({
+          ...(stageId ? { stageId } : {}),
+          ...(address ? { wallets: [address] } : {}),
+        }),
       });
       setData(response);
     } catch (cause) {
@@ -78,7 +81,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
     } finally {
       setLoading(false);
     }
-  }, [dropId, stageId]);
+  }, [dropId, stageId, address]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +115,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
     try {
       const challenge = await apiFetch<OpenSeaChallenge>('/v1/opensea/session/challenge', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ address }),
       });
 
       if (challenge.message.address.toLowerCase() !== address.toLowerCase()) {
@@ -124,7 +127,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
       const signature = await signMessageAsync({ message: challenge.text });
       const status = await apiFetch<OpenSeaSessionStatus>('/v1/opensea/session/verify', {
         method: 'POST',
-        body: JSON.stringify({ message: challenge.message, signature }),
+        body: JSON.stringify({ address, message: challenge.message, signature }),
       });
       setSession(status);
       await check();

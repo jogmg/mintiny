@@ -235,4 +235,25 @@ describe('OpenSeaSessionService', () => {
       address: otherWallet,
     });
   });
+
+  it('invalidates a session when the scoped token is revoked', async () => {
+    const { instance, redis, client } = service();
+    const challenge = await instance.challenge(WALLET);
+    await instance.verify(WALLET, {
+      message: challenge.message,
+      signature: '0x1234567890abcdef',
+    });
+    client.exchangeScopedToken.mockRejectedValueOnce(
+      new OpenSeaAuthError('The scoped token was revoked', 401, 'OPENSEA_AUTH_FAILED'),
+    );
+
+    const status = await instance.status(WALLET, WALLET);
+
+    expect(status).toMatchObject({
+      verified: false,
+      address: WALLET,
+      error: { code: 'OPENSEA_SESSION_EXPIRED' },
+    });
+    expect(redis.store.has(`siwe:${WALLET}`)).toBe(false);
+  });
 });

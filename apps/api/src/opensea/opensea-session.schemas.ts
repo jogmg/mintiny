@@ -12,7 +12,12 @@ const openSeaMessageSchema = z.object({
   accountType: z.string().min(1).max(40),
 });
 
+export const openSeaSessionChallengeSchema = z.object({
+  address: z.string().regex(/^0x[0-9a-fA-F]{40}$/i, 'Enter a valid wallet address'),
+});
+
 export const openSeaSessionVerifySchema = z.object({
+  address: z.string().regex(/^0x[0-9a-fA-F]{40}$/i, 'Enter a valid wallet address'),
   message: openSeaMessageSchema,
   signature: z.string().trim().min(10).max(4096),
 });

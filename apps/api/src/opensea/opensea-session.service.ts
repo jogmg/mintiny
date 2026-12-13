@@ -199,7 +199,32 @@ export class OpenSeaSessionService {
     }
 
     const session = await this.readSession(normalized);
-    if (session) return this.summarize(session);
+    if (session) {
+      if (session.scopedTokenExpiresAt && Date.parse(session.scopedTokenExpiresAt) <= Date.now()) {
+        await this.redis.del(sessionKey(normalized)).catch(() => undefined);
+        return this.revokedStatus(normalized);
+      }
+
+      try {
+        const access = await this.client.exchangeScopedToken(session.scopedToken);
+        const refreshed: StoredSession = {
+          ...session,
+          accessToken: access.accessToken,
+          accessTokenExpiresAt: new Date(
+            Date.now() + (access.expiresIn ?? 12 * 60 * 60) * 1000,
+          ).toISOString(),
+        };
+        await this.writeSession(refreshed);
+        return this.summarize(refreshed);
+      } catch (error) {
+        if (error instanceof OpenSeaAuthError && error.status > 0 && error.status < 500) {
+          await this.redis.del(sessionKey(normalized)).catch(() => undefined);
+          return this.revokedStatus(normalized);
+        }
+        // Preserve the stored session when OpenSea is temporarily unavailable.
+        return this.summarize(session);
+      }
+    }
 
     const error = await this.readJson<{ code: string; message: string }>(errorKey(normalized));
     return {
@@ -385,5 +410,16 @@ export class OpenSeaSessionService {
     }
     this.logger.warn(fallback, { error: String(error) });
     return new AppError('DEPENDENCY_UNAVAILABLE', fallback, { cause: error });
+  }
+
+  private revokedStatus(address: string): OpenSeaSessionStatus {
+    return {
+      verified: false,
+      address,
+      error: {
+        code: 'OPENSEA_SESSION_EXPIRED',
+        message: 'The OpenSea session was revoked or has expired; verify with OpenSea again',
+      },
+    };
   }
 }
