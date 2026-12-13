@@ -81,12 +81,24 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
   }, [dropId, stageId]);
 
   useEffect(() => {
+    let cancelled = false;
     setData(null);
     setError(null);
     setSession(null);
-    void apiFetch<OpenSeaSessionStatus>('/v1/opensea/session')
-      .then(setSession)
-      .catch(() => undefined);
+
+    if (address) {
+      void apiFetch<OpenSeaSessionStatus>(
+        `/v1/opensea/session?address=${encodeURIComponent(address)}`,
+      )
+        .then((status) => {
+          if (!cancelled) setSession(status);
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [dropId, stageId, address]);
 
   async function verifyOpenSea() {

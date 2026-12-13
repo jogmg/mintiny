@@ -220,4 +220,19 @@ describe('OpenSeaSessionService', () => {
     expect(redis.store.has(`siwe:${WALLET}`)).toBe(false);
     expect(await instance.status(WALLET)).toMatchObject({ verified: false });
   });
+
+  it('does not report a wallet session as verified for a different connected wallet', async () => {
+    const { instance } = service();
+    const challenge = await instance.challenge(WALLET);
+    await instance.verify(WALLET, {
+      message: challenge.message,
+      signature: '0x1234567890abcdef',
+    });
+
+    const otherWallet = '0x2222222222222222222222222222222222222222';
+    await expect(instance.status(WALLET, otherWallet)).resolves.toEqual({
+      verified: false,
+      address: otherWallet,
+    });
+  });
 });

@@ -189,8 +189,15 @@ export class OpenSeaSessionService {
     }
   }
 
-  async status(address: string): Promise<OpenSeaSessionStatus> {
+  async status(address: string, connectedAddress?: string): Promise<OpenSeaSessionStatus> {
     const normalized = this.assertAddress(address);
+    if (connectedAddress) {
+      const normalizedConnected = this.assertAddress(connectedAddress);
+      if (normalizedConnected !== normalized) {
+        return { verified: false, address: normalizedConnected };
+      }
+    }
+
     const session = await this.readSession(normalized);
     if (session) return this.summarize(session);
 
