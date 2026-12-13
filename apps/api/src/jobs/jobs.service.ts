@@ -50,6 +50,7 @@ export interface JobView {
   status: JobStatus;
   mode: JobDoc['mode'];
   runAt?: string;
+  watchWindowSec: number;
   quantity: number;
   walletIds: string[];
   dropId: string;
@@ -86,18 +87,14 @@ export class JobsService {
     input: CreateJobInput,
     extra: CreateJobExtra = {},
   ): Promise<JobView> {
-    if (input.mode === 'open') {
-      throw AppError.validation('Open-mode jobs are not available yet.');
-    }
-
     const idempotencyKey = input.idempotencyKey ? `${userId}:${input.idempotencyKey}` : undefined;
     if (idempotencyKey) {
       const existing = await Job.findOne({ userId, idempotencyKey }).lean<JobDoc>();
       if (existing) return this.view(existing);
     }
 
-    const runAt = this.resolveRunAt(input);
     const { stage, drop, collection } = await this.resolveTarget(input.stageId);
+    const runAt = this.resolveRunAt(input, stage);
     const wallets = await this.resolveWallets(userId, input.walletIds, collection.chain);
     await this.enforceActiveJobLimit(userId);
 
@@ -125,7 +122,7 @@ export class JobsService {
       targetSnapshot,
       mode: input.mode,
       runAt,
-      watchWindowSec: this.env.WATCH_WINDOW_SEC,
+      watchWindowSec: input.watchWindowSec ?? this.env.WATCH_WINDOW_SEC,
       quantity: input.quantity,
       ...(protection.maxPriceWei ? { maxPriceWei: protection.maxPriceWei } : {}),
       ...(protection.maxTotalWei ? { maxTotalWei: protection.maxTotalWei } : {}),
@@ -252,9 +249,21 @@ export class JobsService {
     }
   }
 
-  private resolveRunAt(input: CreateJobInput): Date {
+  private resolveRunAt(input: CreateJobInput, stage: { startTime?: Date }): Date {
     const now = Date.now();
     if (input.mode === 'now') return new Date(now);
+
+    if (input.mode === 'open') {
+      // Watch jobs start at the known stage open. When the stage has no start
+      // time or is already open, the dispatcher polls immediately and the watch
+      // window runs from now.
+      const start = stage.startTime?.getTime();
+      if (start && start > now + 2_000) {
+        this.assertWithinHorizon(start, now);
+        return new Date(start);
+      }
+      return new Date(now);
+    }
 
     const runAt = new Date(input.runAt as string);
     if (Number.isNaN(runAt.getTime())) {
@@ -263,13 +272,17 @@ export class JobsService {
     if (runAt.getTime() < now - 2_000) {
       throw AppError.validation('A scheduled job cannot be created in the past');
     }
+    this.assertWithinHorizon(runAt.getTime(), now);
+    return runAt;
+  }
+
+  private assertWithinHorizon(timestamp: number, now: number): void {
     const horizon = now + this.env.SCHEDULE_HORIZON_DAYS * 24 * 60 * 60 * 1_000;
-    if (runAt.getTime() > horizon) {
+    if (timestamp > horizon) {
       throw AppError.validation(
         `A scheduled job must be within ${this.env.SCHEDULE_HORIZON_DAYS} days`,
       );
     }
-    return runAt;
   }
 
   private async resolveTarget(stageId: string) {
@@ -348,6 +361,7 @@ export class JobsService {
       status: job.status,
       mode: job.mode,
       ...(job.runAt ? { runAt: job.runAt.toISOString() } : {}),
+      watchWindowSec: job.watchWindowSec,
       quantity: job.quantity,
       walletIds: job.walletIds,
       dropId: job.dropId,

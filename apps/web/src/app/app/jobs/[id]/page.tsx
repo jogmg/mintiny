@@ -154,6 +154,9 @@ export default function JobDetailPage() {
             <div className="card mt-6 p-6">
               <dl className="grid gap-4 text-sm sm:grid-cols-2">
                 <Row label="Run at" value={formatWhen(job.runAt)} />
+                {job.mode === 'open' ? (
+                  <Row label="Watch window" value={`${Math.round(job.watchWindowSec / 60)} min`} />
+                ) : null}
                 <Row label="Created" value={formatWhen(job.createdAt)} />
                 <Row label="Started" value={formatWhen(job.startedAt)} />
                 <Row label="Finished" value={formatWhen(job.finishedAt)} />

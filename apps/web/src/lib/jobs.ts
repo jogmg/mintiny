@@ -39,6 +39,7 @@ export interface JobView {
   status: JobStatus;
   mode: 'now' | 'at' | 'open';
   runAt?: string;
+  watchWindowSec: number;
   quantity: number;
   walletIds: string[];
   dropId: string;

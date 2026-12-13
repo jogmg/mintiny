@@ -11,6 +11,7 @@ export const createJobSchema = z
       .max(50)
       .refine((ids) => new Set(ids).size === ids.length, 'Wallet IDs must be unique'),
     runAt: z.string().datetime({ offset: true }).optional(),
+    watchWindowSec: z.number().int().min(60).max(3600).optional(),
     quantity: z.number().int().min(1).max(100).default(1),
     protection: protectionSchema.optional(),
     gasPreset: z.enum(['calm', 'standard', 'fast', 'aggressive']).default('standard'),

@@ -34,6 +34,15 @@ const PRE_SEND_STATUSES: readonly JobDoc['status'][] = [
   'hot',
 ];
 
+/** Watch mode polls at roughly two requests per second. */
+const WATCH_POLL_MS = 500;
+/** Backoff for transient failures while watching (rate limits, RPC timeouts). */
+const WATCH_BACKOFF_MAX_MS = 30_000;
+/** Extend the leader lease while a watch loop holds the job. */
+const CLAIM_REFRESH_MS = 60_000;
+/** Re-read the job while watching so a cancel stops the loop promptly. */
+const WATCH_STATUS_CHECK_MS = 2_000;
+
 interface WalletFailure {
   walletId: string;
   code: string;
@@ -64,6 +73,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   private readonly connection: ReturnType<typeof createRedis>;
   private readonly ownerId = randomUUID();
   private worker?: ReturnType<typeof createWorker>;
+  private shuttingDown = false;
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -305,6 +315,15 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       return { ok: true, skipped: isTerminal(current.status) ? 'terminal' : 'claimed' };
     }
 
+    if (job.mode === 'open') {
+      try {
+        return await this.watchOpen(job);
+      } catch (error) {
+        await this.fail(jobId, error);
+        return { ok: false, status: 'failed' };
+      }
+    }
+
     try {
       let current = job;
       if (job.status === 'queued' || job.status === 'scheduled') {
@@ -362,78 +381,295 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
         await refreshJobClaim(jobId, this.ownerId).catch(() => false);
       }
       const results = quoteIds.length ? await this.mints.executeQuotes(job.userId, quoteIds) : [];
-
-      const confirming = await transitionJob(jobId, 'confirming', {
-        type: 'job.confirming',
-        message: 'Collecting mint results',
-        data: {
-          submitted: quoteIds.length,
-          prewarmed: reused,
-          failedBeforeSend: failures.length,
-        },
-      });
-      await this.notifications.publishJob(confirming, 'confirming', 'Collecting mint results');
-
-      const successes = results.filter(isSuccessful).length;
-      const total = job.walletIds.length;
-      const data = {
-        successes,
-        failures: failures.length + results.filter(isFailed).length,
-        results: results.map(summarizeResult),
-        ...(failures.length > 0 ? { walletErrors: failures } : {}),
-      };
-
-      if (successes === total) {
-        const succeeded = await transitionJob(jobId, 'succeeded', {
-          type: 'job.succeeded',
-          message: 'All wallets minted',
-          data,
-        });
-        await this.notifications.publishJob(succeeded, 'succeeded', 'All wallets minted', data);
-        await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
-        return { ok: true, status: 'succeeded' };
-      }
-
-      if (successes > 0) {
-        const partial = await transitionJob(jobId, 'partial', {
-          type: 'job.partial',
-          level: 'warn',
-          message: 'Some wallets minted',
-          data,
-          patch: { errorCode: 'PARTIAL_MINT', errorMessage: 'Some wallets failed to mint' },
-        });
-        await this.notifications.publishJob(partial, 'partial', 'Some wallets minted', data);
-        await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
-        return { ok: true, status: 'partial' };
-      }
-
-      const firstFailure =
-        failures[0] ??
-        results
-          .map(firstError)
-          .find((value): value is { code: string; message: string } => Boolean(value));
-      const failed = await transitionJob(jobId, 'failed', {
-        type: 'job.failed',
-        level: 'error',
-        message: firstFailure?.message ?? 'No wallet minted',
-        data,
-        patch: {
-          errorCode: firstFailure?.code ?? 'MINT_FAILED',
-          errorMessage: firstFailure?.message ?? 'No wallet minted',
-        },
-      });
-      await this.notifications.publishJob(
-        failed,
-        'failed',
-        firstFailure?.message ?? 'No wallet minted',
-        data,
-      );
-      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
-      return { ok: true, status: 'failed' };
+      return this.complete(job, results, failures, reused);
     } catch (error) {
       await this.fail(jobId, error);
       return { ok: false, status: 'failed' };
     }
+  }
+
+  /** Record the batch results and move the job to its terminal status. */
+  private async complete(
+    job: JobDoc,
+    results: MintBatchItem[],
+    failures: WalletFailure[],
+    reused: number,
+  ): Promise<DispatchResult> {
+    const jobId = job._id;
+    const confirming = await transitionJob(jobId, 'confirming', {
+      type: 'job.confirming',
+      message: 'Collecting mint results',
+      data: {
+        submitted: results.length,
+        prewarmed: reused,
+        failedBeforeSend: failures.length,
+      },
+    });
+    await this.notifications.publishJob(confirming, 'confirming', 'Collecting mint results');
+
+    const successes = results.filter(isSuccessful).length;
+    const total = job.walletIds.length;
+    const data = {
+      successes,
+      failures: failures.length + results.filter(isFailed).length,
+      results: results.map(summarizeResult),
+      ...(failures.length > 0 ? { walletErrors: failures } : {}),
+    };
+
+    if (successes === total) {
+      const succeeded = await transitionJob(jobId, 'succeeded', {
+        type: 'job.succeeded',
+        message: 'All wallets minted',
+        data,
+      });
+      await this.notifications.publishJob(succeeded, 'succeeded', 'All wallets minted', data);
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+      return { ok: true, status: 'succeeded' };
+    }
+
+    if (successes > 0) {
+      const partial = await transitionJob(jobId, 'partial', {
+        type: 'job.partial',
+        level: 'warn',
+        message: 'Some wallets minted',
+        data,
+        patch: { errorCode: 'PARTIAL_MINT', errorMessage: 'Some wallets failed to mint' },
+      });
+      await this.notifications.publishJob(partial, 'partial', 'Some wallets minted', data);
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+      return { ok: true, status: 'partial' };
+    }
+
+    const firstFailure =
+      failures[0] ??
+      results
+        .map(firstError)
+        .find((value): value is { code: string; message: string } => Boolean(value));
+    const failed = await transitionJob(jobId, 'failed', {
+      type: 'job.failed',
+      level: 'error',
+      message: firstFailure?.message ?? 'No wallet minted',
+      data,
+      patch: {
+        errorCode: firstFailure?.code ?? 'MINT_FAILED',
+        errorMessage: firstFailure?.message ?? 'No wallet minted',
+      },
+    });
+    await this.notifications.publishJob(
+      failed,
+      'failed',
+      firstFailure?.message ?? 'No wallet minted',
+      data,
+    );
+    await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+    return { ok: true, status: 'failed' };
+  }
+
+  /**
+   * Open mode (`watch`): poll until the stage accepts a mint quote, then fire.
+   * The dispatcher holds the claim for the whole window, refreshing the lease
+   * and stopping promptly if the job is cancelled or the claim is lost.
+   */
+  private async watchOpen(job: JobDoc): Promise<DispatchResult> {
+    const jobId = job._id;
+    const deadline = this.watchDeadline(job);
+    let lastRefresh = Date.now();
+    let lastStatusCheck = Date.now();
+
+    try {
+      let current = job;
+      if (job.status === 'queued' || job.status === 'scheduled') {
+        current = await transitionJob(jobId, 'warming', {
+          type: 'job.warming',
+          message: 'Preparing the watch job',
+          patch: { startedAt: new Date() },
+        });
+        await this.notifications.publishJob(current, 'warming', 'Preparing the watch job');
+      }
+      if (current.status === 'warming') {
+        const data = { deadline: new Date(deadline).toISOString() };
+        current = await transitionJob(jobId, 'waiting', {
+          type: 'job.watch',
+          message: 'Watching for the stage to open',
+          data,
+        });
+        await this.notifications.publishJob(
+          current,
+          'waiting',
+          'Watching for the stage to open',
+          data,
+        );
+      }
+
+      if (!job.stageId) {
+        throw new AppError('CONFLICT', 'The job has no mint stage');
+      }
+      const probeWallet = job.walletIds[0];
+      if (!probeWallet) {
+        throw new AppError('CONFLICT', 'The job has no wallet to mint with');
+      }
+
+      const prewarmed = this.prewarmedMap(job);
+      const cachedProbe = this.usableQuote(prewarmed.get(probeWallet));
+      let probe: { quoteId: string } | undefined = cachedProbe;
+      let attempt = 0;
+      let lastError: AppError | undefined;
+
+      while (!probe) {
+        const now = Date.now();
+        if (this.shuttingDown) {
+          return { ok: true, skipped: 'shutdown' };
+        }
+        if (now >= deadline) {
+          await this.failWatch(
+            job,
+            deadline,
+            'DEADLINE_EXCEEDED',
+            this.deadlineMessage(lastError),
+            {
+              ...(lastError ? { lastErrorCode: lastError.code } : {}),
+            },
+          );
+          return { ok: true, status: 'failed', skipped: 'deadline' };
+        }
+        if (now - lastRefresh >= CLAIM_REFRESH_MS) {
+          if (!(await refreshJobClaim(jobId, this.ownerId).catch(() => false))) {
+            return { ok: true, skipped: 'claim-lost' };
+          }
+          lastRefresh = now;
+        }
+        if (now - lastStatusCheck >= WATCH_STATUS_CHECK_MS) {
+          const latest = await getJob(jobId);
+          if (!latest || isTerminal(latest.status)) {
+            return { ok: true, skipped: latest?.status ?? 'not-found' };
+          }
+          lastStatusCheck = now;
+        }
+
+        try {
+          probe = await this.mints.createQuote(job.userId, this.quoteInput(job, probeWallet));
+        } catch (error) {
+          const safe = this.asWatchError(error);
+          if (!this.watchRetryable(safe)) {
+            await this.failWatch(job, deadline, safe.code, safe.message);
+            return { ok: true, status: 'failed' };
+          }
+          lastError = safe;
+          attempt += 1;
+          await this.sleep(this.watchDelay(safe, attempt, deadline));
+        }
+      }
+
+      const firing = await transitionJob(jobId, 'firing', {
+        type: 'job.firing',
+        message: 'The stage is open; broadcasting the mint',
+        data: { probeWalletId: probeWallet },
+      });
+      await this.notifications.publishJob(
+        firing,
+        'firing',
+        'The stage is open; broadcasting the mint',
+      );
+
+      const failures: WalletFailure[] = [];
+      const quoteIds: string[] = [probe.quoteId];
+      let reused = cachedProbe ? 1 : 0;
+      for (const walletId of job.walletIds.slice(1)) {
+        const cached = this.usableQuote(prewarmed.get(walletId));
+        if (cached) {
+          quoteIds.push(cached.quoteId);
+          reused += 1;
+          continue;
+        }
+        try {
+          const quote = await this.mints.createQuote(job.userId, this.quoteInput(job, walletId));
+          quoteIds.push(quote.quoteId);
+        } catch (error) {
+          failures.push(this.walletFailure(walletId, error));
+        }
+      }
+      if (prewarmed.size > 0) {
+        await clearPrewarmedQuotes(jobId).catch(() => undefined);
+      }
+
+      await refreshJobClaim(jobId, this.ownerId).catch(() => false);
+      const results = await this.mints.executeQuotes(job.userId, quoteIds);
+      return this.complete(job, results, failures, reused);
+    } finally {
+      await releaseJobClaim(jobId, this.ownerId).catch(() => undefined);
+    }
+  }
+
+  /** Watch windows run from the stage open (or creation when unknown). */
+  private watchDeadline(job: JobDoc): number {
+    const start = job.runAt ? job.runAt.getTime() : Date.now();
+    const windowSec = job.watchWindowSec > 0 ? job.watchWindowSec : 600;
+    return start + windowSec * 1_000;
+  }
+
+  private prewarmedMap(job: JobDoc): Map<string, PrewarmedQuote> {
+    const map = new Map<string, PrewarmedQuote>();
+    for (const quote of job.prewarmedQuotes ?? []) map.set(quote.walletId, quote);
+    return map;
+  }
+
+  private usableQuote(
+    quote: PrewarmedQuote | undefined,
+    now = Date.now(),
+  ): PrewarmedQuote | undefined {
+    if (!quote) return undefined;
+    return new Date(quote.expiresAt).getTime() > now + 2_000 ? quote : undefined;
+  }
+
+  private asWatchError(error: unknown): AppError {
+    if (error instanceof AppError) return error;
+    return new AppError(
+      'INTERNAL_ERROR',
+      error instanceof Error ? error.message : 'The watch attempt failed',
+      { cause: error },
+    );
+  }
+
+  /** A closed-style revert keeps polling; fatal errors stop the job. */
+  private watchRetryable(error: AppError): boolean {
+    if (error.code === 'STAGE_NOT_OPEN' || error.code === 'SIMULATION_REVERTED') return true;
+    return error.retryable;
+  }
+
+  private watchDelay(error: AppError, attempt: number, deadline: number): number {
+    const remaining = Math.max(0, deadline - Date.now());
+    if (error.code === 'STAGE_NOT_OPEN' || error.code === 'SIMULATION_REVERTED') {
+      return Math.min(remaining, WATCH_POLL_MS + Math.floor(Math.random() * 100));
+    }
+    const backoff = Math.min(WATCH_BACKOFF_MAX_MS, 1_000 * 2 ** Math.min(attempt - 1, 5));
+    return Math.min(remaining, backoff + Math.floor(Math.random() * 250));
+  }
+
+  private deadlineMessage(error: AppError | undefined): string {
+    const base = 'The watch window ended without a successful mint';
+    return error ? `${base}. Last error: ${error.message}` : base;
+  }
+
+  private async failWatch(
+    job: JobDoc,
+    deadline: number,
+    code: string,
+    message: string,
+    data: Record<string, unknown> = {},
+  ): Promise<void> {
+    const failed = await transitionJob(job._id, 'failed', {
+      type: 'job.failed',
+      level: 'error',
+      message,
+      data: { deadline: new Date(deadline).toISOString(), ...data },
+      patch: { errorCode: code, errorMessage: message },
+    });
+    await this.notifications.publishJob(failed, 'failed', message);
+  }
+
+  /** Test seam: watch mode backs off between attempts. */
+  protected sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private async fail(jobId: string, error: unknown): Promise<void> {
@@ -518,6 +754,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
+    this.shuttingDown = true;
     await this.worker?.close().catch(() => undefined);
     this.connection.disconnect();
   }

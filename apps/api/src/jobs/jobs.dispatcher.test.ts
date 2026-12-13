@@ -77,6 +77,13 @@ function setup(jobOverrides: Record<string, unknown> = {}) {
   return { dispatcher, transitions };
 }
 
+function allowWatchLoop(dispatcher: JobsDispatcher) {
+  vi.spyOn(
+    dispatcher as unknown as { sleep: (ms: number) => Promise<void> },
+    'sleep',
+  ).mockResolvedValue();
+}
+
 describe('JobsDispatcher', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -478,6 +485,140 @@ describe('JobsDispatcher', () => {
     );
     expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_new']);
     expect(store.clearPrewarmedQuotes).toHaveBeenCalledWith('job_1');
+  });
+
+  it('polls an open job until the stage opens and then fires', async () => {
+    const { dispatcher, transitions } = setup({
+      mode: 'open',
+      status: 'scheduled',
+      runAt: new Date(),
+    });
+    allowWatchLoop(dispatcher);
+    mints.createQuote
+      .mockRejectedValueOnce(new AppError('STAGE_NOT_OPEN', 'The stage has not opened yet'))
+      .mockResolvedValueOnce({ quoteId: 'quote_1' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(transitions).toEqual(['warming', 'waiting', 'firing', 'confirming', 'succeeded']);
+    expect(mints.createQuote).toHaveBeenCalledTimes(2);
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_1']);
+    expect(notifications.publishJob).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'waiting' }),
+      'waiting',
+      'Watching for the stage to open',
+      expect.objectContaining({ deadline: expect.any(String) }),
+    );
+  });
+
+  it('fires an open job with a valid prewarmed probe quote without polling', async () => {
+    const { dispatcher, transitions } = setup({
+      mode: 'open',
+      status: 'hot',
+      prewarmedQuotes: [
+        { walletId: 'wallet_1', quoteId: 'quote_1', expiresAt: new Date(Date.now() + 30_000) },
+      ],
+    });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(transitions).toEqual(['firing', 'confirming', 'succeeded']);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_1']);
+    expect(store.clearPrewarmedQuotes).toHaveBeenCalledWith('job_1');
+  });
+
+  it('fans an open job out from the probe wallet after it opens', async () => {
+    const { dispatcher } = setup({
+      mode: 'open',
+      status: 'waiting',
+      runAt: new Date(),
+      walletIds: ['wallet_1', 'wallet_2'],
+    });
+    mints.createQuote
+      .mockResolvedValueOnce({ quoteId: 'quote_1' })
+      .mockResolvedValueOnce({ quoteId: 'quote_2' });
+    mints.executeQuotes.mockResolvedValue([
+      { quoteId: 'quote_1', execution: { status: 'confirmed' } },
+      { quoteId: 'quote_2', execution: { status: 'confirmed' } },
+    ]);
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'succeeded' });
+    expect(mints.executeQuotes).toHaveBeenCalledWith('user_1', ['quote_1', 'quote_2']);
+  });
+
+  it('fails an open job with DEADLINE_EXCEEDED when the watch window elapses', async () => {
+    const { dispatcher, transitions } = setup({
+      mode: 'open',
+      status: 'scheduled',
+      runAt: new Date(Date.now() - 601_000),
+      watchWindowSec: 600,
+    });
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'failed', skipped: 'deadline' });
+    expect(transitions).toEqual(['warming', 'waiting', 'failed']);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'failed',
+      expect.objectContaining({
+        patch: expect.objectContaining({ errorCode: 'DEADLINE_EXCEEDED' }),
+      }),
+    );
+    expect(notifications.publishJob).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed' }),
+      'failed',
+      expect.stringContaining('watch window ended'),
+    );
+  });
+
+  it('stops a watch loop when the dispatcher is shutting down', async () => {
+    const { dispatcher, transitions } = setup({
+      mode: 'open',
+      status: 'waiting',
+      runAt: new Date(),
+    });
+    (dispatcher as unknown as { shuttingDown: boolean }).shuttingDown = true;
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, skipped: 'shutdown' });
+    expect(transitions).toEqual([]);
+    expect(mints.createQuote).not.toHaveBeenCalled();
+  });
+
+  it('stops an open job immediately on a fatal incompatibility', async () => {
+    const { dispatcher, transitions } = setup({
+      mode: 'open',
+      status: 'waiting',
+      runAt: new Date(),
+    });
+    mints.createQuote.mockRejectedValue(new AppError('PRICE_ABOVE_LIMIT', 'The price was raised'));
+
+    const result = await dispatcher.dispatch('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'failed' });
+    expect(transitions).toEqual(['failed']);
+    expect(mints.createQuote).toHaveBeenCalledTimes(1);
+    expect(store.transitionJob).toHaveBeenLastCalledWith(
+      'job_1',
+      'failed',
+      expect.objectContaining({
+        patch: expect.objectContaining({ errorCode: 'PRICE_ABOVE_LIMIT' }),
+      }),
+    );
   });
 
   it('routes queue entries to the matching scheduler phase', async () => {

@@ -89,11 +89,14 @@ function serviceFor(queueMock = queue()) {
   };
 }
 
-function setupTarget(options: { custody?: string; chainScope?: string[]; plan?: string } = {}) {
+function setupTarget(
+  options: { custody?: string; chainScope?: string[]; plan?: string; startTime?: Date } = {},
+) {
   db.Stage.findById.mockResolvedValue({
     _id: 'stage_1',
     dropId: 'drop_1',
     label: 'Public',
+    ...(options.startTime ? { startTime: options.startTime } : {}),
   });
   db.Drop.findById.mockResolvedValue({ _id: 'drop_1', collectionId: 'collection_1' });
   db.NftCollection.findById.mockResolvedValue({
@@ -225,17 +228,56 @@ describe('JobsService', () => {
       expect(queueMock.enqueue).toHaveBeenCalled();
     });
 
-    it('rejects open-mode jobs before resolving the target', async () => {
+    it('creates an open job at the known stage start with lead phases', async () => {
+      const startTime = new Date(Date.now() + 60 * 60_000);
+      setupTarget({ startTime });
+      const { service, queue: queueMock } = serviceFor();
+
+      await service.createJob('user_1', input({ mode: 'open', watchWindowSec: 120 }));
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'open', watchWindowSec: 120 }),
+      );
+      expect(queueMock.enqueue).toHaveBeenCalledWith('job_1', startTime);
+      expect(queueMock.enqueuePrewarm).toHaveBeenCalledWith(
+        'job_1',
+        new Date(startTime.getTime() - 60_000),
+      );
+      expect(queueMock.enqueueHot).toHaveBeenCalledWith(
+        'job_1',
+        new Date(startTime.getTime() - 2_000),
+      );
+    });
+
+    it('watches immediately when the stage has no start time', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+
+      await service.createJob('user_1', input({ mode: 'open' }));
+
+      expect(queueMock.enqueue).toHaveBeenCalledTimes(1);
+      const runAt = queueMock.enqueue.mock.calls[0]?.[1] as Date;
+      expect(Math.abs(runAt.getTime() - Date.now())).toBeLessThan(5_000);
+      expect(queueMock.enqueuePrewarm).not.toHaveBeenCalled();
+      expect(queueMock.enqueueHot).not.toHaveBeenCalled();
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'open', watchWindowSec: 600 }),
+      );
+    });
+
+    it('rejects an open job whose stage starts beyond the horizon', async () => {
+      setupTarget({ startTime: new Date(Date.now() + 31 * 24 * 60 * 60_000) });
       const { service, queue: queueMock } = serviceFor();
 
       await expect(service.createJob('user_1', input({ mode: 'open' }))).rejects.toMatchObject({
         code: 'VALIDATION_ERROR',
       });
-      expect(db.Stage.findById).not.toHaveBeenCalled();
+      expect(store.createJobRecord).not.toHaveBeenCalled();
       expect(queueMock.enqueue).not.toHaveBeenCalled();
     });
 
     it('rejects a run time in the past', async () => {
+      setupTarget();
       const { service } = serviceFor();
 
       await expect(
@@ -248,6 +290,7 @@ describe('JobsService', () => {
     });
 
     it('rejects a run time beyond the scheduling horizon', async () => {
+      setupTarget();
       const { service } = serviceFor();
 
       await expect(

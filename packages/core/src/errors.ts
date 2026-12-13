@@ -36,6 +36,7 @@ export const ERROR_CODES = {
   RPC_TIMEOUT: { httpStatus: 504, retryable: true },
 
   HOST_OFFLINE: { httpStatus: 409, retryable: true },
+  DEADLINE_EXCEEDED: { httpStatus: 409, retryable: false },
   JOB_NOT_CANCELLABLE: { httpStatus: 409, retryable: false },
 } as const;
 

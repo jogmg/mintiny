@@ -43,7 +43,7 @@ export class SchedulerSweeper {
   private async expireMissed(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - OFFLINE_GRACE_MS);
     const candidates = await Job.find({
-      status: { $in: ['queued', 'scheduled', 'warming', 'hot'] },
+      status: { $in: ['queued', 'scheduled', 'warming', 'waiting', 'hot'] },
       runAt: { $lt: cutoff },
       $or: [
         { claimExpiresAt: { $exists: false } },
@@ -56,6 +56,13 @@ export class SchedulerSweeper {
 
     let expired = 0;
     for (const job of candidates) {
+      // A watch job is allowed to keep polling for its full window before the
+      // host is considered offline.
+      if (job.mode === 'open') {
+        const watchSec = job.watchWindowSec > 0 ? job.watchWindowSec : 600;
+        const deadline = (job.runAt?.getTime() ?? now.getTime()) + watchSec * 1_000;
+        if (deadline + OFFLINE_GRACE_MS > now.getTime()) continue;
+      }
       const updated = await Job.findOneAndUpdate(
         {
           _id: job._id,
@@ -116,7 +123,7 @@ export class SchedulerSweeper {
   private async enqueueDue(now: Date): Promise<number> {
     const horizon = new Date(now.getTime() + ENQUEUE_LEAD_MS);
     const due = await Job.find({
-      status: { $in: ['queued', 'scheduled', 'warming', 'hot'] },
+      status: { $in: ['queued', 'scheduled', 'warming', 'waiting', 'hot'] },
       runAt: { $lte: horizon },
       $or: [
         { claimExpiresAt: { $exists: false } },
@@ -148,8 +155,9 @@ export class SchedulerSweeper {
         if (added) enqueued += 1;
       }
 
-      // Restore the hot entry unless the job already entered the hot path.
-      if (job.status !== 'hot') {
+      // Restore the hot entry unless the job already entered the hot path or an
+      // open job is already inside its watch loop.
+      if (job.status !== 'hot' && !(job.mode === 'open' && job.status === 'waiting')) {
         const added = await this.add(
           'job.hot',
           HOT_KEY(job._id),
