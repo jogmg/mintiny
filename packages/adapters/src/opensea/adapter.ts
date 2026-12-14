@@ -159,6 +159,22 @@ export class OpenSeaAdapter implements MintAdapter {
     const generic = await this.delegate(args, this.generic);
     if (generic) return generic;
 
+    // Both delegates need on-chain reads. If the chain itself is unreachable,
+    // report the dependency instead of claiming the contract is unsupported.
+    try {
+      await args.ctx.getReader(args.collection.chain).getBlockTimestamp();
+    } catch (cause) {
+      throw new MintPreflightError(
+        'DEPENDENCY_UNAVAILABLE',
+        `Could not read ${args.collection.chain} while building this mint. Check the chain RPC configuration and try again.`,
+        {
+          contract: args.collection.contract,
+          chain: args.collection.chain,
+          reason: cause instanceof Error ? cause.message : String(cause),
+        },
+      );
+    }
+
     throw new MintPreflightError(
       'SIMULATION_REVERTED',
       `No supported mint implementation was found for contract ${args.collection.contract} on ${args.collection.chain} in the ${args.stage.label} stage.`,

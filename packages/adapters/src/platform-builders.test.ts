@@ -690,6 +690,30 @@ describe('OpenSeaAdapter.buildMint', () => {
     );
   });
 
+  it('reports an unreachable chain instead of an unsupported contract', async () => {
+    const adapter = new OpenSeaAdapter(
+      undefined,
+      fakeAdapter('seadrop', { resolved: null }) as unknown as MintAdapter,
+      fakeAdapter('generic', { resolved: null }) as unknown as MintAdapter,
+    );
+    const args = openSeaArgs();
+    args.ctx = {
+      ...args.ctx,
+      getReader: () => ({
+        ...reader(),
+        getBlockTimestamp: vi.fn(async () => {
+          throw new Error('HTTP 525');
+        }),
+      }),
+    };
+
+    await expect(adapter.buildMint(args)).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: expect.stringContaining('Could not read ethereum'),
+      details: expect.objectContaining({ reason: 'HTTP 525' }),
+    });
+  });
+
   it('rejects an upcoming stage with a stage-specific error', async () => {
     const adapter = new OpenSeaAdapter();
     const stage = {
