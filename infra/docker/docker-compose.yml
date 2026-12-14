@@ -10,7 +10,13 @@ services:
     image: ghcr.io/foundry-rs/foundry:latest
     profiles: ['fork']
     entrypoint:
-      ['anvil', '--host', '0.0.0.0', '--fork-url', '${FORK_RPC_URL:-https://eth.llamarpc.com}']
+      [
+        'anvil',
+        '--host',
+        '0.0.0.0',
+        '--fork-url',
+        '${FORK_RPC_URL:-https://eth-mainnet.public.blastapi.io}',
+      ]
     ports: ['8545:8545']
 
 volumes:
