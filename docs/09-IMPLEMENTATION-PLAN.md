@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-13):** ✅ Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete. ◐ Phases 2–4 are partial. Implemented: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), parsing, OpenSea/SeaDrop/Scatter/Manifold/Zora/generic resolution, OS2 timelines, caching, adapter health, drop page/countdown/share, SeaDrop/Scatter/OpenSea-SIWE eligibility with bulk checks, SeaDrop + generic quotes/execution (simulation, gas/fee ceiling, price protection, vault and external-browser signing, receipts), `buildMint` for OpenSea on-chain delegation, Scatter, Manifold, and Zora, quote-time ERC-20 approval simulation + exact-amount approve-then-mint execution (external wallets approve before submitting), server-derived SeaDrop/OpenSea allowlist `PlatformSession`, vault generate/import, local/AWS/GCP KMS, fresh-SIWE key export with one-time no-store links, versioned key rotation, and the Instabox deploy pipeline. **Phase 4 so far:** persisted jobs with atomic `eventSeq` event appends and validated transitions, `POST/GET /v1/jobs` plus cancel/retry, free-plan active-job caps, BullMQ `job.schedule` delayed enqueue, an atomic job claim/leader lock, an API-side dispatcher that reuses the mint engine, at-mode T-60s prewarm and T-2s hot phases, open-mode (`watch`) polling with probe-then-fan-out and a watch-window deadline, a worker `SchedulerSweeper` that restores the phases and expires host-offline jobs with `HOST_OFFLINE`, live `job.updated` WebSocket frames with `Last-Event-ID` resume, in-app notifications with per-user read state, and the jobs/notifications web UI. **Outstanding:** non-in-app notification channels, the authenticated OpenSea server-built mint, authenticated Scatter sessions, Discord/Telegram commands (Phases 5-6), rate limits, and mainnet smoke tests. OpenSea signed/GTD UI parity is blocked on an entitled account. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-13):** ✅ Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete. ◐ Phases 2–4 are partial. Implemented: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), parsing, OpenSea/SeaDrop/Scatter/Manifold/Zora/generic resolution, OS2 timelines, caching, adapter health, drop page/countdown/share, SeaDrop/Scatter/OpenSea-SIWE eligibility with bulk checks, SeaDrop + generic quotes/execution (simulation, gas/fee ceiling, price protection, vault and external-browser signing, receipts), `buildMint` for OpenSea on-chain delegation, Scatter, Manifold, and Zora, quote-time ERC-20 approval simulation + exact-amount approve-then-mint execution (external wallets approve before submitting), server-derived SeaDrop/OpenSea allowlist `PlatformSession`, vault generate/import, local/AWS/GCP KMS, fresh-SIWE key export with one-time no-store links, versioned key rotation, and the Instabox deploy pipeline. **Phase 4 so far:** persisted jobs with atomic `eventSeq` event appends and validated transitions, `POST/GET /v1/jobs` plus cancel/retry, BullMQ `job.schedule` delayed enqueue, an atomic job claim/leader lock, an API-side dispatcher that reuses the mint engine, at-mode T-60s prewarm and T-2s hot phases, open-mode (`watch`) polling with probe-then-fan-out and a watch-window deadline, a worker `SchedulerSweeper` that restores the phases and expires host-offline jobs with `HOST_OFFLINE`, live `job.updated` WebSocket frames with `Last-Event-ID` resume, in-app notifications with per-user read state, and the jobs/notifications web UI. **Outstanding:** non-in-app notification channels, the authenticated OpenSea server-built mint, authenticated Scatter sessions, Discord/Telegram commands (Phases 5-6), rate limits, and mainnet smoke tests. OpenSea signed/GTD UI parity is blocked on an entitled account. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -329,14 +329,10 @@ TELEGRAM_WEBHOOK_SECRET=      # only for webhook mode
 TELEGRAM_WEBHOOK_URL=         # empty = long-poll
 
 # ── Limits ───────────────────────────────────────────
-MAX_WALLETS_FREE=1
-MAX_WALLETS_STARTER=10
-MAX_WALLETS_PRO=50
-MAX_WALLETS_SCALE=200
+# Plans and product quotas are deferred. These remain technical guardrails.
 BULK_CHECK_LIMIT=50
 MINT_CONCURRENCY=5
 MINT_FEE_CEILING_WEI=
-MAX_ACTIVE_JOBS_FREE=5
 WATCH_WINDOW_SEC=600
 SCHEDULE_HORIZON_DAYS=30
 SCHEDULER_HOST_MODE=best_effort   # always_on | best_effort

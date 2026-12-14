@@ -16,7 +16,7 @@ interface WalletSummary {
 }
 
 interface MeResponse {
-  user: { id: string; plan?: string };
+  user: { id: string };
   wallets: WalletSummary[];
   session?: { address: string };
 }

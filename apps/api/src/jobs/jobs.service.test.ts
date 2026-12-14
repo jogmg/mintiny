@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
-  Job: { findOne: vi.fn(), countDocuments: vi.fn() },
+  Job: { findOne: vi.fn() },
   Stage: { findById: vi.fn() },
   Drop: { findById: vi.fn() },
   NftCollection: { findById: vi.fn() },
   Wallet: { find: vi.fn() },
-  User: { findById: vi.fn() },
 }));
 
 const store = vi.hoisted(() => ({
@@ -70,7 +69,6 @@ const env = () =>
     SCHEDULE_HORIZON_DAYS: 30,
     SCHEDULE_PREWARM_SEC: 60,
     SCHEDULE_HOT_LEAD_SEC: 2,
-    MAX_ACTIVE_JOBS_FREE: 5,
   }) as never;
 
 function queue() {
@@ -89,9 +87,7 @@ function serviceFor(queueMock = queue()) {
   };
 }
 
-function setupTarget(
-  options: { custody?: string; chainScope?: string[]; plan?: string; startTime?: Date } = {},
-) {
+function setupTarget(options: { custody?: string; chainScope?: string[]; startTime?: Date } = {}) {
   db.Stage.findById.mockResolvedValue({
     _id: 'stage_1',
     dropId: 'drop_1',
@@ -117,8 +113,6 @@ function setupTarget(
       },
     ]),
   );
-  db.User.findById.mockReturnValue(leanChain({ _id: 'user_1', plan: options.plan ?? 'free' }));
-  db.Job.countDocuments.mockResolvedValue(0);
   db.Job.findOne.mockReturnValue(leanChain(null));
   store.createJobRecord.mockResolvedValue(job({ status: 'queued' }));
   store.transitionJob.mockImplementation(async (_id: string, to: string) => job({ status: to }));
@@ -318,27 +312,6 @@ describe('JobsService', () => {
       await expect(service.createJob('user_1', input())).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
-    });
-
-    it('enforces the free-plan active job cap', async () => {
-      setupTarget({ plan: 'free' });
-      db.Job.countDocuments.mockResolvedValue(5);
-      const { service } = serviceFor();
-
-      await expect(service.createJob('user_1', input())).rejects.toMatchObject({
-        code: 'RATE_LIMITED',
-      });
-      expect(store.createJobRecord).not.toHaveBeenCalled();
-    });
-
-    it('does not count active jobs for a paid plan', async () => {
-      setupTarget({ plan: 'pro' });
-      const { service } = serviceFor();
-
-      await service.createJob('user_1', input());
-
-      expect(db.Job.countDocuments).not.toHaveBeenCalled();
-      expect(store.createJobRecord).toHaveBeenCalled();
     });
 
     it('returns the existing job for an idempotency key without enqueueing twice', async () => {

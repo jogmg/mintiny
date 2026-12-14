@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  countDocuments: vi.fn(),
   find: vi.fn(),
   findOne: vi.fn(),
   findOneAndUpdate: vi.fn(),
@@ -56,7 +55,6 @@ vi.mock('@mintiny/db', () => {
 
   return {
     Wallet: Object.assign(MockWallet, {
-      countDocuments: mocks.countDocuments,
       find: mocks.find,
       findOne: mocks.findOne,
       findOneAndUpdate: mocks.findOneAndUpdate,
@@ -87,7 +85,6 @@ function env() {
     KMS_PROVIDER: 'local',
     MASTER_KEY,
     KMS_KEY_ID: 'test-key',
-    MAX_WALLETS_FREE: 10,
     WALLET_EXPORT_TTL_SEC: 120,
   } as never;
 }
@@ -144,7 +141,6 @@ describe('WalletsService', () => {
     mocks.decryptSecret.mockReturnValue(PRIVATE_KEY);
     mocks.generatePrivateKey.mockReturnValue(`0x${'1'.repeat(64)}`);
     mocks.privateKeyToAccount.mockReturnValue({ address: WALLET_ADDRESS });
-    mocks.countDocuments.mockResolvedValue(0);
     mocks.find.mockReturnValue({
       sort: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue([]) }),
     });
@@ -204,17 +200,6 @@ describe('WalletsService', () => {
         burnAfterMint: false,
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
-  });
-
-  it('enforces the wallet count quota', async () => {
-    mocks.countDocuments.mockResolvedValue(10);
-    await expect(
-      service().create('user_1', {
-        count: 1,
-        chainScope: [],
-        burnAfterMint: false,
-      }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('rejects export challenges for non-vault wallets', async () => {

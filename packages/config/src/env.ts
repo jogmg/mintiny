@@ -115,15 +115,10 @@ export const envSchema = z
     TELEGRAM_WEBHOOK_SECRET: optionalString,
     TELEGRAM_WEBHOOK_URL: optionalUrl,
 
-    MAX_WALLETS_FREE: intWithDefault(1, 1),
-    MAX_WALLETS_STARTER: intWithDefault(10, 1),
-    MAX_WALLETS_PRO: intWithDefault(50, 1),
-    MAX_WALLETS_SCALE: intWithDefault(200, 1),
     BULK_CHECK_LIMIT: intWithDefault(50, 1),
     MINT_CONCURRENCY: intWithDefault(5, 1),
     /** Maximum wei per unit of gas; quotes and executions abort above this. */
     MINT_FEE_CEILING_WEI: optionalBigInt,
-    MAX_ACTIVE_JOBS_FREE: intWithDefault(5, 1),
     WATCH_WINDOW_SEC: intWithDefault(600, 30),
     SCHEDULE_HORIZON_DAYS: intWithDefault(30, 1),
     /** Seconds before the stage start when quotes are built for an `at` job. */

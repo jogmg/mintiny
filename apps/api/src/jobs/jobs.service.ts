@@ -4,7 +4,6 @@ import {
   Job,
   NftCollection,
   Stage,
-  User,
   Wallet,
   type JobDoc,
   type JobEventDoc,
@@ -25,16 +24,6 @@ import {
   listOwnedJobs,
   transitionJob,
 } from './job-store';
-
-const ACTIVE_JOB_STATUSES: JobStatus[] = [
-  'queued',
-  'scheduled',
-  'warming',
-  'waiting',
-  'hot',
-  'firing',
-  'confirming',
-];
 
 export interface JobEventView {
   seq: number;
@@ -96,7 +85,6 @@ export class JobsService {
     const { stage, drop, collection } = await this.resolveTarget(input.stageId);
     const runAt = this.resolveRunAt(input, stage);
     const wallets = await this.resolveWallets(userId, input.walletIds, collection.chain);
-    await this.enforceActiveJobLimit(userId);
 
     const protection =
       input.protection?.mode === 'max-unit'
@@ -317,23 +305,6 @@ export class JobsService {
       }
     }
     return wallets;
-  }
-
-  private async enforceActiveJobLimit(userId: string): Promise<void> {
-    const user = await User.findById(userId).lean();
-    if (!user) throw new AppError('NOT_FOUND', 'User not found');
-    if (user.plan !== 'free') return;
-
-    const active = await Job.countDocuments({
-      userId,
-      status: { $in: ACTIVE_JOB_STATUSES },
-    });
-    if (active >= this.env.MAX_ACTIVE_JOBS_FREE) {
-      throw new AppError(
-        'RATE_LIMITED',
-        `The free plan allows ${this.env.MAX_ACTIVE_JOBS_FREE} active jobs at a time`,
-      );
-    }
   }
 
   private protectionInput(job: JobDoc): CreateJobInput['protection'] {

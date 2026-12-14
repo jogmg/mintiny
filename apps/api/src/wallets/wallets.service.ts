@@ -67,7 +67,6 @@ export class WalletsService {
     const count = input.count ?? 1;
     const chainScope = input.chainScope ?? [];
     const burnAfterMint = input.burnAfterMint ?? false;
-    await this.enforceWalletLimit(userId, count);
 
     const wallets: WalletView[] = [];
     for (let index = 0; index < count; index += 1) {
@@ -108,7 +107,6 @@ export class WalletsService {
       throw new AppError('VALIDATION_ERROR', 'The private key is invalid');
     }
 
-    await this.enforceWalletLimit(userId, 1);
     const account = privateKeyToAccount(input.privateKey as Hex);
 
     const existing = await Wallet.findOne({ userId, address: account.address.toLowerCase() });
@@ -329,16 +327,6 @@ export class WalletsService {
     });
 
     return this.view(updated);
-  }
-
-  private async enforceWalletLimit(userId: string, additional: number): Promise<void> {
-    const count = await Wallet.countDocuments({ userId });
-    const limit = this.env.MAX_WALLETS_FREE;
-    if (count + additional > limit) {
-      throw new AppError('FORBIDDEN', `Your wallet vault is limited to ${limit} wallets`, {
-        details: { current: count, requested: additional, limit },
-      });
-    }
   }
 
   private requireKmsKey(): void {

@@ -164,7 +164,7 @@ Mintiny is a multi-tenant NFT minting platform with three surfaces (web, Discord
 | FR-WAL-04 | Each wallet shows address, label, custody type, balance per chain (native + relevant ERC-20 for mint payment), and created date. |
 | FR-WAL-05 | Wallets can be grouped and selected by group in mint/schedule flows (v1: flat selection; v1.1: groups). |
 | FR-WAL-06 | Imported keys can be marked `burn_after_mint`: the encrypted key is deleted after the job completes (user is warned and must have exported it). |
-| FR-WAL-07 | Wallet limits follow the user's plan; exceeding the limit returns an upgrade prompt. |
+| FR-WAL-07 | Plans and wallet quotas are deferred; every account can create wallets without a product cap for now. |
 | FR-WAL-08 | Address-only ("watch") wallets can be added for eligibility checks without signing capability. |
 
 **Acceptance criteria**
@@ -343,7 +343,7 @@ All analytics events are privacy-preserving: no addresses in third-party analyti
 | # | Question | Current decision | Revisit |
 | --- | --- | --- | --- |
 | Q1 | Default custody: vault vs external wallet? | Vault for bots/scheduling; external supported for mint-now | After beta feedback |
-| Q2 | Free tier limits? | 1 vault wallet, unlimited checks, 5 scheduled jobs/month | Pricing phase |
+| Q2 | Free tier limits? | None for now: plans are deferred, so wallets and scheduled jobs are uncapped | Pricing phase |
 | Q3 | Do we support OpenSea API keys per user? | Platform key in v1; user keys later for higher limits | When rate limits bite |
 | Q4 | Multi-wallet default concurrency? | 5, configurable per plan | Load testing |
 | Q5 | Do we expose a public REST API in v1? | Read-only + mint endpoints behind auth; documented | v1.1 |

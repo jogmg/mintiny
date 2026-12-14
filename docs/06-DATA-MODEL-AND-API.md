@@ -76,7 +76,6 @@ const UserSchema = new Schema({
   _id: { type: String, default: uuidv7 },
   displayName: String,
   timezone: { type: String, default: "UTC" },
-  plan: { type: String, enum: ["free", "starter", "pro", "scale"], default: "free" },
   defaultChain: { type: String, default: "ethereum" },
   settings: { type: Schema.Types.Mixed, default: {} },
   deletedAt: Date,
@@ -631,7 +630,7 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | DELETE | `/auth/sessions/:id` | Revoke a session |
 | POST | `/auth/link-codes` | Issue a channel link code (service token) |
 | POST | `/auth/link` | Consume a code after SIWE |
-| GET | `/auth/me` | Current user, linked identities, plan |
+| GET | `/auth/me` | Current user and linked identities |
 
 ### 6.2 Collections and drops
 

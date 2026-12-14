@@ -185,10 +185,10 @@ material in chat.
 | Action | Requirement |
 | --- | --- |
 | Read own jobs/wallets | Session or channel token |
-| Create wallet | Verified account, within plan quota |
+| Create wallet | Verified account (no product quota for now) |
 | Import key | Verified account + fresh secure flow |
 | Export key | Fresh SIWE signature + audit |
-| Mint / schedule | Verified account, wallet ownership, plan quota |
+| Mint / schedule | Verified account, wallet ownership |
 | Cancel job | Owner (or same linked chat account) |
 | Admin actions | Operator role + SSO + audit |
 
@@ -230,7 +230,7 @@ material in chat.
 | **Information disclosure** | DB dump | Envelope encryption; no plaintext keys |
 | **Information disclosure** | Logs/traces | Secret redaction, pattern detection, no request-body logging on sensitive routes |
 | **Information disclosure** | Export link leak | Single use, 2-min TTL, SIWE step-up, no-store, audit |
-| **Denial of service** | Mint spam | Per-user/plan quotas, rate limits, CAPTCHA on signup, queue backpressure |
+| **Denial of service** | Mint spam | Rate limits, CAPTCHA on signup, queue backpressure (product quotas deferred) |
 | **Denial of service** | RPC flooding | Per-chain concurrency caps, caching, backoff |
 | **Elevation of privilege** | IDOR on jobs/wallets | Owner-scoped queries, UUIDs, tests |
 | **Elevation of privilege** | Admin route exposed | Separate admin surface, SSO, network allowlist |
@@ -259,12 +259,12 @@ material in chat.
 | Resolve rate | 30/min per user, 120/min per IP |
 | Eligibility | 50 wallets/request, 5 requests/min |
 | Mints | 10/min per user; 5 concurrent per job |
-| Wallets | Plan-based (free: 1, starter: 10, pro: 50, scale: 200) |
-| Scheduled jobs | Plan-based (free: 5 active, paid: 100+) |
+| Wallets | No product cap for now (plans deferred) |
+| Scheduled jobs | No product cap for now (plans deferred) |
 | Signup | Wallet signature + optional CAPTCHA for suspicious IPs |
 | New account cooling | 10-minute delay before large multi-wallet mints (configurable) |
 
-- Quotas enforced at API and worker levels (defense in depth).
+- Rate limits are enforced at API and worker levels (defense in depth); plan quotas are deferred.
 - Suspicious patterns (hundreds of wallets created then drained) trigger review.
 - Optional sanctions screening for fiat on-ramp later; not required for self-custody minting in v1, but document the policy.
 
@@ -330,7 +330,7 @@ Audit logs are append-only (separate table/role), retained 1 year, and exportabl
 - [ ] Webhook signature verification tested with invalid signatures.
 - [ ] SSRF allowlist tested against internal IPs and redirects.
 - [ ] IDOR tests across jobs, wallets, mints.
-- [ ] Rate limits and plan quotas enforced in API and worker.
+- [ ] Rate limits enforced in API and worker; plan quotas are deferred.
 - [ ] Logs scanned for key patterns in CI (fixture-based).
 - [ ] Dependency audit clean; SBOM generated.
 - [ ] Backup restore tested; RPO/RTO measured.

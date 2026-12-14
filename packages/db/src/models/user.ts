@@ -5,7 +5,6 @@ export interface UserDoc {
   _id: string;
   displayName?: string;
   timezone: string;
-  plan: 'free' | 'starter' | 'pro' | 'scale';
   defaultChain: string;
   settings: Record<string, unknown>;
   deletedAt?: Date;
@@ -18,7 +17,6 @@ const UserSchema = new Schema<UserDoc>(
     _id: { type: String, default: newId },
     displayName: String,
     timezone: { type: String, default: 'UTC' },
-    plan: { type: String, enum: ['free', 'starter', 'pro', 'scale'], default: 'free' },
     defaultChain: { type: String, default: 'ethereum' },
     settings: { type: Schema.Types.Mixed, default: {} },
     deletedAt: Date,

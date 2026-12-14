@@ -29,7 +29,7 @@ interface WalletSummary {
 }
 
 interface MeResponse {
-  user: { id: string; displayName?: string; plan?: string };
+  user: { id: string; displayName?: string };
   wallets: WalletSummary[];
   identities: unknown[];
   session?: { address: string };
@@ -370,8 +370,7 @@ export function WalletPanel() {
                   {me.user.displayName ?? shortAddress(me.wallets[0]?.address ?? '')}
                 </p>
                 <p className="text-muted mt-1 text-xs">
-                  {me.wallets.length} wallet{me.wallets.length === 1 ? '' : 's'} ·{' '}
-                  {me.user.plan ?? 'free'} plan
+                  {me.wallets.length} wallet{me.wallets.length === 1 ? '' : 's'}
                 </p>
               </div>
 

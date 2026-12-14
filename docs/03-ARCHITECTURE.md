@@ -405,7 +405,7 @@ Environment schema is validated at boot (zod). Categories:
 | Chains | `RPC_ETHEREUM`, `RPC_BASE`, … `RPC_TIMEOUT_MS` |
 | Platforms | `OPENSEA_API_KEY`, `OS_HASH_*`, `SCATTER_API_URL` |
 | Bots | `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `TELEGRAM_BOT_TOKEN` |
-| Limits | `MAX_WALLETS_PER_USER`, `MINT_CONCURRENCY`, `BULK_CHECK_LIMIT`, `SCHEDULER_HOST_MODE` |
+| Limits | `MINT_CONCURRENCY`, `BULK_CHECK_LIMIT`, `WATCH_WINDOW_SEC`, `SCHEDULER_HOST_MODE` (product quotas are deferred) |
 | Observability | `SENTRY_DSN`, `OTEL_EXPORTER_OTLP_ENDPOINT` |
 
 Full list: [`09-IMPLEMENTATION-PLAN.md`](09-IMPLEMENTATION-PLAN.md#5-environment-variables).
