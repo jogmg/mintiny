@@ -126,6 +126,30 @@ export interface PrewarmedQuote {
   expiresAt: Date;
 }
 
+export type WalletFundingStatus = 'ok' | 'short' | 'unknown';
+
+export interface JobFundingWallet {
+  walletId: string;
+  address: string;
+  status: WalletFundingStatus;
+  priceWei: string;
+  balanceWei?: string;
+  gasWei?: string;
+  requiredWei?: string;
+  message: string;
+}
+
+export interface JobFundingSnapshot {
+  checkedAt: Date;
+  chain: string;
+  symbol: string;
+  decimals: number;
+  gasKnown: boolean;
+  summary: string;
+  shortWalletIds: string[];
+  wallets: JobFundingWallet[];
+}
+
 export interface JobDoc {
   _id: string;
   userId: string;
@@ -150,6 +174,7 @@ export interface JobDoc {
   claimExpiresAt?: Date;
   prewarmedQuotes?: PrewarmedQuote[];
   prewarmedAt?: Date;
+  funding?: JobFundingSnapshot;
   origin: 'web' | 'discord' | 'telegram' | 'api';
   originRef?: string;
   retryOf?: string;
@@ -222,6 +247,31 @@ const JobSchema = new Schema<JobDoc>(
       default: undefined,
     },
     prewarmedAt: Date,
+    funding: {
+      type: {
+        checkedAt: Date,
+        chain: String,
+        symbol: String,
+        decimals: Number,
+        gasKnown: Boolean,
+        summary: String,
+        shortWalletIds: [String],
+        wallets: [
+          {
+            _id: false,
+            walletId: String,
+            address: String,
+            status: String,
+            priceWei: String,
+            balanceWei: String,
+            gasWei: String,
+            requiredWei: String,
+            message: String,
+          },
+        ],
+      },
+      default: undefined,
+    },
     origin: { type: String, enum: ['web', 'discord', 'telegram', 'api'], required: true },
     originRef: String,
     retryOf: String,

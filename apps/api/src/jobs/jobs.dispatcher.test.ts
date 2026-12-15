@@ -19,7 +19,7 @@ const events = vi.hoisted(() => ({
 }));
 
 const mints = vi.hoisted(() => ({ createQuote: vi.fn(), executeQuotes: vi.fn() }));
-const notifications = vi.hoisted(() => ({ publishJob: vi.fn() }));
+const notifications = vi.hoisted(() => ({ publishJob: vi.fn(), publishAlert: vi.fn() }));
 
 vi.mock('./job-store', () => store);
 vi.mock('@mintiny/events', () => events);
@@ -384,6 +384,33 @@ describe('JobsDispatcher', () => {
     expect(transitions).not.toContain('failed');
     expect(store.setPrewarmedQuotes).toHaveBeenCalledWith('job_1', expect.any(String), []);
     expect(store.releaseJobClaim).toHaveBeenCalled();
+  });
+
+  it('alerts the user when prewarm finds a wallet that cannot cover the mint', async () => {
+    const { dispatcher, transitions } = setup();
+    mints.createQuote.mockRejectedValue(
+      new AppError('INSUFFICIENT_FUNDS', 'Wallet needs 0.001 ETH for the mint and gas'),
+    );
+
+    const result = await dispatcher.prewarm('job_1');
+
+    expect(result).toEqual({ ok: true, status: 'warming' });
+    expect(transitions).toEqual(['warming']);
+    expect(store.appendJobEvent).toHaveBeenCalledWith(
+      'job_1',
+      'job.prewarmed',
+      'warn',
+      expect.stringContaining('cannot cover'),
+      expect.objectContaining({ fundingShortfall: 1 }),
+    );
+    expect(notifications.publishAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'job_1' }),
+      'job.funding',
+      expect.stringContaining('cannot cover'),
+      expect.objectContaining({
+        walletErrors: [expect.objectContaining({ code: 'INSUFFICIENT_FUNDS' })],
+      }),
+    );
   });
 
   it('enters the hot path without re-quoting while the prewarm is valid', async () => {

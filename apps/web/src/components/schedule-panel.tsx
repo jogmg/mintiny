@@ -8,10 +8,13 @@ import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
 import {
   formatWhen,
+  fundingStatusClass,
+  fundingStatusLabel,
   jobDeadline,
   modeLabel,
   targetLabel,
   windowLabel,
+  type JobFundingView,
   type JobMode,
   type JobView,
 } from '@/lib/jobs';
@@ -78,6 +81,25 @@ function idempotencyKey(): string {
 }
 
 /**
+ * Build the protection payload for a job or a funding preview. Returns `null`
+ * when the user typed a max price that is not a positive amount.
+ */
+function resolveProtection(
+  protection: ProtectionMode,
+  maxPrice: string,
+  decimals: number,
+): Record<string, unknown> | null {
+  if (protection !== 'auto' || !maxPrice.trim()) return { mode: protection };
+  try {
+    const wei = parseUnits(maxPrice.trim(), decimals);
+    if (wei <= 0n) return null;
+    return { mode: 'max-unit', maxUnitWei: wei.toString() };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Create a scheduled (`at`) or watch-on-open (`open`) job for the selected
  * stage. Scheduling runs server-side, so only vault-custodied wallets are
  * offered; external wallets remain limited to mint-now.
@@ -105,6 +127,9 @@ export function SchedulePanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<JobView | null>(null);
+  const [funding, setFunding] = useState<JobFundingView | null>(null);
+  const [fundingState, setFundingState] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
+  const [requireFunded, setRequireFunded] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -161,6 +186,63 @@ export function SchedulePanel({
     }
   }, [selectedStage, quantity, selectedWalletIds.length]);
 
+  // Ask the engine whether the selected wallets can pay before the job is
+  // queued. The read is advisory, so a failed check never blocks scheduling.
+  const fundingStageId = selectedStage?.id ?? '';
+  const fundingDecimals = selectedStage?.currency.decimals ?? 18;
+  useEffect(() => {
+    if (!fundingStageId || selectedWalletIds.length === 0) {
+      setFunding(null);
+      setFundingState('idle');
+      return;
+    }
+    const protectionPayload = resolveProtection(protection, maxPrice, fundingDecimals);
+    if (!protectionPayload) {
+      setFunding(null);
+      setFundingState('error');
+      return;
+    }
+
+    let active = true;
+    setFunding(null);
+    setFundingState('checking');
+    const timer = window.setTimeout(() => {
+      void apiFetch<JobFundingView>('/v1/jobs/funding', {
+        method: 'POST',
+        body: JSON.stringify({
+          stageId: fundingStageId,
+          walletIds: selectedWalletIds,
+          quantity,
+          gasPreset,
+          protection: protectionPayload,
+        }),
+      })
+        .then((result) => {
+          if (!active) return;
+          setFunding(result);
+          setFundingState('ready');
+        })
+        .catch(() => {
+          if (!active) return;
+          setFunding(null);
+          setFundingState('error');
+        });
+    }, 500);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    fundingStageId,
+    fundingDecimals,
+    selectedWalletIds,
+    quantity,
+    gasPreset,
+    protection,
+    maxPrice,
+  ]);
+
   function toggleWallet(walletId: string) {
     setCreated(null);
     setSelectedWalletIds((current) => {
@@ -194,16 +276,14 @@ export function SchedulePanel({
       return;
     }
 
-    let protectionPayload: Record<string, unknown> = { mode: protection };
-    if (protection === 'auto' && maxPrice.trim()) {
-      try {
-        const wei = parseUnits(maxPrice.trim(), selectedStage.currency.decimals ?? 18);
-        if (wei <= 0n) throw new Error('zero');
-        protectionPayload = { mode: 'max-unit', maxUnitWei: wei.toString() };
-      } catch {
-        setError('Enter a valid maximum price, or leave it blank to auto-lock.');
-        return;
-      }
+    const protectionPayload = resolveProtection(
+      protection,
+      maxPrice,
+      selectedStage.currency.decimals ?? 18,
+    );
+    if (!protectionPayload) {
+      setError('Enter a valid maximum price, or leave it blank to auto-lock.');
+      return;
     }
 
     let runAtIso: string | undefined;
@@ -240,6 +320,7 @@ export function SchedulePanel({
           idempotencyKey: idempotencyKey(),
           ...(runAtIso ? { runAt: runAtIso } : {}),
           ...(mode === 'open' ? { watchWindowSec } : {}),
+          ...(requireFunded ? { requireFunded: true } : {}),
         }),
       });
       setCreated(job);
@@ -528,6 +609,13 @@ export function SchedulePanel({
           </div>
         ) : null}
 
+        <FundingPreview
+          state={fundingState}
+          funding={funding}
+          requireFunded={requireFunded}
+          onRequireFunded={setRequireFunded}
+        />
+
         <button
           className="btn btn-primary w-full"
           type="button"
@@ -589,4 +677,84 @@ function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void })
 
 function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function FundingPreview({
+  state,
+  funding,
+  requireFunded,
+  onRequireFunded,
+}: {
+  state: 'idle' | 'checking' | 'ready' | 'error';
+  funding: JobFundingView | null;
+  requireFunded: boolean;
+  onRequireFunded: (value: boolean) => void;
+}) {
+  if (state === 'idle') return null;
+
+  if (!funding) {
+    return (
+      <div className="border-line rounded-xl border px-3 py-2 text-xs">
+        {state === 'checking' ? (
+          <span className="text-muted">Checking wallet balances…</span>
+        ) : (
+          <>
+            <p className="font-semibold text-warning">Wallet funding could not be checked</p>
+            <p className="text-muted mt-1">
+              Scheduling still works; each wallet is checked again when a quote is built.
+            </p>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const short = funding.shortWalletIds.length;
+  const unknown = funding.wallets.filter((wallet) => wallet.status === 'unknown').length;
+  const tone = short > 0 ? 'text-danger' : unknown > 0 ? 'text-warning' : 'text-success';
+
+  return (
+    <div className="border-line rounded-xl border px-3 py-3 text-xs">
+      <p className={`font-semibold ${tone}`}>{funding.summary}</p>
+      <p className="text-muted mt-1">
+        {funding.gasKnown
+          ? 'Includes an estimated gas cost for this stage.'
+          : 'Gas is unknown until the stage can be quoted, so only the mint price was checked.'}
+      </p>
+
+      <ul className="mt-2 space-y-1">
+        {funding.wallets.map((wallet) => (
+          <li
+            key={wallet.walletId}
+            className="bg-surface-muted flex items-start justify-between gap-2 rounded-lg px-2 py-1.5"
+          >
+            <div className="min-w-0">
+              <span className="font-mono">{shortAddress(wallet.address)}</span>
+              <span className="text-muted mt-0.5 block">{wallet.message}</span>
+            </div>
+            <span className={`shrink-0 font-semibold ${fundingStatusClass(wallet.status)}`}>
+              {fundingStatusLabel(wallet.status)}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {short > 0 ? (
+        <label className="mt-3 flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={requireFunded}
+            onChange={(event) => onRequireFunded(event.target.checked)}
+          />
+          <span>
+            Do not schedule unless every wallet is funded
+            <span className="text-muted mt-0.5 block">
+              Otherwise the job is still created and you are warned again at prewarm.
+            </span>
+          </span>
+        </label>
+      ) : null}
+    </div>
+  );
 }

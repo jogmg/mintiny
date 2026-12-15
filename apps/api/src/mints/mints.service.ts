@@ -3,7 +3,6 @@ import {
   createWalletClient,
   encodeFunctionData,
   erc20Abi,
-  formatUnits,
   http,
   parseAbiItem,
   type Hex,
@@ -29,6 +28,7 @@ import {
   errorReason,
   estimateMintGas,
   explorerTxUrl,
+  formatNativeAmount,
   getChain,
   isChainKey,
   MintFeeCeilingExceededError,
@@ -149,10 +149,82 @@ export class MintsService {
     input: CreateQuoteInput,
     options: { ttlSeconds?: number } = {},
   ): Promise<MintQuoteView> {
-    const protectionInput = input.protection ?? { mode: 'auto' as const };
-    const gasPreset = input.gasPreset ?? 'standard';
-    const feeCeilingWei = this.env.MINT_FEE_CEILING_WEI;
     const ttlSeconds = Math.max(1, Math.floor(options.ttlSeconds ?? QUOTE_TTL_SECONDS));
+    const {
+      stage,
+      chain,
+      wallet,
+      prepared,
+      unitPriceWei,
+      protection,
+      client,
+      gasTransaction,
+      approvalRequired,
+    } = await this.prepareMint(userId, input);
+
+    const gas = await this.estimateGasOrThrow(client, gasTransaction, input.gasPreset);
+
+    // Simulation does not charge gas, so a wallet with no native currency still
+    // simulates cleanly and only fails once the mint is broadcast. Check the
+    // native balance here so the user gets top-up guidance before scheduling.
+    await this.assertNativeBalance(
+      client,
+      wallet.address,
+      prepared.value + gas.estimatedCostWei,
+      chain,
+    );
+
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    const quote = await Quote.create({
+      userId,
+      walletId: wallet._id,
+      stageId: stage._id,
+      quantity: input.quantity,
+      unitPriceWei,
+      totalPriceWei: (BigInt(unitPriceWei) * BigInt(input.quantity)).toString(),
+      gasUnits: gas.gasLimit.toString(),
+      gasWei: gas.estimatedCostWei.toString(),
+      totalWei: (gas.estimatedCostWei + prepared.value).toString(),
+      currency: stage.currency,
+      protection,
+      prepared: {
+        chainId: prepared.chainId,
+        to: prepared.to,
+        data: prepared.data,
+        value: prepared.value.toString(),
+        ...(prepared.gasLimit ? { gasLimit: prepared.gasLimit.toString() } : {}),
+        ...(approvalRequired ? { approvalRequired: true } : {}),
+        ...(prepared.approval
+          ? {
+              approval: {
+                token: prepared.approval.token,
+                spender: prepared.approval.spender,
+                amount: prepared.approval.amount.toString(),
+              },
+            }
+          : {}),
+        description: prepared.description,
+      },
+      simulationOk: true,
+      expiresAt,
+    });
+
+    await this.redis.set(
+      `quote:v1:${quote._id}`,
+      JSON.stringify({ quoteId: quote._id, userId }),
+      'EX',
+      ttlSeconds,
+    );
+    return this.quoteView(quote, stage);
+  }
+
+  /**
+   * Resolve the wallet, adapter and simulation for a mint without persisting a
+   * quote. `createQuote` and the pre-schedule funding estimate share this so a
+   * preview sees exactly the transaction the job will sign.
+   */
+  private async prepareMint(userId: string, input: CreateQuoteInput) {
+    const protectionInput = input.protection ?? { mode: 'auto' as const };
 
     const stage = await Stage.findById(input.stageId);
     if (!stage)
@@ -172,8 +244,9 @@ export class MintsService {
         details: { walletId: input.walletId },
       });
 
-    if (!isChainKey(collection.chain)) {
-      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${collection.chain}"`);
+    const chain = collection.chain;
+    if (!isChainKey(chain)) {
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${chain}"`);
     }
 
     const adapter = this.registry.find(drop.platform as never);
@@ -188,7 +261,7 @@ export class MintsService {
     const normalizedDrop = this.normalizedDrop(drop, stage, await this.stageQuery(stage));
     const ctx = this.context();
     const session = await this.sessionFor(
-      collection.chain,
+      chain,
       drop.platform,
       stage,
       collection.contract as `0x${string}`,
@@ -244,7 +317,7 @@ export class MintsService {
       actualValueWei: prepared.value,
     });
 
-    const client = createChainClient(collection.chain, this.env as unknown as RpcConfig, {
+    const client = createChainClient(chain, this.env as unknown as RpcConfig, {
       timeoutMs: this.env.RPC_TIMEOUT_MS,
       retryCount: 1,
     });
@@ -306,68 +379,74 @@ export class MintsService {
         ? { account: wallet.address as `0x${string}`, ...this.approveCall(prepared.approval) }
         : mintTransaction;
 
-    let gas: Awaited<ReturnType<typeof estimateMintGas>>;
+    return {
+      stage,
+      chain,
+      collection,
+      wallet,
+      prepared,
+      unitPriceWei,
+      protection,
+      client,
+      gasTransaction,
+      approvalRequired,
+    };
+  }
+
+  private async estimateGasOrThrow(
+    client: ReturnType<typeof createChainClient>,
+    gasTransaction: {
+      account: `0x${string}`;
+      to: `0x${string}`;
+      data: `0x${string}`;
+      value: bigint;
+    },
+    preset: CreateQuoteInput['gasPreset'],
+  ): Promise<Awaited<ReturnType<typeof estimateMintGas>>> {
+    const feeCeilingWei = this.env.MINT_FEE_CEILING_WEI;
     try {
-      gas = await estimateMintGas(client, gasTransaction, {
-        preset: gasPreset,
+      return await estimateMintGas(client, gasTransaction, {
+        preset: preset ?? 'standard',
         ...(feeCeilingWei !== undefined ? { feeCeilingWei } : {}),
       });
     } catch (error) {
       this.throwGasError(error);
     }
+  }
 
-    // Simulation does not charge gas, so a wallet with no native currency still
-    // simulates cleanly and only fails once the mint is broadcast. Check the
-    // native balance here so the user gets top-up guidance before scheduling.
-    await this.assertNativeBalance(
-      client,
-      wallet.address,
-      prepared.value + gas.estimatedCostWei,
-      collection.chain,
-    );
-
-    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-    const quote = await Quote.create({
-      userId,
-      walletId: wallet._id,
-      stageId: stage._id,
-      quantity: input.quantity,
-      unitPriceWei,
-      totalPriceWei: (BigInt(unitPriceWei) * BigInt(input.quantity)).toString(),
-      gasUnits: gas.gasLimit.toString(),
-      gasWei: gas.estimatedCostWei.toString(),
-      totalWei: (gas.estimatedCostWei + prepared.value).toString(),
-      currency: stage.currency,
-      protection,
-      prepared: {
-        chainId: prepared.chainId,
-        to: prepared.to,
-        data: prepared.data,
-        value: prepared.value.toString(),
-        ...(prepared.gasLimit ? { gasLimit: prepared.gasLimit.toString() } : {}),
-        ...(approvalRequired ? { approvalRequired: true } : {}),
-        ...(prepared.approval
-          ? {
-              approval: {
-                token: prepared.approval.token,
-                spender: prepared.approval.spender,
-                amount: prepared.approval.amount.toString(),
-              },
-            }
+  /**
+   * Best-effort mint cost used before a job is scheduled.
+   *
+   * Unlike `createQuote` this persists nothing and never rejects. A stage that
+   * has not opened, a wallet that is not on the allowlist, or a node that
+   * refuses to estimate gas for an unfunded wallet all resolve to `undefined`,
+   * and the caller falls back to the stage price with gas marked unknown. A
+   * preview must never fail a schedule the user could still top up for.
+   */
+  async estimateMintCost(
+    userId: string,
+    input: CreateQuoteInput,
+  ): Promise<{ valueWei: bigint; gasWei: bigint } | undefined> {
+    try {
+      const prepared = await this.prepareMint(userId, input);
+      const gas = await estimateMintGas(prepared.client, prepared.gasTransaction, {
+        preset: input.gasPreset ?? 'standard',
+        ...(this.env.MINT_FEE_CEILING_WEI !== undefined
+          ? { feeCeilingWei: this.env.MINT_FEE_CEILING_WEI }
           : {}),
-        description: prepared.description,
-      },
-      simulationOk: true,
-      expiresAt,
-    });
-
-    await this.redis.set(
-      `quote:v1:${quote._id}`,
-      JSON.stringify({ quoteId: quote._id, userId }),
-      'EX',
-      ttlSeconds,
-    );
-    return this.quoteView(quote, stage);
+      });
+      return { valueWei: prepared.prepared.value as bigint, gasWei: gas.estimatedCostWei };
+    } catch (error) {
+      this.logger.debug(
+        {
+          stageId: input.stageId,
+          walletId: input.walletId,
+          reason: errorReason(error),
+        },
+        'Mint cost estimate unavailable; falling back to the stage price',
+      );
+      return undefined;
+    }
   }
 
   async getQuote(userId: string, quoteId: string): Promise<MintQuoteView> {
@@ -794,7 +873,7 @@ export class MintsService {
     client: ReturnType<typeof createChainClient>,
     address: string,
     requiredWei: bigint,
-    chainKey: string,
+    chainKey: ChainKey,
   ): Promise<void> {
     let balanceWei: bigint;
     try {
@@ -804,11 +883,7 @@ export class MintsService {
     }
     if (balanceWei >= requiredWei) return;
 
-    const currency = isChainKey(chainKey)
-      ? getChain(chainKey).chain.nativeCurrency
-      : { symbol: 'ETH', decimals: 18 };
-    const format = (value: bigint) =>
-      `${trimTrailingZeros(formatUnits(value, currency.decimals))} ${currency.symbol}`;
+    const format = (value: bigint) => formatNativeAmount(value, chainKey);
 
     throw new AppError(
       'INSUFFICIENT_FUNDS',
@@ -969,11 +1044,10 @@ export class MintsService {
     if (!failure) {
       // Keep the original reason in the message: it is the only clue the user
       // gets, and it is far more useful than "create a new quote".
-      return new AppError(
-        'CONFLICT',
-        `Mint execution failed before broadcast: ${reason}`,
-        { cause: error, details },
-      );
+      return new AppError('CONFLICT', `Mint execution failed before broadcast: ${reason}`, {
+        cause: error,
+        details,
+      });
     }
 
     return new AppError(failure.code, failure.message, {
@@ -1488,9 +1562,4 @@ export class MintsService {
       });
     }
   }
-}
-
-/** Render a native amount without the padded zeros `formatUnits` produces. */
-function trimTrailingZeros(value: string): string {
-  return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }

@@ -377,6 +377,34 @@ Every mint — immediate, scheduled, or watch — runs the same pipeline:
 | Supply exhausted | Reject |
 | Wallet locked by another job | Queue or reject (configurable) |
 
+#### 6.1.1 Scheduling-time funding check
+
+Creating a scheduled (`at`/`open`) job also runs a best-effort funding
+assessment, so a wallet that cannot pay is surfaced before the mint window
+rather than at fire time.
+
+- `POST /v1/jobs/funding` is a read-only preview used by the schedule panel; it
+  persists nothing. `POST /v1/jobs` stores the same assessment on the job as
+  `job.funding` and appends a `job.funding` event when a wallet is short.
+- The payment leg is always derived from the stage price × quantity. Gas is
+  added only when a live quote can be built for the stage (via the same
+  `prepareMint` path the real quote uses). A stage that has not opened, an
+  allowlist-ineligible wallet, or an RPC refusal degrades to price-only with
+  `gasKnown: false`; gas is estimated again at prewarm.
+- Per-wallet status is `ok`, `short`, or `unknown`. A failed balance read is
+  `unknown`, never `short`, so an RPC hiccup cannot look like an empty wallet.
+  Unknown never blocks job creation. A zero balance is `short` even when gas is
+  unknown, because it can never pay for gas.
+- By default a shortfall warns and the job is still created. The optional
+  `requireFunded: true` flag rejects creation with `INSUFFICIENT_FUNDS` and
+  includes the assessment in the error details.
+- Prewarm re-checks funding. Quote failures coded `INSUFFICIENT_FUNDS` mark the
+  `job.prewarmed` event as `warn`, add `fundingShortfall` to its data, and
+  publish a `job.funding` notification so the user can top up before the fire
+  phase.
+- Both the cost estimate and the balance reads are bounded (4s) so a slow RPC
+  cannot stall job creation.
+
 ### 6.2 Simulation
 
 - Always at the latest block in standard mode.

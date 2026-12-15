@@ -36,6 +36,32 @@ export interface JobEventView {
 
 export type JobMode = 'now' | 'at' | 'open';
 
+export type WalletFundingStatus = 'ok' | 'short' | 'unknown';
+
+export interface WalletFundingView {
+  walletId: string;
+  address: string;
+  status: WalletFundingStatus;
+  /** The payment leg this wallet is expected to send. */
+  priceWei: string;
+  balanceWei?: string;
+  /** Present only when the stage was open enough to estimate gas. */
+  gasWei?: string;
+  requiredWei?: string;
+  message: string;
+}
+
+export interface JobFundingView {
+  checkedAt: string;
+  chain: string;
+  symbol: string;
+  decimals: number;
+  gasKnown: boolean;
+  summary: string;
+  shortWalletIds: string[];
+  wallets: WalletFundingView[];
+}
+
 export interface JobView {
   id: string;
   status: JobStatus;
@@ -50,6 +76,7 @@ export interface JobView {
   protection: { mode: string; maxPriceWei?: string; maxTotalWei?: string };
   gasPreset: string;
   attempts: number;
+  funding?: JobFundingView;
   errorCode?: string;
   errorMessage?: string;
   createdAt: string;
@@ -122,6 +149,18 @@ export function statusClass(status: JobStatus): string {
 
 export function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
+}
+
+export function fundingStatusLabel(status: WalletFundingStatus): string {
+  if (status === 'ok') return 'Funded';
+  if (status === 'short') return 'Needs funds';
+  return 'Unknown';
+}
+
+export function fundingStatusClass(status: WalletFundingStatus): string {
+  if (status === 'ok') return 'text-success';
+  if (status === 'short') return 'text-danger';
+  return 'text-warning';
 }
 
 export function formatWhen(iso?: string): string {

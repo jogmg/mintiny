@@ -14,6 +14,7 @@ import { ENV } from '../config/env';
 import { MintsService, type MintBatchItem } from '../mints/mints.service';
 import type { CreateQuoteInput } from '../mints/mints.schemas';
 import { NotificationsService } from '../notifications/notifications.service';
+import { toChainGasPreset } from './jobs.funding';
 import {
   appendJobEvent,
   claimJob,
@@ -162,23 +163,34 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
       const stored = await setPrewarmedQuotes(jobId, this.ownerId, quotes);
       if (!stored) return { ok: true, skipped: 'claim-lost' };
 
+      const short = failures.filter((failure) => failure.code === 'INSUFFICIENT_FUNDS');
       const message =
-        quotes.length > 0
-          ? `Prewarmed ${quotes.length} mint quote${quotes.length === 1 ? '' : 's'}`
-          : 'Prewarm finished without a usable quote';
+        short.length > 0
+          ? `${short.length} of ${job.walletIds.length} wallet${job.walletIds.length === 1 ? '' : 's'} cannot cover the mint yet`
+          : quotes.length > 0
+            ? `Prewarmed ${quotes.length} mint quote${quotes.length === 1 ? '' : 's'}`
+            : 'Prewarm finished without a usable quote';
       const data = {
         prepared: quotes.length,
         failed: failures.length,
+        ...(short.length > 0 ? { fundingShortfall: short.length } : {}),
         ...(failures.length > 0 ? { walletErrors: failures } : {}),
       };
       await appendJobEvent(
         jobId,
         'job.prewarmed',
-        quotes.length > 0 ? 'info' : 'warn',
+        quotes.length > 0 || short.length === 0 ? 'info' : 'warn',
         message,
         data,
       ).catch(() => undefined);
       await this.notifications.publishJob(current, 'warming', message, data);
+      if (short.length > 0) {
+        // The fire phase is seconds away, so this is the last useful moment to
+        // tell the user which wallet is short.
+        await this.notifications.publishAlert(current, 'job.funding', message, {
+          walletErrors: short,
+        });
+      }
       return { ok: true, status: 'warming' };
     } catch (error) {
       // Prewarm is best-effort: the fire phase builds quotes itself.
@@ -748,9 +760,7 @@ export class JobsDispatcher implements OnModuleInit, OnApplicationShutdown {
   }
 
   private gasInput(preset: JobDoc['gasPreset']): CreateQuoteInput['gasPreset'] {
-    if (preset === 'calm') return 'low';
-    if (preset === 'aggressive') return 'fast';
-    return preset;
+    return toChainGasPreset(preset);
   }
 
   async onApplicationShutdown(): Promise<void> {

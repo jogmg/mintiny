@@ -289,6 +289,12 @@ function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCance
             <p className="text-muted mt-1 text-xs">
               <JobTiming job={job} active={active} deadline={deadline} countdown={countdown} />
             </p>
+            {job.funding && job.funding.shortWalletIds.length > 0 ? (
+              <p className="mt-1 text-xs font-semibold text-danger">
+                {job.funding.summary}
+                {job.funding.gasKnown ? '' : ' · gas is checked again at prewarm'}
+              </p>
+            ) : null}
             {job.errorMessage ? (
               <p className="mt-2 text-sm text-danger">
                 {job.errorCode ? `${job.errorCode}: ` : ''}

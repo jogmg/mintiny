@@ -100,28 +100,65 @@ export class NotificationsService {
     };
 
     try {
-      const notification = plain(
-        await Notification.create({
-          userId: job.userId,
-          channel: 'in-app',
-          template: `job.${status}`,
-          payload,
-          status: 'sent',
-          attempts: 0,
-          sentAt: new Date(),
-        }),
-      );
-      this.events.emitToUser(job.userId, {
-        type: 'notification',
-        notification: this.view(notification),
-        ts: Date.now(),
-      });
+      await this.persist(job, `job.${status}`, payload);
     } catch (error) {
       this.logger.warn(
         { jobId: job._id, status, error: error instanceof Error ? error.message : String(error) },
         'Could not persist the in-app notification',
       );
     }
+  }
+
+  /**
+   * Persist a one-off alert about a job without changing its status, such as a
+   * funding shortfall found during prewarm. The live frame is not re-emitted
+   * because the caller already published the phase update.
+   */
+  async publishAlert(
+    job: JobDoc,
+    template: string,
+    message: string,
+    data?: unknown,
+  ): Promise<void> {
+    const payload: JobNotificationPayload = {
+      jobId: job._id,
+      status: job.status,
+      message,
+      ...(job.runAt ? { runAt: job.runAt.toISOString() } : {}),
+      ...(job.targetSnapshot ? { targetSnapshot: job.targetSnapshot } : {}),
+      ...(data !== undefined ? { data } : {}),
+    };
+    try {
+      await this.persist(job, template, payload);
+    } catch (error) {
+      this.logger.warn(
+        { jobId: job._id, template, error: error instanceof Error ? error.message : String(error) },
+        'Could not persist the job alert',
+      );
+    }
+  }
+
+  private async persist(
+    job: JobDoc,
+    template: string,
+    payload: JobNotificationPayload,
+  ): Promise<void> {
+    const notification = plain(
+      await Notification.create({
+        userId: job.userId,
+        channel: 'in-app',
+        template,
+        payload,
+        status: 'sent',
+        attempts: 0,
+        sentAt: new Date(),
+      }),
+    );
+    this.events.emitToUser(job.userId, {
+      type: 'notification',
+      notification: this.view(notification),
+      ts: Date.now(),
+    });
   }
 
   async list(userId: string, query: ListNotificationsQuery): Promise<NotificationView[]> {
@@ -212,6 +249,11 @@ function notificationContent(
       return {
         title: 'Mint expired',
         body: detail ?? `${label} expired before the scheduler could fire it.`,
+      };
+    case 'job.funding':
+      return {
+        title: 'Wallet needs funds',
+        body: detail ?? `${label} has a wallet that cannot cover the mint yet.`,
       };
     default:
       return {

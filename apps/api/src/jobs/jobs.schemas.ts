@@ -16,6 +16,8 @@ export const createJobSchema = z
     protection: protectionSchema.optional(),
     gasPreset: z.enum(['calm', 'standard', 'fast', 'aggressive']).default('standard'),
     idempotencyKey: z.string().trim().min(8).max(200).optional(),
+    /** Reject the job when the creation-time funding check finds a shortfall. */
+    requireFunded: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.mode === 'at' && !value.runAt) {
@@ -29,6 +31,19 @@ export const createJobSchema = z
 
 export const jobParamsSchema = z.object({
   id: z.string().trim().min(1).max(200),
+});
+
+/** Read-only funding preview: no job is created and no quote is persisted. */
+export const assessFundingSchema = z.object({
+  stageId: z.string().trim().min(1).max(200),
+  walletIds: z
+    .array(z.string().trim().min(1).max(200))
+    .min(1)
+    .max(50)
+    .refine((ids) => new Set(ids).size === ids.length, 'Wallet IDs must be unique'),
+  quantity: z.number().int().min(1).max(100).default(1),
+  protection: protectionSchema.optional(),
+  gasPreset: z.enum(['calm', 'standard', 'fast', 'aggressive']).default('standard'),
 });
 
 export const listJobsQuerySchema = z.object({
@@ -52,4 +67,5 @@ export const listJobsQuerySchema = z.object({
 });
 
 export type CreateJobInput = z.infer<typeof createJobSchema>;
+export type AssessFundingInput = z.infer<typeof assessFundingSchema>;
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;

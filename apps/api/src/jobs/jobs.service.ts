@@ -7,17 +7,35 @@ import {
   Wallet,
   type JobDoc,
   type JobEventDoc,
+  type JobFundingSnapshot,
   type JobStatus,
+  type NftCollectionDoc,
+  type StageDoc,
   type TargetSnapshot,
   type WalletDoc,
 } from '@mintiny/db';
 import { AppError, canTransition, isTerminal } from '@mintiny/core';
+import {
+  createChainClient,
+  isChainKey,
+  nativeCurrencyFor,
+  readNativeBalance,
+  type RpcConfig,
+} from '@mintiny/chains';
 import type { Env } from '@mintiny/config';
 import { ENV } from '../config/env';
+import { MintsService } from '../mints/mints.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import type { CreateJobInput, ListJobsQuery } from './jobs.schemas';
+import type { AssessFundingInput, CreateJobInput, ListJobsQuery } from './jobs.schemas';
 import { JobsQueue } from './jobs.queue';
 import {
+  assessWalletFunding,
+  summarizeFunding,
+  toChainGasPreset,
+  type JobFundingView,
+} from './jobs.funding';
+import {
+  appendJobEvent,
   createJobRecord,
   getOwnedJob,
   listJobEvents,
@@ -48,6 +66,7 @@ export interface JobView {
   protection: { mode: JobDoc['protectionMode']; maxPriceWei?: string; maxTotalWei?: string };
   gasPreset: JobDoc['gasPreset'];
   attempts: number;
+  funding?: JobFundingView;
   errorCode?: string;
   errorMessage?: string;
   createdAt: string;
@@ -69,6 +88,7 @@ export class JobsService {
     @Inject(ENV) private readonly env: Env,
     private readonly queue: JobsQueue,
     private readonly notifications: NotificationsService,
+    private readonly mints: MintsService,
   ) {}
 
   async createJob(
@@ -85,6 +105,21 @@ export class JobsService {
     const { stage, drop, collection } = await this.resolveTarget(input.stageId);
     const runAt = this.resolveRunAt(input, stage);
     const wallets = await this.resolveWallets(userId, input.walletIds, collection.chain);
+    // A now-mode job is about to build its quote, which checks funding itself;
+    // only scheduled and watch jobs need the slower pre-flight assessment.
+    const funding =
+      input.mode === 'now'
+        ? undefined
+        : await this.buildFunding(userId, stage, collection, wallets, input);
+
+    if (funding && input.requireFunded && funding.shortWalletIds.length > 0) {
+      const first = funding.wallets.find((wallet) => wallet.status === 'short');
+      throw new AppError(
+        'INSUFFICIENT_FUNDS',
+        first ? `${funding.summary}: ${first.message}` : funding.summary,
+        { details: { funding } },
+      );
+    }
 
     const protection =
       input.protection?.mode === 'max-unit'
@@ -116,6 +151,7 @@ export class JobsService {
       ...(protection.maxTotalWei ? { maxTotalWei: protection.maxTotalWei } : {}),
       protectionMode: protection.mode,
       gasPreset: input.gasPreset,
+      ...(funding ? { funding: this.fundingSnapshot(funding) } : {}),
       priority: 0,
       origin: extra.origin ?? 'web',
       ...(extra.retryOf ? { retryOf: extra.retryOf } : {}),
@@ -123,6 +159,11 @@ export class JobsService {
     });
 
     let result = job;
+    if (funding && funding.shortWalletIds.length > 0) {
+      await appendJobEvent(job._id, 'job.funding', 'warn', funding.summary, {
+        funding,
+      }).catch(() => undefined);
+    }
     try {
       await this.queue.enqueue(job._id, runAt);
       result = await transitionJob(job._id, 'scheduled', {
@@ -307,6 +348,104 @@ export class JobsService {
     return wallets;
   }
 
+  /** Read-only funding preview; nothing is persisted. */
+  async assessFunding(userId: string, input: AssessFundingInput): Promise<JobFundingView> {
+    const { stage, collection } = await this.resolveTarget(input.stageId);
+    const wallets = await this.resolveWallets(userId, input.walletIds, collection.chain);
+    return this.buildFunding(userId, stage, collection, wallets, input);
+  }
+
+  /**
+   * Compare every selected wallet with the mint cost.
+   *
+   * The payment leg always comes from the stage price. Gas is added only when a
+   * live quote can be built for the stage; otherwise the assessment is limited
+   * to the price (and a zero balance is still reported as short, because it can
+   * never pay for gas). Reads are best-effort and bounded so a slow RPC cannot
+   * stall job creation.
+   */
+  private async buildFunding(
+    userId: string,
+    stage: StageDoc,
+    collection: NftCollectionDoc,
+    wallets: WalletDoc[],
+    input: Pick<AssessFundingInput, 'quantity' | 'gasPreset' | 'protection'>,
+  ): Promise<JobFundingView> {
+    const chain = collection.chain;
+    if (!isChainKey(chain)) {
+      throw new AppError('UNSUPPORTED_PLATFORM', `Unsupported chain "${chain}"`);
+    }
+
+    const currency = nativeCurrencyFor(chain);
+    let priceWei = this.quantityPrice(stage, input.quantity);
+    let gasWei: bigint | undefined;
+
+    const estimate = await settleWithin(
+      this.mints.estimateMintCost(userId, {
+        stageId: stage._id,
+        walletId: wallets[0]._id,
+        quantity: input.quantity,
+        gasPreset: toChainGasPreset(input.gasPreset),
+        ...(input.protection ? { protection: input.protection } : {}),
+      }),
+    );
+    if (estimate) {
+      priceWei = estimate.valueWei;
+      gasWei = estimate.gasWei;
+    }
+
+    const client = createChainClient(chain, this.env as unknown as RpcConfig, {
+      timeoutMs: this.env.RPC_TIMEOUT_MS,
+      retryCount: 1,
+    });
+    const balances =
+      (await settleWithin(
+        Promise.all(
+          wallets.map((wallet) => readNativeBalance(client, wallet.address as `0x${string}`)),
+        ),
+      )) ?? [];
+
+    const views = wallets.map((wallet, index) =>
+      assessWalletFunding({
+        walletId: wallet._id,
+        address: wallet.address,
+        chain,
+        priceWei,
+        balanceWei: balances[index],
+        ...(gasWei !== undefined ? { gasWei } : {}),
+      }),
+    );
+
+    return {
+      checkedAt: new Date().toISOString(),
+      chain,
+      symbol: currency.symbol,
+      decimals: currency.decimals,
+      gasKnown: gasWei !== undefined,
+      summary: summarizeFunding(views, gasWei !== undefined),
+      shortWalletIds: views
+        .filter((wallet) => wallet.status === 'short')
+        .map((wallet) => wallet.walletId),
+      wallets: views,
+    };
+  }
+
+  private fundingSnapshot(funding: JobFundingView): JobFundingSnapshot {
+    return {
+      ...funding,
+      checkedAt: new Date(funding.checkedAt),
+      wallets: funding.wallets.map((wallet) => ({ ...wallet })),
+    };
+  }
+
+  private quantityPrice(stage: StageDoc, quantity: number): bigint {
+    try {
+      return BigInt(stage.priceWei || '0') * BigInt(Math.max(1, quantity));
+    } catch {
+      return 0n;
+    }
+  }
+
   private protectionInput(job: JobDoc): CreateJobInput['protection'] {
     switch (job.protectionMode) {
       case 'max-unit':
@@ -345,6 +484,14 @@ export class JobsService {
       },
       gasPreset: job.gasPreset,
       attempts: job.attempts,
+      ...(job.funding
+        ? {
+            funding: {
+              ...job.funding,
+              checkedAt: job.funding.checkedAt.toISOString(),
+            },
+          }
+        : {}),
       ...(job.errorCode ? { errorCode: job.errorCode } : {}),
       ...(job.errorMessage ? { errorMessage: job.errorMessage } : {}),
       createdAt: job.createdAt.toISOString(),
@@ -363,5 +510,28 @@ export class JobsService {
           }
         : {}),
     };
+  }
+}
+
+/** Funding reads are advisory, so they must not stall scheduling. */
+const FUNDING_CHECK_TIMEOUT_MS = 4_000;
+
+/**
+ * Resolve with `undefined` when a best-effort task takes too long. Both the
+ * cost estimate and the balance reads swallow their own failures, so a timed
+ * out task cannot surface as an unhandled rejection.
+ */
+async function settleWithin<T>(
+  task: Promise<T>,
+  ms: number = FUNDING_CHECK_TIMEOUT_MS,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  try {
+    return await Promise.race([task, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }

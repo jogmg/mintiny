@@ -24,6 +24,9 @@ export type {
   JobStatus,
   TargetSnapshot,
   PrewarmedQuote,
+  JobFundingSnapshot,
+  JobFundingWallet,
+  WalletFundingStatus,
 } from './mint';
 export { Notification, AuditLog } from './notification';
 export type { NotificationDoc, AuditLogDoc } from './notification';

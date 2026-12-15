@@ -9,6 +9,8 @@ import { Countdown } from '@/components/countdown';
 import { apiFetch } from '@/lib/api';
 import {
   formatWhen,
+  fundingStatusClass,
+  fundingStatusLabel,
   isActiveJob,
   isJobEvent,
   isTerminalJob,
@@ -263,6 +265,52 @@ export default function JobDetailPage() {
                 </p>
               ) : null}
             </div>
+
+            {job.funding ? (
+              <div className="card mt-6 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold">Wallet funding</h2>
+                  <span className="text-muted text-xs">
+                    Checked {formatWhen(job.funding.checkedAt)}
+                  </span>
+                </div>
+                <p
+                  className={`mt-2 text-sm font-semibold ${
+                    job.funding.shortWalletIds.length > 0
+                      ? 'text-danger'
+                      : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
+                        ? 'text-warning'
+                        : 'text-success'
+                  }`}
+                >
+                  {job.funding.summary}
+                </p>
+                <ul className="mt-3 space-y-2 text-sm">
+                  {job.funding.wallets.map((wallet) => (
+                    <li
+                      key={wallet.walletId}
+                      className="border-line flex flex-wrap items-start justify-between gap-2 rounded-lg border px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs">{wallet.address}</p>
+                        <p className="text-muted mt-1 text-xs">{wallet.message}</p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold ${fundingStatusClass(wallet.status)}`}
+                      >
+                        {fundingStatusLabel(wallet.status)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {!job.funding.gasKnown ? (
+                  <p className="text-muted mt-3 text-xs">
+                    Gas was not available when this check ran, so only the mint price was compared.
+                    It is estimated again at prewarm.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="card mt-6 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">

@@ -3,6 +3,7 @@ import {
   JobEvent,
   type JobDoc,
   type JobEventDoc,
+  type JobFundingSnapshot,
   type JobStatus,
   type TargetSnapshot,
 } from '@mintiny/db';
@@ -22,6 +23,7 @@ export interface CreateJobRecordInput {
   maxTotalWei?: string;
   protectionMode: JobDoc['protectionMode'];
   gasPreset: JobDoc['gasPreset'];
+  funding?: JobFundingSnapshot;
   priority: number;
   origin: JobDoc['origin'];
   retryOf?: string;

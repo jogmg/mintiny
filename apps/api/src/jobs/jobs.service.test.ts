@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
 }));
 
 const store = vi.hoisted(() => ({
+  appendJobEvent: vi.fn(),
   createJobRecord: vi.fn(),
   getOwnedJob: vi.fn(),
   listJobEvents: vi.fn(),
@@ -18,9 +19,21 @@ const store = vi.hoisted(() => ({
 
 const notifications = vi.hoisted(() => ({ publishJob: vi.fn() }));
 
+const mints = vi.hoisted(() => ({ estimateMintCost: vi.fn() }));
+
+const chains = vi.hoisted(() => ({
+  createChainClient: vi.fn(),
+  getBalance: vi.fn(),
+}));
+
 vi.mock('@mintiny/db', () => db);
 vi.mock('./job-store', () => store);
+vi.mock('../mints/mints.service', () => ({ MintsService: class {} }));
 vi.mock('../notifications/notifications.service', () => ({ NotificationsService: class {} }));
+vi.mock('@mintiny/chains', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mintiny/chains')>();
+  return { ...actual, createChainClient: chains.createChainClient };
+});
 
 import { JobsService } from './jobs.service';
 
@@ -63,6 +76,15 @@ function input(overrides: Record<string, unknown> = {}) {
   } as never;
 }
 
+/** A scheduled job input; funding is only assessed for non-now modes. */
+function scheduledInput(overrides: Record<string, unknown> = {}) {
+  return input({
+    mode: 'at',
+    runAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    ...overrides,
+  });
+}
+
 const env = () =>
   ({
     WATCH_WINDOW_SEC: 600,
@@ -82,7 +104,7 @@ function queue() {
 
 function serviceFor(queueMock = queue()) {
   return {
-    service: new JobsService(env(), queueMock as never, notifications as never),
+    service: new JobsService(env(), queueMock as never, notifications as never, mints as never),
     queue: queueMock,
   };
 }
@@ -91,7 +113,11 @@ function setupTarget(options: { custody?: string; chainScope?: string[]; startTi
   db.Stage.findById.mockResolvedValue({
     _id: 'stage_1',
     dropId: 'drop_1',
+    index: 0,
+    type: 'public',
     label: 'Public',
+    priceWei: '1000',
+    currency: { symbol: 'ETH', decimals: 18 },
     ...(options.startTime ? { startTime: options.startTime } : {}),
   });
   db.Drop.findById.mockResolvedValue({ _id: 'drop_1', collectionId: 'collection_1' });
@@ -121,6 +147,10 @@ function setupTarget(options: { custody?: string; chainScope?: string[]; startTi
 describe('JobsService', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    store.appendJobEvent.mockResolvedValue(undefined);
+    mints.estimateMintCost.mockResolvedValue(undefined);
+    chains.createChainClient.mockReturnValue({ getBalance: chains.getBalance } as never);
+    chains.getBalance.mockResolvedValue(10n ** 18n);
   });
 
   describe('createJob', () => {
@@ -358,6 +388,129 @@ describe('JobsService', () => {
         expect.objectContaining({ status: 'queued' }),
         'queued',
         expect.any(String),
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('funding', () => {
+    it('stores a funding snapshot and warns when a wallet is short', async () => {
+      setupTarget();
+      chains.getBalance.mockResolvedValue(1n);
+      const { service } = serviceFor();
+
+      await service.createJob('user_1', scheduledInput());
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          funding: expect.objectContaining({
+            chain: 'base',
+            symbol: 'ETH',
+            gasKnown: false,
+            shortWalletIds: ['wallet_1'],
+            wallets: [expect.objectContaining({ walletId: 'wallet_1', status: 'short' })],
+          }),
+        }),
+      );
+      expect(store.appendJobEvent).toHaveBeenCalledWith(
+        'job_1',
+        'job.funding',
+        'warn',
+        expect.stringContaining('needs funds'),
+        expect.anything(),
+      );
+    });
+
+    it('rejects a short wallet when requireFunded is set', async () => {
+      setupTarget();
+      chains.getBalance.mockResolvedValue(0n);
+      const { service, queue: queueMock } = serviceFor();
+
+      await expect(
+        service.createJob('user_1', scheduledInput({ requireFunded: true })),
+      ).rejects.toMatchObject({ code: 'INSUFFICIENT_FUNDS' });
+      expect(store.createJobRecord).not.toHaveBeenCalled();
+      expect(queueMock.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('treats a failed balance read as unknown and never blocks', async () => {
+      setupTarget();
+      chains.getBalance.mockRejectedValue(new Error('rpc unavailable'));
+      const { service } = serviceFor();
+
+      await service.createJob('user_1', scheduledInput({ requireFunded: true }));
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          funding: expect.objectContaining({
+            gasKnown: false,
+            shortWalletIds: [],
+            summary: expect.stringContaining('could not be checked'),
+            wallets: [expect.objectContaining({ status: 'unknown' })],
+          }),
+        }),
+      );
+    });
+
+    it('adds estimated gas to the required balance when the stage can quote', async () => {
+      setupTarget();
+      mints.estimateMintCost.mockResolvedValue({ valueWei: 1_000n, gasWei: 500n });
+      chains.getBalance.mockResolvedValue(1_200n);
+      const { service } = serviceFor();
+
+      await service.createJob('user_1', scheduledInput());
+
+      expect(store.createJobRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          funding: expect.objectContaining({
+            gasKnown: true,
+            shortWalletIds: ['wallet_1'],
+            wallets: [
+              expect.objectContaining({
+                status: 'short',
+                priceWei: '1000',
+                gasWei: '500',
+                requiredWei: '1500',
+              }),
+            ],
+          }),
+        }),
+      );
+    });
+
+    it('previews funding without persisting a job', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+
+      const funding = await service.assessFunding('user_1', {
+        stageId: 'stage_1',
+        walletIds: ['wallet_1'],
+        quantity: 1,
+        gasPreset: 'standard',
+      } as never);
+
+      expect(funding).toMatchObject({
+        chain: 'base',
+        gasKnown: false,
+        shortWalletIds: [],
+        wallets: [{ walletId: 'wallet_1', status: 'ok' }],
+      });
+      expect(store.createJobRecord).not.toHaveBeenCalled();
+      expect(queueMock.enqueue).not.toHaveBeenCalled();
+    });
+    it('skips the assessment for a now job so the mint is not delayed', async () => {
+      setupTarget();
+      const { service } = serviceFor();
+
+      await service.createJob('user_1', input());
+
+      expect(mints.estimateMintCost).not.toHaveBeenCalled();
+      expect(store.createJobRecord.mock.calls[0][0]).not.toHaveProperty('funding');
+      expect(store.appendJobEvent).not.toHaveBeenCalledWith(
+        'job_1',
+        'job.funding',
+        expect.anything(),
+        expect.anything(),
         expect.anything(),
       );
     });

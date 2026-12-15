@@ -12,6 +12,7 @@ export {
   type RpcEnvKey,
 } from './registry';
 export { createChainClient, createAllClients, type RpcConfig } from './client';
+export { formatNativeAmount, nativeCurrencyFor, readNativeBalance } from './balance';
 export { checkChainHealth, checkChains, type ChainHealth } from './health';
 export {
   MintFeeCeilingExceededError,

@@ -4,7 +4,12 @@ import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators';
 import { parseInput } from '../common/zod';
 import { JobsService } from './jobs.service';
-import { createJobSchema, jobParamsSchema, listJobsQuerySchema } from './jobs.schemas';
+import {
+  assessFundingSchema,
+  createJobSchema,
+  jobParamsSchema,
+  listJobsQuerySchema,
+} from './jobs.schemas';
 
 @Controller('jobs')
 @UseGuards(AuthGuard)
@@ -15,6 +20,12 @@ export class JobsController {
   createJob(@Body() body: unknown, @CurrentUser() user: AuthUser) {
     const input = parseInput(createJobSchema, body ?? {});
     return this.jobs.createJob(user.userId, input);
+  }
+
+  @Post('funding')
+  assessFunding(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    const input = parseInput(assessFundingSchema, body ?? {});
+    return this.jobs.assessFunding(user.userId, input);
   }
 
   @Get()
