@@ -100,11 +100,20 @@ Properties:
 ### 2.4 Temporary mint storage (optional)
 
 For imported keys marked **burn-after-mint**:
-- The key is encrypted and tagged `ephemeral`.
-- A cleanup job deletes the record 24 hours after the last job completes (or immediately after success if the user chose "delete now").
-- The UI warns that export is required before enabling this.
+- The key is encrypted and tagged `ephemeral` by default. The importer may pass
+  `ephemeral: false` to opt into immediate deletion after the confirmed mint.
+- On mint broadcast the API sets `lastUsedAt`. On confirmation, ephemeral wallets
+  get `ephemeralExpiresAt = finishedAt + 24 hours`; the worker sweeper deletes due
+  ephemeral records once no active job references the wallet, extending the deadline
+  to 24 hours after the latest finished job, and writes a `wallet.ephemeral.deleted`
+  system audit event.
+- Non-ephemeral burn wallets (generated vault wallets, or imported keys with
+  `ephemeral: false`) are deleted immediately after a confirmed mint.
+- The UI warns that export is required before enabling this and shows the auto-delete
+  time when one is scheduled.
 
-This mirrors umi's "temporary mint storage" model but is opt-in and explicitly explained.
+This mirrors umi's "temporary mint storage" model and is opt-in and explicitly
+explained.
 
 ### 2.5 Self-host mode
 

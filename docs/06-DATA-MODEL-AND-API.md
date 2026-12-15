@@ -118,12 +118,14 @@ const WalletSchema = new Schema({
   kmsKeyId: String,
   ephemeral: { type: Boolean, default: false },
   burnAfterMint: { type: Boolean, default: false },
-  lastUsedAt: Date,
+  ephemeralExpiresAt: Date, // set after the first confirmed mint for ephemeral wallets
+  lastUsedAt: Date, // set when a vault mint is broadcast
 }, baseSchemaOptions);
 
 WalletSchema.index({ userId: 1, address: 1 }, { unique: true });
 WalletSchema.index({ address: 1 });
 WalletSchema.index({ userId: 1, createdAt: 1 });
+WalletSchema.index({ ephemeral: 1, ephemeralExpiresAt: 1 });
 ```
 
 ### 2.4 `nft_collections`
@@ -728,12 +730,12 @@ Authenticated users can create or import local vault wallets:
 
 - `POST /wallets` generates one vault wallet (or up to 10) and stores only an AES-GCM envelope, never the plaintext key.
 - `POST /wallets/import/intent` issues a single-use P-256 public key and import token. The token is stored in Redis only as a SHA-256 hash with `WALLET_IMPORT_TTL_SEC` (default 600 seconds), and the response includes the AAD string binding the envelope to the token hash and user id.
-- `POST /wallets/import` accepts `{ token, envelope: { epk, iv, ciphertext }, label?, chainScope?, burnAfterMint? }`. It consumes the token atomically (`GETDEL`), opens the ECDH-P256 → HKDF-SHA256 → AES-256-GCM envelope in memory, derives and verifies the address, encrypts the key under the wallet/user/version AAD, rejects duplicate addresses, and writes a `wallet.imported` audit event. Raw `privateKey` request bodies are rejected.
+- `POST /wallets/import` accepts `{ token, envelope: { epk, iv, ciphertext }, label?, chainScope?, burnAfterMint?, ephemeral? }`. It consumes the token atomically (`GETDEL`), opens the ECDH-P256 → HKDF-SHA256 → AES-256-GCM envelope in memory, derives and verifies the address, encrypts the key under the wallet/user/version AAD, rejects duplicate addresses, and writes a `wallet.imported` audit event. `ephemeral` defaults to true when `burnAfterMint` is set and false otherwise; pass `false` to delete immediately after the confirmed mint. Raw `privateKey` request bodies are rejected.
 - `GET /wallets` and `GET /wallets/:id` are owner-scoped.
 - `PATCH /wallets/:id` updates label, chain scope, or burn-after-mint behavior.
 - `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.
 
-Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction for both generated and imported keys. `burnAfterMint` wallets are deleted after their next confirmed mint. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
+Generation/import is available with `KMS_PROVIDER=local` and `MASTER_KEY`; AWS and GCP providers use the `KMS_KEY_ID` provider abstraction for both generated and imported keys. On mint broadcast the API records `lastUsedAt`. `burnAfterMint` wallets delete after their next confirmed mint, except ephemeral imported keys, which are scheduled for deletion 24 hours after the last completed job/mint by the worker sweeper (active jobs block deletion and extend the deadline). Wallet responses include `ephemeralExpiresAt` once that deadline is scheduled. Web onboarding surfaces generation and private-key import only after SIWE authentication and warns that importing/exporting private keys requires explicit custody of key material.
 
 ### 6.3.2 Vault key export and rotation
 

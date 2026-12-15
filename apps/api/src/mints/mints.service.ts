@@ -63,6 +63,8 @@ import type { CreateQuoteInput, SubmitExternalMintInput } from './mints.schemas'
 
 const QUOTE_TTL_SECONDS = 60;
 const ALLOWLIST_CACHE_TTL_SECONDS = 5 * 60;
+/** Imported burn-after-mint keys are kept for 24 hours after the last run. */
+export const EPHEMERAL_WALLET_RETENTION_MS = 24 * 60 * 60 * 1000;
 const ALLOWLIST_UPDATED_EVENT = parseAbiItem(
   'event AllowListUpdated(address indexed nftContract, string allowListURI)',
 );
@@ -532,6 +534,8 @@ export class MintsService {
         },
       );
 
+      await Wallet.updateOne({ _id: wallet._id, userId }, { $set: { lastUsedAt: new Date() } });
+
       try {
         const receipt = await client.waitForTransactionReceipt({
           hash: txHash,
@@ -655,6 +659,25 @@ export class MintsService {
       const wallet = await Wallet.findById(execution.walletId);
       if (!wallet || wallet.userId !== execution.userId || !wallet.burnAfterMint) return;
       if (wallet.custody !== 'generated' && wallet.custody !== 'imported') return;
+
+      if (wallet.ephemeral) {
+        const deadline = new Date(
+          (execution.finishedAt ?? new Date()).getTime() + EPHEMERAL_WALLET_RETENTION_MS,
+        );
+        await Wallet.updateOne(
+          {
+            _id: wallet._id,
+            userId: execution.userId,
+            ephemeral: true,
+            $or: [{ ephemeralExpiresAt: null }, { ephemeralExpiresAt: { $lt: deadline } }],
+          },
+          { $set: { ephemeralExpiresAt: deadline } },
+        );
+        this.logger.log(
+          `Scheduled ephemeral vault wallet ${wallet._id} for deletion after ${deadline.toISOString()}`,
+        );
+        return;
+      }
 
       await Wallet.deleteOne({ _id: wallet._id, userId: execution.userId });
       this.logger.log(`Burned vault wallet ${wallet._id} after a confirmed mint`);

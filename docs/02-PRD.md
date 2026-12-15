@@ -163,7 +163,7 @@ Mintiny is a multi-tenant NFT minting platform with three surfaces (web, Discord
 | FR-WAL-03 | A user can export a vault wallet's private key after re-authentication (SIWE signature or fresh session + 2FA-equivalent). |
 | FR-WAL-04 | Each wallet shows address, label, custody type, balance per chain (native + relevant ERC-20 for mint payment), and created date. |
 | FR-WAL-05 | Wallets can be grouped and selected by group in mint/schedule flows (v1: flat selection; v1.1: groups). |
-| FR-WAL-06 | Imported keys can be marked `burn_after_mint`: the encrypted key is deleted after the job completes (user is warned and must have exported it). |
+| FR-WAL-06 | Imported keys can be marked `burn_after_mint`: by default the key is kept as ephemeral storage for 24 hours after the last completed job/mint, then deleted (the user can instead choose immediate deletion after the confirmed mint; generated burn wallets delete immediately). The user is warned to export the key first. |
 | FR-WAL-07 | Plans and wallet quotas are deferred; every account can create wallets without a product cap for now. |
 | FR-WAL-08 | Address-only ("watch") wallets can be added for eligibility checks without signing capability. |
 

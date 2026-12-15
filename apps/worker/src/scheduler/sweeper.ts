@@ -1,4 +1,12 @@
-import { Job, JobEvent, Notification, type JobDoc } from '@mintiny/db';
+import {
+  AuditLog,
+  Job,
+  JobEvent,
+  Notification,
+  Wallet,
+  type JobDoc,
+  type WalletDoc,
+} from '@mintiny/db';
 import { createQueue, createRedis, QUEUES } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
 import type { Logger } from 'pino';
@@ -8,6 +16,17 @@ const ENQUEUE_LEAD_MS = 120_000;
 /** A job older than this without a dispatcher is treated as missed. */
 const OFFLINE_GRACE_MS = 5 * 60_000;
 const MAX_SWEEP_JOBS = 200;
+/** Imported burn-after-mint keys stay for 24 hours after the last run. */
+const EPHEMERAL_WALLET_RETENTION_MS = 24 * 60 * 60 * 1000;
+const ACTIVE_JOB_STATUSES = [
+  'queued',
+  'scheduled',
+  'warming',
+  'waiting',
+  'hot',
+  'firing',
+  'confirming',
+];
 
 const FIRE_KEY = (jobId: string) => `job:${jobId}`;
 const PREWARM_KEY = (jobId: string) => `job:${jobId}:prewarm`;
@@ -35,9 +54,81 @@ export class SchedulerSweeper {
     const now = new Date();
     const expired = await this.expireMissed(now);
     const enqueued = await this.enqueueDue(now);
-    if (expired > 0 || enqueued > 0) {
-      this.logger.info({ expired, enqueued }, 'scheduler sweep complete');
+    const deleted = await this.cleanupEphemeralWallets(now);
+    if (expired > 0 || enqueued > 0 || deleted > 0) {
+      this.logger.info({ expired, enqueued, deleted }, 'scheduler sweep complete');
     }
+  }
+
+  /**
+   * Delete ephemeral burn-after-mint wallets once their retention window has
+   * elapsed. A wallet referenced by an active job is skipped, and the deadline
+   * is pushed out to 24 hours after the wallet's latest finished job.
+   */
+  private async cleanupEphemeralWallets(now: Date): Promise<number> {
+    const due = await Wallet.find({
+      ephemeral: true,
+      ephemeralExpiresAt: { $lte: now },
+    })
+      .sort({ ephemeralExpiresAt: 1 })
+      .limit(MAX_SWEEP_JOBS)
+      .lean<WalletDoc[]>();
+
+    let deleted = 0;
+    for (const wallet of due) {
+      const active = await Job.exists({
+        walletIds: wallet._id,
+        status: { $in: ACTIVE_JOB_STATUSES },
+      });
+      if (active) continue;
+
+      const latest = await Job.findOne({
+        walletIds: wallet._id,
+        finishedAt: { $exists: true },
+      })
+        .sort({ finishedAt: -1 })
+        .select('finishedAt')
+        .lean<{ finishedAt?: Date }>();
+      const deadline = Math.max(
+        wallet.ephemeralExpiresAt?.getTime() ?? 0,
+        (latest?.finishedAt?.getTime() ?? 0) + EPHEMERAL_WALLET_RETENTION_MS,
+      );
+      if (deadline > now.getTime()) {
+        await Wallet.updateOne(
+          { _id: wallet._id, ephemeral: true },
+          { $set: { ephemeralExpiresAt: new Date(deadline) } },
+        );
+        continue;
+      }
+
+      const result = await Wallet.deleteOne({
+        _id: wallet._id,
+        ephemeral: true,
+        ephemeralExpiresAt: { $lte: now },
+      });
+      if (!result.deletedCount) continue;
+      deleted += 1;
+      this.logger.info({ walletId: wallet._id }, 'deleted expired ephemeral vault wallet');
+
+      await AuditLog.create({
+        actorType: 'system',
+        actorId: 'scheduler-sweeper',
+        action: 'wallet.ephemeral.deleted',
+        targetType: 'wallet',
+        targetId: wallet._id,
+        metadata: {
+          userId: wallet.userId,
+          custody: wallet.custody,
+          ephemeralExpiresAt: wallet.ephemeralExpiresAt?.toISOString(),
+        },
+      }).catch((error: unknown) => {
+        this.logger.warn(
+          { walletId: wallet._id, error: error instanceof Error ? error.message : String(error) },
+          'Could not write the ephemeral wallet audit event',
+        );
+      });
+    }
+    return deleted;
   }
 
   private async expireMissed(now: Date): Promise<number> {

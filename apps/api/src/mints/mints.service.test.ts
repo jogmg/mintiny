@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   Drop: { findById: vi.fn() },
   NftCollection: { findById: vi.fn() },
   Stage: { findById: vi.fn() },
-  Wallet: { findOne: vi.fn(), findById: vi.fn(), deleteOne: vi.fn() },
+  Wallet: { findOne: vi.fn(), findById: vi.fn(), deleteOne: vi.fn(), updateOne: vi.fn() },
   Quote: {
     create: vi.fn(),
     find: vi.fn(),
@@ -334,6 +334,7 @@ describe('MintsService execution lifecycle', () => {
     executionRecord = null;
     mocks.Wallet.findById.mockResolvedValue(null);
     mocks.Wallet.deleteOne.mockResolvedValue({ deletedCount: 0 });
+    mocks.Wallet.updateOne.mockResolvedValue({ modifiedCount: 1 });
   });
 
   function setupExecution(
@@ -594,6 +595,18 @@ describe('MintsService execution lifecycle', () => {
     expect(mocks.createWalletClient).not.toHaveBeenCalled();
   });
 
+  it('records lastUsedAt when a vault mint is broadcast', async () => {
+    setupExecution();
+    const service = new MintsService(env(), redis());
+
+    await service.executeQuote('user_1', 'quote_1');
+
+    expect(mocks.Wallet.updateOne).toHaveBeenCalledWith(
+      { _id: 'wallet_1', userId: 'user_1' },
+      { $set: { lastUsedAt: expect.any(Date) } },
+    );
+  });
+
   it('burns a vault wallet after a confirmed mint when requested', async () => {
     setupExecution();
     mocks.Wallet.findById.mockResolvedValue({
@@ -610,6 +623,32 @@ describe('MintsService execution lifecycle', () => {
       _id: 'wallet_1',
       userId: 'user_1',
     });
+  });
+
+  it('schedules ephemeral burn-after-mint wallets for delayed cleanup', async () => {
+    setupExecution();
+    mocks.Wallet.findById.mockResolvedValue({
+      _id: 'wallet_1',
+      userId: 'user_1',
+      burnAfterMint: true,
+      ephemeral: true,
+      custody: 'imported',
+    });
+    const service = new MintsService(env(), redis());
+
+    await service.executeQuote('user_1', 'quote_1');
+
+    expect(mocks.Wallet.deleteOne).not.toHaveBeenCalled();
+    expect(mocks.Wallet.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'wallet_1', ephemeral: true }),
+      { $set: { ephemeralExpiresAt: expect.any(Date) } },
+    );
+    const burnCall = mocks.Wallet.updateOne.mock.calls.find(
+      ([, update]) => 'ephemeralExpiresAt' in ((update as { $set?: object }).$set ?? {}),
+    );
+    const deadline = (burnCall?.[1] as { $set: { ephemeralExpiresAt: Date } }).$set
+      .ephemeralExpiresAt;
+    expect(deadline.getTime()).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
   });
 });
 

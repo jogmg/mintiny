@@ -252,6 +252,7 @@ describe('WalletsService', () => {
     expect(result).toMatchObject({
       custody: 'imported',
       burnAfterMint: true,
+      ephemeral: true,
       address: WALLET_ADDRESS,
     });
     expect(mocks.encryptSecret).toHaveBeenCalledWith(
@@ -265,6 +266,23 @@ describe('WalletsService', () => {
     expect(mocks.auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'wallet.imported' }),
     );
+  });
+
+  it('can import a burn-after-mint key without temporary storage', async () => {
+    mocks.findOne.mockResolvedValue(null);
+    const intent = await service().createImportIntent('user_1');
+    const stored = mocks.redisSet.mock.calls[0][1] as string;
+    mocks.redisGetdel.mockResolvedValue(stored);
+
+    const result = await service().import('user_1', {
+      token: intent.token,
+      envelope: seal(intent.publicKey, PRIVATE_KEY, intent.aad),
+      chainScope: [],
+      burnAfterMint: true,
+      ephemeral: false,
+    });
+
+    expect(result).toMatchObject({ custody: 'imported', burnAfterMint: true, ephemeral: false });
   });
 
   it('rejects a missing, expired, or replayed import token', async () => {

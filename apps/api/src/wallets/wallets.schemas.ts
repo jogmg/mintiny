@@ -26,6 +26,12 @@ export const importVaultWalletSchema = z.object({
   label: z.string().trim().min(1).max(100).optional(),
   chainScope: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   burnAfterMint: z.boolean().default(false),
+  /**
+   * Imported burn-after-mint keys default to temporary storage: the vault
+   * keeps them for 24 hours after the last completed job. Set false to delete
+   * the wallet immediately on the next confirmed mint.
+   */
+  ephemeral: z.boolean().optional(),
 });
 
 export const walletParamsSchema = z.object({

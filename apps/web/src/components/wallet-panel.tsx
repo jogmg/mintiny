@@ -27,6 +27,8 @@ interface WalletSummary {
   address: string;
   label?: string;
   custody?: string;
+  burnAfterMint?: boolean;
+  ephemeralExpiresAt?: string;
 }
 
 interface MeResponse {
@@ -54,6 +56,7 @@ export function WalletPanel() {
   const [vaultLabel, setVaultLabel] = useState('');
   const [importKey, setImportKey] = useState('');
   const [burnAfterMint, setBurnAfterMint] = useState(false);
+  const [deleteImmediately, setDeleteImmediately] = useState(false);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -224,6 +227,7 @@ export function WalletPanel() {
           ...(vaultLabel ? { label: vaultLabel } : {}),
           chainScope: [],
           burnAfterMint,
+          ...(burnAfterMint ? { ephemeral: !deleteImmediately } : {}),
         }),
       });
       setImportKey('');
@@ -402,7 +406,14 @@ export function WalletPanel() {
                         <p className="text-muted mt-0.5 text-xs">
                           {wallet.label ?? wallet.custody ?? 'wallet'}
                           {vaultWallet ? ' · vault' : ''}
+                          {wallet.burnAfterMint ? ' · burns after mint' : ''}
                         </p>
+                        {wallet.ephemeralExpiresAt ? (
+                          <p className="text-muted mt-0.5 text-xs">
+                            Auto-deletes after{' '}
+                            {wallet.ephemeralExpiresAt.slice(0, 16).replace('T', ' ')} UTC
+                          </p>
+                        ) : null}
                       </div>
                       {vaultWallet ? (
                         <div className="flex shrink-0 items-center gap-1">
@@ -589,6 +600,26 @@ export function WalletPanel() {
                     Burn after mint
                   </label>
                 </div>
+                {burnAfterMint ? (
+                  <>
+                    <p className="text-muted mt-2 text-xs">
+                      Export the key first if you want to keep access. Imported keys are kept for 24
+                      hours after your last mint for receipts, then removed from the vault.
+                    </p>
+                    <div className="mt-3 flex items-center gap-2">
+                      <input
+                        id="delete-immediately"
+                        type="checkbox"
+                        className="checkbox-primary checkbox"
+                        checked={deleteImmediately}
+                        onChange={(e) => setDeleteImmediately(e.target.checked)}
+                      />
+                      <label htmlFor="delete-immediately" className="text-sm font-medium">
+                        Delete immediately after mint
+                      </label>
+                    </div>
+                  </>
+                ) : null}
 
                 <button
                   type="button"

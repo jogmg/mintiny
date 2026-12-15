@@ -13,6 +13,8 @@ export interface WalletDoc {
   kmsKeyId?: string;
   ephemeral: boolean;
   burnAfterMint: boolean;
+  /** Set once a burn-after-mint run confirms; the sweeper deletes after this. */
+  ephemeralExpiresAt?: Date;
   lastUsedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -35,6 +37,7 @@ const WalletSchema = new Schema<WalletDoc>(
     kmsKeyId: String,
     ephemeral: { type: Boolean, default: false },
     burnAfterMint: { type: Boolean, default: false },
+    ephemeralExpiresAt: Date,
     lastUsedAt: Date,
   },
   { ...baseSchemaOptions, collection: 'wallets' },
@@ -43,5 +46,6 @@ const WalletSchema = new Schema<WalletDoc>(
 WalletSchema.index({ userId: 1, address: 1 }, { unique: true });
 WalletSchema.index({ address: 1 });
 WalletSchema.index({ userId: 1, createdAt: 1 });
+WalletSchema.index({ ephemeral: 1, ephemeralExpiresAt: 1 });
 
 export const Wallet = defineModel<WalletDoc>('Wallet', WalletSchema);

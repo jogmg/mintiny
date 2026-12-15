@@ -33,6 +33,7 @@ export interface WalletView {
   ephemeral: boolean;
   burnAfterMint: boolean;
   keyVersion: number;
+  ephemeralExpiresAt?: string;
   lastUsedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -215,6 +216,9 @@ export class WalletsService {
 
     const chainScope = input.chainScope ?? [];
     const burnAfterMint = input.burnAfterMint ?? false;
+    // Imported burn-after-mint keys use temporary storage unless the user
+    // explicitly asks for immediate deletion; generated keys always delete now.
+    const ephemeral = burnAfterMint && (input.ephemeral ?? true);
 
     const provisional = new Wallet({
       userId,
@@ -224,7 +228,7 @@ export class WalletsService {
       chainScope,
       keyVersion: 1,
       kmsKeyId: this.currentKmsKeyId(),
-      ephemeral: false,
+      ephemeral,
       burnAfterMint,
     });
     provisional.encryptedKey = await this.encryptWalletKey(privateKey, provisional._id, userId);
@@ -238,6 +242,8 @@ export class WalletsService {
     await this.audit('wallet.imported', userId, provisional._id, meta, {
       custody: 'imported',
       keyVersion: 1,
+      burnAfterMint,
+      ephemeral,
       envelope: IMPORT_KEY_ALGORITHM,
     });
 
@@ -483,6 +489,9 @@ export class WalletsService {
       ephemeral: wallet.ephemeral,
       burnAfterMint: wallet.burnAfterMint,
       keyVersion: wallet.keyVersion,
+      ...(wallet.ephemeralExpiresAt
+        ? { ephemeralExpiresAt: wallet.ephemeralExpiresAt.toISOString() }
+        : {}),
       ...(wallet.lastUsedAt ? { lastUsedAt: wallet.lastUsedAt.toISOString() } : {}),
       createdAt: wallet.createdAt.toISOString(),
       updatedAt: wallet.updatedAt.toISOString(),
