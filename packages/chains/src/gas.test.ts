@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeErrorResult, type Abi, type PublicClient } from 'viem';
 import {
   MintFeeCeilingExceededError,
+  classifyBroadcastError,
   classifyMintSimulationError,
+  errorReason,
   estimateMintGas,
   simulateMintTransaction,
   type MintTransaction,
@@ -118,6 +120,81 @@ describe('mint simulation', () => {
 
     expect(result.code).toBe('WALLET_MINT_LIMIT_REACHED');
     expect(result.details?.revert).toBe('ExceededMaxMintPerWallet');
+  });
+});
+
+describe('broadcast error classification', () => {
+  it('names an unfunded wallet', () => {
+    const error = Object.assign(
+      new Error('The total cost of executing this transaction exceeds the balance of the account.'),
+      { name: 'InsufficientFundsError' },
+    );
+
+    expect(classifyBroadcastError(error)).toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      retryable: false,
+    });
+  });
+
+  it('finds the cause inside a wrapped error chain', () => {
+    const cause = Object.assign(new Error('insufficient funds for gas * price + value'), {
+      name: 'InsufficientFundsError',
+    });
+    const error = Object.assign(new Error('Failed to send transaction'), {
+      name: 'TransactionExecutionError',
+      cause,
+    });
+
+    expect(classifyBroadcastError(error)?.code).toBe('INSUFFICIENT_FUNDS');
+  });
+
+  it('treats a stale nonce as retryable', () => {
+    const error = Object.assign(new Error('nonce too low'), {
+      name: 'NonceTooLowError',
+    });
+
+    expect(classifyBroadcastError(error)).toMatchObject({
+      code: 'NONCE_CONFLICT',
+      retryable: true,
+    });
+  });
+
+  it('marks fee movement as retryable', () => {
+    const error = new Error('replacement transaction underpriced');
+
+    expect(classifyBroadcastError(error)).toMatchObject({ retryable: true });
+  });
+
+  it('does not treat an RPC timeout as a permanent failure', () => {
+    const error = Object.assign(new Error('The request took too long to respond.'), {
+      name: 'TimeoutError',
+    });
+
+    expect(classifyBroadcastError(error)).toMatchObject({
+      code: 'RPC_TIMEOUT',
+      retryable: true,
+    });
+  });
+
+  it('reuses the simulation guidance for a send-time revert', () => {
+    const error = new Error('Execution reverted: sold out');
+
+    expect(classifyBroadcastError(error)).toMatchObject({
+      code: 'SIMULATION_REVERTED',
+      retryable: false,
+    });
+  });
+
+  it('returns undefined for errors it cannot name', () => {
+    expect(classifyBroadcastError(new Error('kaboom'))).toBeUndefined();
+  });
+
+  it('collapses long error text into one readable line', () => {
+    const reason = errorReason(new Error(`line one\n\nline two ${'x'.repeat(400)}`));
+
+    expect(reason).toContain('line one line two');
+    expect(reason).not.toContain('\n');
+    expect(reason.length).toBeLessThanOrEqual(240);
   });
 });
 

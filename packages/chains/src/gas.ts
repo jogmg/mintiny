@@ -249,6 +249,149 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
   };
 }
 
+export type MintBroadcastCode =
+  | 'INSUFFICIENT_FUNDS'
+  | 'NONCE_CONFLICT'
+  | 'RPC_TIMEOUT'
+  | 'SIMULATION_REVERTED'
+  | 'CONFLICT';
+
+export interface MintBroadcastFailure {
+  code: MintBroadcastCode;
+  message: string;
+  retryable: boolean;
+  /** Collapsed original message, for logs and support details. */
+  reason: string;
+}
+
+const MAX_REASON_LENGTH = 240;
+
+/**
+ * Flatten viem's wrapped error chain into the error names and messages it
+ * exposes, so callers do not have to walk `cause` themselves.
+ */
+function errorFacts(error: unknown): { names: string[]; text: string } {
+  const names: string[] = [];
+  const text: string[] = [];
+  let current: unknown = error;
+
+  for (let depth = 0; depth < 6 && current && typeof current === 'object'; depth += 1) {
+    const candidate = current as {
+      name?: unknown;
+      message?: unknown;
+      shortMessage?: unknown;
+      details?: unknown;
+      cause?: unknown;
+    };
+    if (typeof candidate.name === 'string' && candidate.name !== 'Error') {
+      names.push(candidate.name);
+    }
+    for (const value of [candidate.shortMessage, candidate.message, candidate.details]) {
+      if (typeof value === 'string' && value.trim() !== '') text.push(value);
+    }
+    current = candidate.cause;
+  }
+
+  if (typeof error === 'string') text.push(error);
+  return { names, text: text.join(' ') };
+}
+
+/** Collapse a long RPC message into one readable line for logs and job errors. */
+export function errorReason(error: unknown): string {
+  const collapsed = errorFacts(error).text.replace(/\s+/g, ' ').trim();
+  if (collapsed === '') return 'Unknown error';
+  return collapsed.length > MAX_REASON_LENGTH
+    ? `${collapsed.slice(0, MAX_REASON_LENGTH - 1)}…`
+    : collapsed;
+}
+
+/**
+ * Name a failure that happened while signing or broadcasting a mint.
+ *
+ * Signing and broadcasting raise framework errors, so without this the caller
+ * can only report a generic failure and the real cause (no gas, stale nonce,
+ * RPC timeout) is lost. Returns `undefined` for anything unrecognised so the
+ * caller can fall back to a generic message that still includes `errorReason`.
+ */
+export function classifyBroadcastError(error: unknown): MintBroadcastFailure | undefined {
+  const { names, text } = errorFacts(error);
+  const reason = errorReason(error);
+  const named = (name: string) => names.includes(name);
+
+  if (
+    named('InsufficientFundsError') ||
+    /insufficient funds|exceeds the balance|not enough funds/i.test(text)
+  ) {
+    return {
+      code: 'INSUFFICIENT_FUNDS',
+      message: 'The wallet does not have enough native currency for this mint and its gas.',
+      retryable: false,
+      reason,
+    };
+  }
+
+  if (
+    named('ExecutionRevertedError') ||
+    named('CallExecutionError') ||
+    /execution reverted|reverted with/i.test(text)
+  ) {
+    return {
+      code: 'SIMULATION_REVERTED',
+      message: classifyMintSimulationError(error).message,
+      retryable: false,
+      reason,
+    };
+  }
+
+  if (
+    named('NonceTooLowError') ||
+    named('NonceMaxValueError') ||
+    named('NonceMismatchError') ||
+    /nonce too low|invalid nonce|nonce.*(already|has been) used/i.test(text)
+  ) {
+    return {
+      code: 'NONCE_CONFLICT',
+      message:
+        'The wallet nonce changed before the mint was broadcast, usually because another transaction is still pending. Wait for it to confirm and retry.',
+      retryable: true,
+      reason,
+    };
+  }
+
+  if (
+    named('ReplacementUnderpricedError') ||
+    named('FeeCapTooLowError') ||
+    /replacement transaction underpriced|transaction underpriced|less than block base fee|fee cap/i.test(
+      text,
+    )
+  ) {
+    return {
+      code: 'CONFLICT',
+      message:
+        'Network fees changed before the mint was broadcast. Retry to rebuild the transaction with current fees.',
+      retryable: true,
+      reason,
+    };
+  }
+
+  if (
+    named('TimeoutError') ||
+    named('HttpRequestError') ||
+    named('WebSocketRequestError') ||
+    /timed out|timeout|socket hang up|fetch failed|econnreset|http request failed/i.test(text)
+  ) {
+    return {
+      code: 'RPC_TIMEOUT',
+      message:
+        'The RPC did not confirm the broadcast in time. Check the wallet activity before retrying; the transaction may still be pending.',
+      retryable: true,
+      reason,
+    };
+  }
+
+  return undefined;
+}
+
 const KNOWN_MINT_REVERT_ABI = [
   { type: 'error', name: 'MintQuantityCannotBeZero', inputs: [] },
   { type: 'error', name: 'MintNotStarted', inputs: [] },

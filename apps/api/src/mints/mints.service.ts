@@ -3,6 +3,7 @@ import {
   createWalletClient,
   encodeFunctionData,
   erc20Abi,
+  formatUnits,
   http,
   parseAbiItem,
   type Hex,
@@ -24,6 +25,8 @@ import {
 } from '@mintiny/adapters';
 import {
   createChainClient,
+  classifyBroadcastError,
+  errorReason,
   estimateMintGas,
   explorerTxUrl,
   getChain,
@@ -313,6 +316,16 @@ export class MintsService {
       this.throwGasError(error);
     }
 
+    // Simulation does not charge gas, so a wallet with no native currency still
+    // simulates cleanly and only fails once the mint is broadcast. Check the
+    // native balance here so the user gets top-up guidance before scheduling.
+    await this.assertNativeBalance(
+      client,
+      wallet.address,
+      prepared.value + gas.estimatedCostWei,
+      collection.chain,
+    );
+
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
     const quote = await Quote.create({
       userId,
@@ -546,19 +559,13 @@ export class MintsService {
         // The transaction may still be pending; the receipt endpoint can refresh it later.
       }
     } catch (error) {
-      const safeError =
-        error instanceof AppError
-          ? error
-          : new AppError(
-              'CONFLICT',
-              txHash
-                ? 'The transaction was broadcast, but receipt tracking is still pending.'
-                : 'Mint execution failed. Create a new quote before retrying.',
-              {
-                cause: error,
-                details: { executionId: execution._id, ...(txHash ? { txHash } : {}) },
-              },
-            );
+      const safeError = this.executionError(error, {
+        executionId: execution._id,
+        quoteId,
+        chain: collection.chain as ChainKey,
+        walletAddress: wallet.address,
+        ...(txHash ? { txHash } : {}),
+      });
       await MintExecution.updateOne(
         { _id: execution._id },
         {
@@ -778,6 +785,45 @@ export class MintsService {
     };
   }
 
+  /**
+   * Reject a quote the wallet cannot pay for, with the numbers the user needs
+   * to fix it. A failed balance read never blocks the quote: simulation already
+   * approved it and execution classifies a real funding failure.
+   */
+  private async assertNativeBalance(
+    client: ReturnType<typeof createChainClient>,
+    address: string,
+    requiredWei: bigint,
+    chainKey: string,
+  ): Promise<void> {
+    let balanceWei: bigint;
+    try {
+      balanceWei = await client.getBalance({ address: address as `0x${string}` });
+    } catch {
+      return;
+    }
+    if (balanceWei >= requiredWei) return;
+
+    const currency = isChainKey(chainKey)
+      ? getChain(chainKey).chain.nativeCurrency
+      : { symbol: 'ETH', decimals: 18 };
+    const format = (value: bigint) =>
+      `${trimTrailingZeros(formatUnits(value, currency.decimals))} ${currency.symbol}`;
+
+    throw new AppError(
+      'INSUFFICIENT_FUNDS',
+      `This wallet has ${format(balanceWei)} but needs about ${format(requiredWei)} for the mint and its gas. Top it up and try again.`,
+      {
+        details: {
+          chain: chainKey,
+          walletAddress: address,
+          balanceWei: balanceWei.toString(),
+          requiredWei: requiredWei.toString(),
+        },
+      },
+    );
+  }
+
   private throwGasError(error: unknown): never {
     if (error instanceof MintFeeCeilingExceededError) {
       throw new AppError('FEE_ABOVE_LIMIT', error.message, {
@@ -785,6 +831,16 @@ export class MintsService {
           proposedFeeWei: error.proposedFeeWei.toString(),
           ceilingWei: error.ceilingWei.toString(),
         },
+      });
+    }
+    // Estimation can fail for the same reasons broadcasting does, so name it
+    // here instead of letting the generic execution catch-all swallow it.
+    const failure = classifyBroadcastError(error);
+    if (failure) {
+      throw new AppError(failure.code, failure.message, {
+        cause: error,
+        retryable: failure.retryable,
+        details: { reason: failure.reason },
       });
     }
     throw error;
@@ -860,6 +916,73 @@ export class MintsService {
     return logs.at(-1)?.args?.allowListURI;
   }
 
+  /**
+   * Turn a signing or broadcast failure into a named error.
+   *
+   * Without this the caller can only report that "mint execution failed", which
+   * hides actionable causes such as an unfunded wallet, a pending nonce, or an
+   * RPC timeout. AppErrors already carry their own code and message.
+   */
+  private executionError(
+    error: unknown,
+    context: {
+      executionId: string;
+      quoteId: string;
+      chain: ChainKey;
+      walletAddress: string;
+      txHash?: Hex;
+    },
+  ): AppError {
+    if (error instanceof AppError) return error;
+
+    const failure = classifyBroadcastError(error);
+    const reason = failure?.reason ?? errorReason(error);
+    const log = {
+      executionId: context.executionId,
+      quoteId: context.quoteId,
+      chain: context.chain,
+      walletAddress: context.walletAddress,
+      reason,
+    };
+    if (context.txHash) {
+      this.logger.warn(log, 'Mint transaction broadcast without a confirmed receipt');
+    } else {
+      this.logger.error(log, 'Mint execution failed before broadcast');
+    }
+
+    const details = {
+      executionId: context.executionId,
+      chain: context.chain,
+      walletAddress: context.walletAddress,
+      reason,
+      ...(context.txHash ? { txHash: context.txHash } : {}),
+    };
+
+    if (context.txHash) {
+      return new AppError(
+        'CONFLICT',
+        'The transaction was broadcast, but receipt tracking is still pending.',
+        { cause: error, details },
+      );
+    }
+
+    if (!failure) {
+      // Keep the original reason in the message: it is the only clue the user
+      // gets, and it is far more useful than "create a new quote".
+      return new AppError(
+        'CONFLICT',
+        `Mint execution failed before broadcast: ${reason}`,
+        { cause: error, details },
+      );
+    }
+
+    return new AppError(failure.code, failure.message, {
+      cause: error,
+      details,
+      retryable: failure.retryable,
+    });
+  }
+
   private approveCall(approval: NonNullable<StoredPreparedMint['approval']>): {
     to: `0x${string}`;
     data: `0x${string}`;
@@ -895,7 +1018,16 @@ export class MintsService {
     userId: string,
   ): Promise<ReturnType<typeof privateKeyToAccount>> {
     const aad = `wallet:${wallet._id}|user:${userId}|v${wallet.keyVersion}`;
-    const privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
+    let privateKey: Hex;
+    try {
+      privateKey = (await this.decryptWalletKey(wallet, aad)) as Hex;
+    } catch (error) {
+      throw new AppError(
+        'INTERNAL_ERROR',
+        'The wallet signing key could not be decrypted with the configured KMS key. Re-import the wallet or restore the key that encrypted it before retrying.',
+        { cause: error, details: { walletId: wallet._id } },
+      );
+    }
     const account = privateKeyToAccount(privateKey);
     if (account.address.toLowerCase() !== wallet.address.toLowerCase()) {
       throw new AppError('CONFLICT', 'The wallet key does not match its stored address');
@@ -1356,4 +1488,9 @@ export class MintsService {
       });
     }
   }
+}
+
+/** Render a native amount without the padded zeros `formatUnits` produces. */
+function trimTrailingZeros(value: string): string {
+  return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }

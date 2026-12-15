@@ -370,7 +370,7 @@ Every mint — immediate, scheduled, or watch — runs the same pipeline:
 | Check | Failure behaviour |
 | --- | --- |
 | Chain mismatch (drop vs provider) | Reject before building |
-| Native balance < mint value + estimated gas | Reject with top-up guidance |
+| Native balance < mint value + estimated gas | Reject the quote with `INSUFFICIENT_FUNDS` and the wallet's balance versus what it needs, so the user tops up before scheduling. A failed balance read never blocks the quote; signature/broadcast failures are classified instead |
 | ERC-20 balance/allowance insufficient | Quote simulates the exact `approve` and marks `approvalRequired`; execute sends/confirms the approval first. External wallets must approve before submitting |
 | Stage not open and mode = now | Suggest schedule/watch |
 | Quantity > max per wallet | Clamp with user confirmation |
@@ -400,6 +400,26 @@ function gasPreset(name: "calm" | "standard" | "fast" | "aggressive") {
 - Per-job `max_fee_per_gas` ceiling; per-user default.
 - Arc-style chains: native gas in USDC with 18 decimals — use chain config, never assume ETH.
 - Show both estimated and max cost before confirmation.
+
+### 6.3.1 Execution failures
+
+An execution that throws before broadcast is named by `classifyBroadcastError` in
+`@mintiny/chains`, which walks viem's wrapped `cause` chain:
+
+| Cause | Code | Retryable |
+| --- | --- | --- |
+| Insufficient native currency for value + gas | `INSUFFICIENT_FUNDS` | no |
+| Send-time revert (reuses the simulation messages) | `SIMULATION_REVERTED` | no |
+| Stale/pending nonce | `NONCE_CONFLICT` | yes |
+| Fees moved (base fee or underpriced replacement) | `CONFLICT` | yes |
+| Timeout / HTTP / socket failure | `RPC_TIMEOUT` | yes |
+| Anything else | `CONFLICT`, message keeps the collapsed cause | no |
+| Wallet key cannot be decrypted | `INTERNAL_ERROR` | yes |
+
+The code and message are stored on `MintExecution` and become the job's
+`errorCode`/`errorMessage`, and the underlying reason is logged with the
+execution id, quote id, chain, and wallet address. A mint is never reported as a
+bare "create a new quote" when the real cause is knowable.
 
 ### 6.4 Price protection
 

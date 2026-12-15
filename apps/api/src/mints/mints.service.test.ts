@@ -160,6 +160,7 @@ describe('MintsService approvals and sessions', () => {
       platform?: string;
       approval?: { token: `0x${string}`; spender: `0x${string}`; amount: bigint };
       allowance?: bigint;
+      balance?: bigint | 'error';
       logs?: unknown[];
     } = {},
   ) {
@@ -213,6 +214,10 @@ describe('MintsService approvals and sessions', () => {
     mocks.createChainClient.mockReturnValue({
       getLogs: vi.fn().mockResolvedValue(options.logs ?? []),
       readContract: vi.fn().mockResolvedValue(options.allowance ?? 0n),
+      getBalance: vi.fn().mockImplementation(async () => {
+        if (options.balance === 'error') throw new Error('rpc down');
+        return options.balance ?? 10n ** 18n;
+      }),
     });
     mocks.simulateMintTransaction.mockResolvedValue({ ok: true, gasLimit: 50_000n });
     mocks.estimateMintGas.mockResolvedValue({
@@ -237,6 +242,32 @@ describe('MintsService approvals and sessions', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('rejects an unfunded wallet before the quote is created', async () => {
+    setupQuote({ balance: 0n });
+    const service = new MintsService(env(), redis());
+
+    await expect(
+      service.createQuote('user_1', { stageId: 'stage_1', walletId: 'wallet_1', quantity: 1 }),
+    ).rejects.toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      message: expect.stringContaining('Top it up'),
+    });
+    expect(mocks.Quote.create).not.toHaveBeenCalled();
+  });
+
+  it('still quotes when the balance read fails', async () => {
+    setupQuote({ balance: 'error' });
+    const service = new MintsService(env(), redis());
+
+    const result = await service.createQuote('user_1', {
+      stageId: 'stage_1',
+      walletId: 'wallet_1',
+      quantity: 1,
+    });
+
+    expect(result.quoteId).toBe('quote_new');
   });
 
   it('simulates the approval and marks the quote when the allowance is insufficient', async () => {
@@ -591,6 +622,57 @@ describe('MintsService execution lifecycle', () => {
 
     await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
       code: 'FEE_ABOVE_LIMIT',
+    });
+    expect(mocks.createWalletClient).not.toHaveBeenCalled();
+  });
+
+  it('names an unfunded broadcast instead of a generic conflict', async () => {
+    setupExecution();
+    mocks.createWalletClient.mockReturnValue({
+      sendTransaction: vi.fn().mockRejectedValue(
+        Object.assign(
+          new Error(
+            'The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.',
+          ),
+          { name: 'InsufficientFundsError' },
+        ),
+      ),
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'INSUFFICIENT_FUNDS',
+      message: expect.not.stringContaining('Create a new quote'),
+    });
+    expect(executionRecord).toMatchObject({
+      status: 'failed',
+      errorCode: 'INSUFFICIENT_FUNDS',
+    });
+  });
+
+  it('keeps the underlying reason for an unrecognised broadcast failure', async () => {
+    setupExecution();
+    mocks.createWalletClient.mockReturnValue({
+      sendTransaction: vi.fn().mockRejectedValue(new Error('kaboom from the node')),
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('kaboom from the node'),
+    });
+  });
+
+  it('reports a decrypt failure as an internal error, not a bad quote', async () => {
+    setupExecution();
+    mocks.decryptSecret.mockImplementation(() => {
+      throw new Error('Unsupported state or unable to authenticate data');
+    });
+    const service = new MintsService(env(), redis());
+
+    await expect(service.executeQuote('user_1', 'quote_1')).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: expect.stringContaining('signing key'),
     });
     expect(mocks.createWalletClient).not.toHaveBeenCalled();
   });

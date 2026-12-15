@@ -15,10 +15,14 @@ export { createChainClient, createAllClients, type RpcConfig } from './client';
 export { checkChainHealth, checkChains, type ChainHealth } from './health';
 export {
   MintFeeCeilingExceededError,
+  classifyBroadcastError,
   classifyMintSimulationError,
+  errorReason,
   estimateMintGas,
   simulateMintTransaction,
   type GasPreset,
+  type MintBroadcastCode,
+  type MintBroadcastFailure,
   type MintFeeEstimateOptions,
   type MintGasEstimate,
   type MintGasOptions,
