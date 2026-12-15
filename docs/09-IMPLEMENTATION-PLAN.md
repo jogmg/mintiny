@@ -294,6 +294,7 @@ KMS_KEY_ID=                   # for aws/gcp
 MASTER_KEY=                   # 32-byte base64 for local only
 DECRYPT_WINDOW_MS=120000
 WALLET_EXPORT_TTL_SEC=120
+WALLET_IMPORT_TTL_SEC=600
 
 # ── Chains (override defaults) ───────────────────────
 RPC_ETHEREUM=

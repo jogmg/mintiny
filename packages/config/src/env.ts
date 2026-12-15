@@ -82,6 +82,8 @@ export const envSchema = z
     DECRYPT_WINDOW_MS: intWithDefault(120_000),
     /** Lifetime of a step-up export challenge and its one-time reveal token. */
     WALLET_EXPORT_TTL_SEC: intWithDefault(120, 30, 900),
+    /** Lifetime of a single-use client-side-encrypted import intent. */
+    WALLET_IMPORT_TTL_SEC: intWithDefault(600, 60, 3_600),
 
     RPC_ETHEREUM: optionalUrl,
     RPC_BASE: optionalUrl,

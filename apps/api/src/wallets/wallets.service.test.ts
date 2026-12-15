@@ -1,3 +1,4 @@
+import { createCipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -80,12 +81,55 @@ const WALLET_ADDRESS = '0x1111111111111111111111111111111111111111';
 const OTHER_ADDRESS = '0x2222222222222222222222222222222222222222';
 const PRIVATE_KEY = `0x${'2'.repeat(64)}`;
 
+function seal(
+  publicKey: { x: string; y: string },
+  privateKey: string,
+  aad: string,
+): { epk: { kty: 'EC'; crv: 'P-256'; x: string; y: string }; iv: string; ciphertext: string } {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const serverPoint = Buffer.concat([
+    Buffer.from([0x04]),
+    Buffer.from(publicKey.x, 'base64url'),
+    Buffer.from(publicKey.y, 'base64url'),
+  ]);
+  const key = Buffer.from(
+    hkdfSync(
+      'sha256',
+      ecdh.computeSecret(serverPoint),
+      Buffer.from('mintiny-wallet-import-salt:v1'),
+      Buffer.from('mintiny-wallet-import:aes-256-gcm:v1'),
+      32,
+    ),
+  );
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
+  const ciphertext = Buffer.concat([
+    cipher.update(Buffer.from(privateKey.replace(/^0x/, ''), 'hex')),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+  const clientPoint = ecdh.getPublicKey();
+  return {
+    epk: {
+      kty: 'EC',
+      crv: 'P-256',
+      x: clientPoint.subarray(1, 33).toString('base64url'),
+      y: clientPoint.subarray(33).toString('base64url'),
+    },
+    iv: iv.toString('base64url'),
+    ciphertext: ciphertext.toString('base64url'),
+  };
+}
+
 function env() {
   return {
     KMS_PROVIDER: 'local',
     MASTER_KEY,
     KMS_KEY_ID: 'test-key',
     WALLET_EXPORT_TTL_SEC: 120,
+    WALLET_IMPORT_TTL_SEC: 600,
   } as never;
 }
 
@@ -174,28 +218,120 @@ describe('WalletsService', () => {
     expect(mocks.encryptSecret).toHaveBeenCalledTimes(2);
   });
 
-  it('imports a key and binds encryption to wallet and user', async () => {
+  it('issues a single-use import intent bound to the user', async () => {
+    const intent = await service().createImportIntent('user_1');
+
+    expect(intent.token).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(intent.algorithm).toBe('ECDH-P256+HKDF-SHA256+AES-256-GCM');
+    expect(intent.publicKey).toMatchObject({ kty: 'EC', crv: 'P-256' });
+    expect(intent.publicKey.x).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(intent.publicKey.y).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(intent.aad).toMatch(/^mintiny-wallet-import:v1\|[a-f0-9]{64}\|user_1$/);
+    expect(mocks.redisSet).toHaveBeenCalledWith(
+      expect.stringMatching(/^wallet-import:intent:[a-f0-9]{64}$/),
+      expect.stringContaining('"userId":"user_1"'),
+      'EX',
+      600,
+    );
+  });
+
+  it('imports a key through the encrypted envelope', async () => {
     mocks.findOne.mockResolvedValue(null);
+    const intent = await service().createImportIntent('user_1');
+    const stored = mocks.redisSet.mock.calls[0][1] as string;
+    mocks.redisGetdel.mockResolvedValue(stored);
+
     const result = await service().import('user_1', {
-      privateKey: `0x${'2'.repeat(64)}`,
+      token: intent.token,
+      envelope: seal(intent.publicKey, PRIVATE_KEY, intent.aad),
       label: 'Imported',
       chainScope: [],
       burnAfterMint: true,
     });
 
-    expect(result).toMatchObject({ custody: 'imported', burnAfterMint: true });
+    expect(result).toMatchObject({
+      custody: 'imported',
+      burnAfterMint: true,
+      address: WALLET_ADDRESS,
+    });
     expect(mocks.encryptSecret).toHaveBeenCalledWith(
-      `0x${'2'.repeat(64)}`,
-      expect.any(String),
+      PRIVATE_KEY,
+      MASTER_KEY,
       expect.stringMatching(/^wallet:wallet_\d+\|user:user_1\|v1$/),
     );
+    expect(mocks.redisGetdel).toHaveBeenCalledWith(
+      expect.stringMatching(/^wallet-import:intent:[a-f0-9]{64}$/),
+    );
+    expect(mocks.auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'wallet.imported' }),
+    );
+  });
+
+  it('rejects a missing, expired, or replayed import token', async () => {
+    mocks.redisGetdel.mockResolvedValue(null);
+
+    await expect(
+      service().import('user_1', {
+        token: 'a'.repeat(43),
+        envelope: {
+          epk: { kty: 'EC', crv: 'P-256', x: 'a'.repeat(43), y: 'b'.repeat(43) },
+          iv: 'c'.repeat(16),
+          ciphertext: 'd'.repeat(64),
+        },
+        chainScope: [],
+        burnAfterMint: false,
+      }),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('does not accept an import intent issued to another user', async () => {
+    mocks.redisGetdel.mockResolvedValue(
+      JSON.stringify({ userId: 'user_2', privateScalar: 'scalar', aad: 'aad' }),
+    );
+
+    await expect(
+      service().import('user_1', {
+        token: 'a'.repeat(43),
+        envelope: {
+          epk: { kty: 'EC', crv: 'P-256', x: 'a'.repeat(43), y: 'b'.repeat(43) },
+          iv: 'c'.repeat(16),
+          ciphertext: 'd'.repeat(64),
+        },
+        chainScope: [],
+        burnAfterMint: false,
+      }),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('rejects a tampered import envelope without storing anything', async () => {
+    mocks.findOne.mockResolvedValue(null);
+    const intent = await service().createImportIntent('user_1');
+    const stored = mocks.redisSet.mock.calls[0][1] as string;
+    mocks.redisGetdel.mockResolvedValue(stored);
+    const envelope = seal(intent.publicKey, PRIVATE_KEY, intent.aad);
+    envelope.ciphertext = `${envelope.ciphertext[0] === 'A' ? 'B' : 'A'}${envelope.ciphertext.slice(1)}`;
+
+    await expect(
+      service().import('user_1', {
+        token: intent.token,
+        envelope,
+        chainScope: [],
+        burnAfterMint: false,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(mocks.encryptSecret).not.toHaveBeenCalled();
   });
 
   it('rejects duplicate imports', async () => {
     mocks.findOne.mockResolvedValue({ _id: 'wallet_old' });
+    const intent = await service().createImportIntent('user_1');
+    const stored = mocks.redisSet.mock.calls[0][1] as string;
+    mocks.redisGetdel.mockResolvedValue(stored);
+
     await expect(
       service().import('user_1', {
-        privateKey: `0x${'2'.repeat(64)}`,
+        token: intent.token,
+        envelope: seal(intent.publicKey, PRIVATE_KEY, intent.aad),
         chainScope: [],
         burnAfterMint: false,
       }),

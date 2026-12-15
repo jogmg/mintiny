@@ -7,8 +7,22 @@ export const createVaultWalletsSchema = z.object({
   burnAfterMint: z.boolean().default(false),
 });
 
+export const importIntentSchema = z.object({});
+
+const importPublicKeySchema = z.object({
+  kty: z.literal('EC'),
+  crv: z.literal('P-256'),
+  x: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'A valid P-256 x coordinate is required'),
+  y: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'A valid P-256 y coordinate is required'),
+});
+
 export const importVaultWalletSchema = z.object({
-  privateKey: z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'Enter a valid 32-byte private key'),
+  token: z.string().regex(/^[A-Za-z0-9_-]{32,200}$/, 'Enter a valid import token'),
+  envelope: z.object({
+    epk: importPublicKeySchema,
+    iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/, 'A valid AES-GCM nonce is required'),
+    ciphertext: z.string().regex(/^[A-Za-z0-9_-]{64,200}$/, 'A valid encrypted key is required'),
+  }),
   label: z.string().trim().min(1).max(100).optional(),
   chainScope: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   burnAfterMint: z.boolean().default(false),
@@ -41,12 +55,7 @@ export type CreateVaultWalletsInput = {
   chainScope?: string[];
   burnAfterMint?: boolean;
 };
-export type ImportVaultWalletInput = {
-  privateKey: string;
-  label?: string;
-  chainScope?: string[];
-  burnAfterMint?: boolean;
-};
+export type ImportVaultWalletInput = z.output<typeof importVaultWalletSchema>;
 export type UpdateWalletInput = z.output<typeof updateWalletSchema>;
 export type WalletExportProofInput = z.output<typeof walletExportProofSchema>;
 export type WalletExportRevealInput = z.output<typeof walletExportRevealSchema>;

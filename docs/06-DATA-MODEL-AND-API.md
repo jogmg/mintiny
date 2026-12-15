@@ -709,7 +709,8 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 | --- | --- | --- |
 | GET | `/wallets` | List owner-scoped vault and linked wallets |
 | POST | `/wallets` | Generate N vault wallets (body: `{ count, label? }`) |
-| POST | `/wallets/import` | Import a private key from the authenticated web flow |
+| POST | `/wallets/import/intent` | Issue a single-use P-256 public key and import token |
+| POST | `/wallets/import` | Consume the token and store the key from a client-side envelope |
 | GET | `/wallets/:id` | Wallet detail |
 | PATCH | `/wallets/:id` | Rename, set burn-after-mint |
 | DELETE | `/wallets/:id` | Delete (requires confirmation; keeps history) |
@@ -726,7 +727,8 @@ JobSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 Authenticated users can create or import local vault wallets:
 
 - `POST /wallets` generates one vault wallet (or up to 10) and stores only an AES-GCM envelope, never the plaintext key.
-- `POST /wallets/import` derives and verifies the address, encrypts the key under the wallet/user/version AAD, and rejects duplicate addresses.
+- `POST /wallets/import/intent` issues a single-use P-256 public key and import token. The token is stored in Redis only as a SHA-256 hash with `WALLET_IMPORT_TTL_SEC` (default 600 seconds), and the response includes the AAD string binding the envelope to the token hash and user id.
+- `POST /wallets/import` accepts `{ token, envelope: { epk, iv, ciphertext }, label?, chainScope?, burnAfterMint? }`. It consumes the token atomically (`GETDEL`), opens the ECDH-P256 → HKDF-SHA256 → AES-256-GCM envelope in memory, derives and verifies the address, encrypts the key under the wallet/user/version AAD, rejects duplicate addresses, and writes a `wallet.imported` audit event. Raw `privateKey` request bodies are rejected.
 - `GET /wallets` and `GET /wallets/:id` are owner-scoped.
 - `PATCH /wallets/:id` updates label, chain scope, or burn-after-mint behavior.
 - `DELETE /wallets/:id` removes the vault record; execution history remains separately auditable.

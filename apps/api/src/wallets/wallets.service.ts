@@ -10,6 +10,13 @@ import { isAddress, type Hex } from 'viem';
 import { AuthService } from '../auth/auth.service';
 import { ENV } from '../config/env';
 import { REDIS } from '../redis/redis.module';
+import {
+  IMPORT_KEY_ALGORITHM,
+  createImportKeyPair,
+  importAad,
+  openImportEnvelope,
+  type ImportPublicKey,
+} from './import-envelope';
 import type {
   CreateVaultWalletsInput,
   ImportVaultWalletInput,
@@ -45,6 +52,14 @@ export interface WalletExportResult {
   walletId: string;
   address: string;
   privateKey: string;
+}
+
+export interface WalletImportIntent {
+  token: string;
+  algorithm: string;
+  publicKey: ImportPublicKey;
+  aad: string;
+  expiresAt: string;
 }
 
 @Injectable()
@@ -101,13 +116,97 @@ export class WalletsService {
     return { wallets };
   }
 
-  async import(userId: string, input: ImportVaultWalletInput): Promise<WalletView> {
+  /**
+   * Issue a single-use, short-lived import intent. The browser seals the key
+   * to the returned public key, so the plaintext key never reaches the API.
+   */
+  async createImportIntent(userId: string): Promise<WalletImportIntent> {
     this.requireKmsKey();
-    if (!isAddress(privateKeyToAccount(input.privateKey as Hex).address)) {
-      throw new AppError('VALIDATION_ERROR', 'The private key is invalid');
+    const ttl = this.env.WALLET_IMPORT_TTL_SEC;
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = this.hashToken(token);
+    const aad = importAad(tokenHash, userId);
+    const keyPair = createImportKeyPair();
+    const expiresAt = new Date(Date.now() + ttl * 1_000);
+
+    try {
+      await this.redis.set(
+        this.importTokenKey(tokenHash),
+        JSON.stringify({ userId, privateScalar: keyPair.privateScalar, aad }),
+        'EX',
+        ttl,
+      );
+    } catch (error) {
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'Key import is temporarily unavailable', {
+        cause: error,
+      });
     }
 
-    const account = privateKeyToAccount(input.privateKey as Hex);
+    return {
+      token,
+      algorithm: IMPORT_KEY_ALGORITHM,
+      publicKey: keyPair.publicKey,
+      aad,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * Open a sealed import envelope and store the key under KMS encryption. The
+   * intent token is consumed atomically before decryption, so it cannot be
+   * replayed.
+   */
+  async import(
+    userId: string,
+    input: ImportVaultWalletInput,
+    meta: WalletAuditMeta = {},
+  ): Promise<WalletView> {
+    this.requireKmsKey();
+
+    const tokenHash = this.hashToken(input.token);
+    let stored: string | null;
+    try {
+      stored = await this.redis.getdel(this.importTokenKey(tokenHash));
+    } catch (error) {
+      throw new AppError('DEPENDENCY_UNAVAILABLE', 'Key import is temporarily unavailable', {
+        cause: error,
+      });
+    }
+
+    if (!stored) {
+      throw new AppError('UNAUTHORIZED', 'This import link is invalid or has expired');
+    }
+
+    const intent = this.parseImportIntent(stored);
+    if (!intent || intent.userId !== userId) {
+      throw new AppError('UNAUTHORIZED', 'This import link is invalid or has expired');
+    }
+
+    let plaintext: Buffer;
+    try {
+      plaintext = openImportEnvelope(input.envelope, intent.privateScalar, intent.aad);
+    } catch (error) {
+      throw error instanceof AppError
+        ? error
+        : new AppError('VALIDATION_ERROR', 'The encrypted key could not be opened');
+    }
+
+    if (plaintext.length !== 32) {
+      plaintext.fill(0);
+      throw new AppError('VALIDATION_ERROR', 'Enter a valid 32-byte private key');
+    }
+    const privateKey = `0x${plaintext.toString('hex')}` as Hex;
+    plaintext.fill(0);
+
+    let account: { address: string };
+    try {
+      account = privateKeyToAccount(privateKey);
+    } catch {
+      throw new AppError('VALIDATION_ERROR', 'The private key is invalid');
+    }
+    if (!isAddress(account.address)) {
+      throw new AppError('VALIDATION_ERROR', 'The private key is invalid');
+    }
 
     const existing = await Wallet.findOne({ userId, address: account.address.toLowerCase() });
     if (existing) {
@@ -128,17 +227,20 @@ export class WalletsService {
       ephemeral: false,
       burnAfterMint,
     });
-    provisional.encryptedKey = await this.encryptWalletKey(
-      input.privateKey,
-      provisional._id,
-      userId,
-    );
+    provisional.encryptedKey = await this.encryptWalletKey(privateKey, provisional._id, userId);
 
     try {
       await provisional.save();
     } catch (error) {
       throw this.walletWriteError(error);
     }
+
+    await this.audit('wallet.imported', userId, provisional._id, meta, {
+      custody: 'imported',
+      keyVersion: 1,
+      envelope: IMPORT_KEY_ALGORITHM,
+    });
+
     return this.view(provisional.toJSON() as WalletDoc);
   }
 
@@ -456,6 +558,32 @@ export class WalletsService {
 
   private exportTokenKey(token: string): string {
     return `wallet-export:token:${createHash('sha256').update(token).digest('hex')}`;
+  }
+
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private importTokenKey(tokenHash: string): string {
+    return `wallet-import:intent:${tokenHash}`;
+  }
+
+  private parseImportIntent(
+    raw: string,
+  ): { userId: string; privateScalar: string; aad: string } | null {
+    try {
+      const value = JSON.parse(raw) as Record<string, unknown>;
+      if (
+        typeof value.userId !== 'string' ||
+        typeof value.privateScalar !== 'string' ||
+        typeof value.aad !== 'string'
+      ) {
+        return null;
+      }
+      return { userId: value.userId, privateScalar: value.privateScalar, aad: value.aad };
+    } catch {
+      return null;
+    }
   }
 
   private parseExportGrant(raw: string): { userId: string; walletId: string } | null {

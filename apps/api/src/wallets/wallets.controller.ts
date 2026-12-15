@@ -47,10 +47,18 @@ export class WalletsController {
     return this.wallets.create(user.userId, input);
   }
 
+  @Post('import/intent')
+  createImportIntent(@CurrentUser() user: AuthUser) {
+    return this.wallets.createImportIntent(user.userId);
+  }
+
   @Post('import')
-  importWallet(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+  importWallet(@Body() body: unknown, @CurrentUser() user: AuthUser, @Req() request: Request) {
     const input = parseInput(importVaultWalletSchema, body ?? {});
-    return this.wallets.import(user.userId, input);
+    return this.wallets.import(user.userId, input, {
+      ip: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
   }
 
   @Post('export/reveal')

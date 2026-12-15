@@ -11,6 +11,7 @@ import {
   useSignMessage,
 } from 'wagmi';
 import { apiFetch } from '@/lib/api';
+import { isValidPrivateKey, sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
 import { wagmiConfig } from '@/lib/wagmi';
 
 interface NonceResponse {
@@ -204,10 +205,22 @@ export function WalletPanel() {
     setStatus('vault');
     setError(null);
     try {
+      if (!isValidPrivateKey(importKey)) {
+        setError('Enter a valid 32-byte private key');
+        return;
+      }
+
+      const intent = await apiFetch<ImportIntent>('/v1/wallets/import/intent', {
+        method: 'POST',
+        body: '{}',
+      });
+      const envelope = await sealPrivateKey(intent, importKey);
+
       await apiFetch('/v1/wallets/import', {
         method: 'POST',
         body: JSON.stringify({
-          privateKey: importKey,
+          token: intent.token,
+          envelope,
           ...(vaultLabel ? { label: vaultLabel } : {}),
           chainScope: [],
           burnAfterMint,
@@ -532,6 +545,10 @@ export function WalletPanel() {
               <div className="p-4">
                 <p className="text-muted text-sm">
                   Import an existing wallet to access its funds and Mintiny features.
+                </p>
+                <p className="text-muted mt-2 text-xs">
+                  Your browser encrypts the key before sending it; Mintiny only stores it
+                  re-encrypted under its vault key.
                 </p>
 
                 <div className="mt-4 flex flex-col gap-2">
