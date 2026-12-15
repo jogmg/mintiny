@@ -438,6 +438,8 @@ const SessionSchema = new Schema({
   _id: { type: String, default: uuidv7 },
   userId: { type: String, required: true },
   refreshHash: { type: String, required: true },
+  previousRefreshHash: String,       // accepted for 60s after a rotation
+  previousRefreshExpiresAt: Date,
   family: { type: String, required: true },
   userAgent: String,
   ipHash: String,

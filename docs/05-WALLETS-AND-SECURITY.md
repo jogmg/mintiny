@@ -213,8 +213,12 @@ material in chat.
 ### 4.4 Session security
 
 - Access tokens: 15 min, `HttpOnly` cookie for web (SameSite=Lax) and `Authorization` header for API clients.
+- Refresh sessions: 30 days. The web client rotates the access cookie through `POST /v1/auth/refresh` on any 401 and on a 10-minute visible-tab keepalive, so a connected wallet stays signed in for the life of the refresh cookie instead of re-signing every 15 minutes.
 - Cookies are `Secure` (Instabox serves HTTPS), host-only (no `Domain` attribute), and prefixed `__Host-` where practical.
-- Refresh rotation with reuse detection: reusing an old refresh token revokes the family.
+- Refresh rotation with reuse detection: reusing an old refresh token revokes the family. Every refresh token carries a random `jti` so two rotations in the same second never mint the same token.
+- Concurrent tabs are tolerated: the immediately previous refresh hash stays valid for a 60-second grace window (`REFRESH_REUSE_GRACE_MS`) before reuse is treated as theft.
+- Client refreshes are single-flight; parallel 401s share one rotation so a page cannot revoke its own session family.
+- WebSocket reconnects refresh once after a `1008` policy close before retrying the upgrade.
 - Device list with last-seen IP (hashed/truncated) and revoke.
 - Step-up auth for export, account deletion, and API key creation.
 

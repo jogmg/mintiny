@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { apiUrl } from './api';
+import { apiUrl, refreshSession } from './api';
 
 export type RealtimeStatus = 'connecting' | 'live' | 'offline';
 
@@ -52,6 +52,7 @@ export function useRealtimeEvents(
     let timer: number | undefined;
     let closed = false;
     let retries = 0;
+    let authRetry = false;
 
     function schedule(): void {
       if (closed) return;
@@ -76,6 +77,7 @@ export function useRealtimeEvents(
       next.onopen = () => {
         if (socket !== next) return;
         retries = 0;
+        authRetry = false;
         setStatus('live');
         const target = resume.current;
         if (!target) return;
@@ -103,10 +105,27 @@ export function useRealtimeEvents(
       };
 
       next.onclose = (event) => {
-        // 1008 is a policy rejection (missing/expired session); do not loop.
         if (closed || socket !== next) return;
         setStatus('offline');
-        if (event.code === 1008) return;
+
+        // 1008 is a policy rejection, usually an access cookie that expired
+        // while the socket was idle. Rotate it once and reconnect; a failed
+        // refresh means the session is really gone and the user must sign in.
+        if (event.code === 1008) {
+          if (authRetry) return;
+          authRetry = true;
+          void refreshSession().then((ok) => {
+            if (closed || !ok) return;
+            if (timer !== undefined) {
+              window.clearTimeout(timer);
+              timer = undefined;
+            }
+            retries = 0;
+            connect();
+          });
+          return;
+        }
+
         schedule();
       };
 

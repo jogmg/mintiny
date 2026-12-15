@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '@mintiny/config';
 import { AppError } from '@mintiny/core';
-import { Identity, Session, User, Wallet, newId } from '@mintiny/db';
+import { Identity, Session, User, Wallet, newId, type SessionDoc } from '@mintiny/db';
 import type IORedis from 'ioredis';
 import { generateNonce, SiweMessage } from 'siwe';
 import { isAddress } from 'viem';
@@ -32,6 +32,8 @@ export interface RefreshResult {
 }
 
 const STEP_UP_TTL_SECONDS = 120;
+/** A racing tab may present the token that was current just before rotation. */
+const REFRESH_REUSE_GRACE_MS = 60_000;
 
 @Injectable()
 export class AuthService {
@@ -274,8 +276,10 @@ export class AuthService {
       throw new AppError('UNAUTHORIZED', 'The session has expired');
     }
 
-    if (!this.tokens.safeEqual(session.refreshHash, this.tokens.hash(refreshToken))) {
-      await Session.updateMany({ family: session.family }, { $set: { revokedAt: new Date() } });
+    const now = new Date();
+    const presented = this.tokens.hash(refreshToken);
+    if (!this.matchesRefreshToken(session, presented, now)) {
+      await Session.updateMany({ family: session.family }, { $set: { revokedAt: now } });
       throw new AppError('UNAUTHORIZED', 'Refresh token reuse detected; sign in again');
     }
 
@@ -285,8 +289,10 @@ export class AuthService {
       address: payload.address,
       family: session.family,
     });
+    session.previousRefreshHash = session.refreshHash;
+    session.previousRefreshExpiresAt = new Date(now.getTime() + REFRESH_REUSE_GRACE_MS);
     session.refreshHash = this.tokens.hash(nextRefresh);
-    session.expiresAt = new Date(Date.now() + durationToMs(this.env.REFRESH_TOKEN_TTL));
+    session.expiresAt = new Date(now.getTime() + durationToMs(this.env.REFRESH_TOKEN_TTL));
     await session.save();
 
     const accessToken = this.tokens.signAccess({
@@ -306,6 +312,28 @@ export class AuthService {
 
   async logout(sessionId: string): Promise<void> {
     await Session.updateOne({ _id: sessionId }, { $set: { revokedAt: new Date() } });
+  }
+
+  /**
+   * Refresh tokens are single-use, but two tabs can race the same rotation.
+   * Accept the token that was current until shortly before this rotation so a
+   * concurrent tab is not mistaken for token theft and does not revoke the
+   * whole session family.
+   */
+  private matchesRefreshToken(
+    session: Pick<SessionDoc, 'refreshHash' | 'previousRefreshHash' | 'previousRefreshExpiresAt'>,
+    presented: string,
+    now: Date,
+  ): boolean {
+    if (this.tokens.safeEqual(session.refreshHash, presented)) return true;
+
+    const previousUntil = session.previousRefreshExpiresAt?.getTime();
+    return Boolean(
+      session.previousRefreshHash &&
+        previousUntil !== undefined &&
+        previousUntil > now.getTime() &&
+        this.tokens.safeEqual(session.previousRefreshHash, presented),
+    );
   }
 
   async me(userId: string, address: string): Promise<unknown> {

@@ -58,6 +58,7 @@ export class AuthController {
   ) {
     const input = parseInput(refreshSchema, body ?? {});
     const cookies = request.cookies as Record<string, string | undefined> | undefined;
+    const fromBody = Boolean(input.refreshToken);
     const token = input.refreshToken ?? cookies?.[REFRESH_COOKIE];
     if (!token) {
       throw new AppError('UNAUTHORIZED', 'No refresh token was supplied');
@@ -70,7 +71,13 @@ export class AuthController {
       this.env,
     );
 
-    return { accessToken: result.accessToken, expiresAt: result.expiresAt };
+    // The browser rotates through the HttpOnly cookie. A native client that
+    // supplied the token in the body needs the replacement in the response.
+    return {
+      accessToken: result.accessToken,
+      expiresAt: result.expiresAt,
+      ...(fromBody ? { refreshToken: result.refreshToken } : {}),
+    };
   }
 
   @Post('logout')

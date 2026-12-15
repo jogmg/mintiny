@@ -59,6 +59,8 @@ export interface SessionDoc {
   _id: string;
   userId: string;
   refreshHash: string;
+  previousRefreshHash?: string;
+  previousRefreshExpiresAt?: Date;
   family: string;
   userAgent?: string;
   ipHash?: string;
@@ -73,6 +75,8 @@ const SessionSchema = new Schema<SessionDoc>(
     _id: { type: String, default: newId },
     userId: { type: String, required: true },
     refreshHash: { type: String, required: true },
+    previousRefreshHash: String,
+    previousRefreshExpiresAt: Date,
     family: { type: String, required: true },
     userAgent: String,
     ipHash: String,

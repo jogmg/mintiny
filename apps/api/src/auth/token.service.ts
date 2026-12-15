@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Env } from '@mintiny/config';
 import jwt, { type SignOptions } from 'jsonwebtoken';
@@ -29,6 +29,9 @@ export class TokenService {
       expiresIn: expiresIn(this.env.REFRESH_TOKEN_TTL),
       issuer: ISSUER,
       audience: AUDIENCE,
+      // `iat` only has second precision, so rotating twice in the same second
+      // would otherwise mint an identical token and defeat single-use rotation.
+      jwtid: randomUUID(),
     });
   }
 
