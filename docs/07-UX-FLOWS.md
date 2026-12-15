@@ -353,11 +353,11 @@ On terminal state, send a separate receipt (so the edit history stays clean).
 
 ### 4.6 Key import refusal
 
-If a message looks like a private key:
+If a message looks like a private key or a seed phrase:
 
 ```
-⚠️ That looks like a private key. I deleted the message.
-   Never share keys in chat. Use /wallet import for a secure link.
+⚠️ That looks like a private key or seed phrase. I deleted the message.
+   Never share keys or seed phrases in chat. Use /wallet import for a secure link.
 ```
 
 Delete the message if the bot has `Manage Messages`; otherwise warn visibly without echoing the content.

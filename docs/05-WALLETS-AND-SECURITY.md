@@ -5,9 +5,10 @@
 > **Implementation status (2026-12-08):** generate/import/list/update/delete, encrypted
 > local envelopes, AWS/GCP KMS, SIWE-created external wallets, browser
 > external-wallet signing, fresh-SIWE key export with one-time no-store links and
-> audit events, versioned key rotation, and client-side-encrypted key import
-> (single-use P-256 intent plus a WebCrypto ECDH/HKDF/AES-256-GCM envelope) are
-> implemented. Automatic/scheduled rotation, export notifications, and watch-only
+> audit events, versioned key rotation, client-side-encrypted key import
+> (single-use P-256 intent plus a WebCrypto ECDH/HKDF/AES-256-GCM envelope), and
+> browser-only BIP-39 seed-phrase validation/derivation are implemented.
+> Automatic/scheduled rotation, export notifications, and watch-only
 > onboarding are **not** implemented yet; the notification and scheduled-rotation
 > notes below are target design.
 
@@ -147,7 +148,7 @@ Why client-side encryption:
 
 If client-side encryption is not feasible in an environment, the fallback is TLS + immediate server-side encryption with request-body logging disabled and a prominent warning. **The chat never carries the key either way.**
 
-The web flow implements the secure envelope today. `POST /v1/wallets/import/intent` issues a single-use P-256 intent token (stored in Redis only as a SHA-256 hash, TTL `WALLET_IMPORT_TTL_SEC`, default 10 minutes) and its public key. The browser seals the 32-byte key with WebCrypto using ECDH → HKDF-SHA256 → AES-256-GCM, binding the AAD to the token hash and user id, then `POST /v1/wallets/import` with `{ token, envelope }`. The API consumes the token with `GETDEL` before decryption, opens the envelope in memory, derives and verifies the address, re-encrypts under the wallet/user/version KMS AAD, zeroes the plaintext buffer, and writes a `wallet.imported` audit event. Raw `privateKey` request bodies are rejected. The `/wallet import` bot command and the standalone `/import/<token>` deep-link page arrive with the bots; they will reuse the same intent endpoint.
+The web flow implements the secure envelope today. `POST /v1/wallets/import/intent` issues a single-use P-256 intent token (stored in Redis only as a SHA-256 hash, TTL `WALLET_IMPORT_TTL_SEC`, default 10 minutes) and its public key. The browser accepts either a raw 32-byte private key or a 12–24 word BIP-39 English seed phrase. Seed phrases are checksum-validated locally and converted to the first default Ethereum account at `m/44'/60'/0'/0/0`; the phrase itself is never transmitted, stored, or exported. The browser then seals the 32-byte key with WebCrypto using ECDH → HKDF-SHA256 → AES-256-GCM, binding the AAD to the token hash and user id, then `POST /v1/wallets/import` with `{ token, envelope }`. The API consumes the token with `GETDEL` before decryption, opens the envelope in memory, derives and verifies the address, re-encrypts under the wallet/user/version KMS AAD, zeroes the plaintext buffer, and writes a `wallet.imported` audit event. Raw `privateKey` request bodies are rejected. The `/wallet import` bot command and the standalone `/import/<token>` deep-link page arrive with the bots; they will reuse the same intent endpoint and the same browser-only seed-phrase handling.
 
 ### 3.2 Export flow
 
@@ -168,10 +169,10 @@ material in chat.
 
 ### 3.3 Chat input protection
 
-- Messages matching `0x[0-9a-fA-F]{64}` (32-byte hex) are deleted if the bot has permission, and the user is warned.
+- Messages matching `0x[0-9a-fA-F]{64}` (32-byte hex) or a 12–24 word BIP-39 English seed phrase are deleted if the bot has permission, and the user is warned.
 - The bot never echoes suspected secrets.
 - Wallet addresses are fine; private keys and seed phrases are not.
-- Seed phrases: not supported at all. Only raw private keys, or generated vault wallets.
+- Seed phrases: supported only for import in the secure browser flow, never in chat or bot commands. The browser validates the BIP-39 checksum and derives the first default Ethereum account locally; Mintiny only ever receives the sealed derived private key.
 
 ---
 

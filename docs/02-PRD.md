@@ -159,7 +159,7 @@ Mintiny is a multi-tenant NFT minting platform with three surfaces (web, Discord
 | ID | Requirement |
 | --- | --- |
 | FR-WAL-01 | A user can generate one or many vault wallets. |
-| FR-WAL-02 | A user can import an existing private key through a secure web flow; keys are never accepted in chat. |
+| FR-WAL-02 | A user can import an existing private key or BIP-39 seed phrase (12–24 words, first default Ethereum account) through a secure web flow; seed phrases are derived locally in the browser and are never accepted in chat. |
 | FR-WAL-03 | A user can export a vault wallet's private key after re-authentication (SIWE signature or fresh session + 2FA-equivalent). |
 | FR-WAL-04 | Each wallet shows address, label, custody type, balance per chain (native + relevant ERC-20 for mint payment), and created date. |
 | FR-WAL-05 | Wallets can be grouped and selected by group in mint/schedule flows (v1: flat selection; v1.1: groups). |

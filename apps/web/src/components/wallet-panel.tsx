@@ -11,7 +11,8 @@ import {
   useSignMessage,
 } from 'wagmi';
 import { apiFetch } from '@/lib/api';
-import { isValidPrivateKey, sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
+import { sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
+import { resolveImportKey } from '@/lib/seed-phrase';
 import { wagmiConfig } from '@/lib/wagmi';
 
 interface NonceResponse {
@@ -208,8 +209,9 @@ export function WalletPanel() {
     setStatus('vault');
     setError(null);
     try {
-      if (!isValidPrivateKey(importKey)) {
-        setError('Enter a valid 32-byte private key');
+      const privateKey = await resolveImportKey(importKey);
+      if (!privateKey) {
+        setError('Enter a valid 32-byte private key or 12–24 word seed phrase');
         return;
       }
 
@@ -217,7 +219,7 @@ export function WalletPanel() {
         method: 'POST',
         body: '{}',
       });
-      const envelope = await sealPrivateKey(intent, importKey);
+      const envelope = await sealPrivateKey(intent, privateKey);
 
       await apiFetch('/v1/wallets/import', {
         method: 'POST',
@@ -559,17 +561,19 @@ export function WalletPanel() {
                 </p>
                 <p className="text-muted mt-2 text-xs">
                   Your browser encrypts the key before sending it; Mintiny only stores it
-                  re-encrypted under its vault key.
+                  re-encrypted under its vault key. Seed phrases are validated and converted to the
+                  first Ethereum account (m/44&apos;/60&apos;/0&apos;/0/0) locally and never sent to
+                  Mintiny.
                 </p>
 
                 <div className="mt-4 flex flex-col gap-2">
                   <label htmlFor="import-key" className="text-sm font-medium">
-                    Private key
+                    Private key or seed phrase
                   </label>
                   <textarea
                     id="import-key"
                     className="textarea-bordered textarea h-20 resize-none"
-                    placeholder="Enter your private key"
+                    placeholder="Enter your private key or 12–24 word seed phrase"
                     value={importKey}
                     onChange={(e) => setImportKey(e.target.value)}
                   />
