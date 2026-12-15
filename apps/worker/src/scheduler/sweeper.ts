@@ -7,7 +7,7 @@ import {
   type JobDoc,
   type WalletDoc,
 } from '@mintiny/db';
-import { createQueue, createRedis, QUEUES } from '@mintiny/events';
+import { createQueue, createRedis, QUEUES, schedulerJobKeys } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
 import type { Logger } from 'pino';
 
@@ -28,9 +28,9 @@ const ACTIVE_JOB_STATUSES = [
   'confirming',
 ];
 
-const FIRE_KEY = (jobId: string) => `job:${jobId}`;
-const PREWARM_KEY = (jobId: string) => `job:${jobId}:prewarm`;
-const HOT_KEY = (jobId: string) => `job:${jobId}:hot`;
+const FIRE_KEY = (jobId: string) => schedulerJobKeys(jobId).fire;
+const PREWARM_KEY = (jobId: string) => schedulerJobKeys(jobId).prewarm;
+const HOT_KEY = (jobId: string) => schedulerJobKeys(jobId).hot;
 
 /**
  * Durable scheduler recovery. BullMQ delayed jobs provide precision; this

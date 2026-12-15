@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
-import { createQueue, createRedis, QUEUES } from '@mintiny/events';
+import { createQueue, createRedis, QUEUES, schedulerJobKeys } from '@mintiny/events';
 import type { Env } from '@mintiny/config';
 import { ENV } from '../config/env';
 
@@ -21,15 +21,15 @@ export class JobsQueue implements OnApplicationShutdown {
   }
 
   static jobKey(jobId: string): string {
-    return `job:${jobId}`;
+    return schedulerJobKeys(jobId).fire;
   }
 
   static prewarmKey(jobId: string): string {
-    return `job:${jobId}:prewarm`;
+    return schedulerJobKeys(jobId).prewarm;
   }
 
   static hotKey(jobId: string): string {
-    return `job:${jobId}:hot`;
+    return schedulerJobKeys(jobId).hot;
   }
 
   async enqueue(jobId: string, runAt: Date): Promise<void> {
@@ -47,11 +47,8 @@ export class JobsQueue implements OnApplicationShutdown {
   }
 
   async remove(jobId: string): Promise<void> {
-    for (const key of [
-      JobsQueue.jobKey(jobId),
-      JobsQueue.prewarmKey(jobId),
-      JobsQueue.hotKey(jobId),
-    ]) {
+    const keys = schedulerJobKeys(jobId);
+    for (const key of [keys.fire, keys.prewarm, keys.hot]) {
       try {
         const existing = await this.queue.getJob(key);
         if (existing) await existing.remove();

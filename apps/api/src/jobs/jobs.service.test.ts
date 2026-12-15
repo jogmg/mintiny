@@ -207,6 +207,25 @@ describe('JobsService', () => {
       expect(queueMock.enqueueHot).not.toHaveBeenCalled();
     });
 
+    it('still schedules lead phases when the fire entry cannot be queued', async () => {
+      setupTarget();
+      const { service, queue: queueMock } = serviceFor();
+      queueMock.enqueue.mockRejectedValue(new Error('Custom Id cannot contain :'));
+      const runAt = new Date(Date.now() + 60 * 60_000);
+
+      const result = await service.createJob(
+        'user_1',
+        input({ mode: 'at', runAt: runAt.toISOString() }),
+      );
+
+      expect(result.status).toBe('queued');
+      expect(queueMock.enqueuePrewarm).toHaveBeenCalledWith(
+        'job_1',
+        new Date(runAt.getTime() - 60_000),
+      );
+      expect(queueMock.enqueueHot).toHaveBeenCalledWith('job_1', new Date(runAt.getTime() - 2_000));
+    });
+
     it('keeps the fire entry when a lead phase cannot be queued', async () => {
       setupTarget();
       const { service, queue: queueMock } = serviceFor();

@@ -138,7 +138,7 @@ export class JobsService {
       );
     }
 
-    if (result.status === 'scheduled') {
+    if (result.status === 'scheduled' || result.status === 'queued') {
       await this.enqueueLeadPhases(job._id, runAt);
     }
 

@@ -489,6 +489,7 @@ deadline = open + watchWindow (default 10 min, max 60)
 **Implemented (2026-12-13):**
 - `apps/api/src/jobs/job-store.ts` persists jobs and appends a `JobEvent` for every transition, incrementing `eventSeq` atomically so event order is stable.
 - `JobsQueue` adds BullMQ delayed jobs keyed by job id. An `at` job gets three entries: `job.prewarm` at T-60s, `job.hot` at T-2s, and `job.schedule` at the stage start. The API-side `JobsDispatcher` consumes them and reuses `MintsService` for quotes and execution, because mint execution still lives in the API.
+- BullMQ reserves `:` in custom job ids, so all three delayed entries are keyed through the shared `schedulerJobKeys` helper as `job-<id>`, `job-<id>-prewarm`, and `job-<id>-hot`. A colon-separated fire id is rejected at enqueue time; that bug left jobs in `hot` until the sweeper expired them with `HOST_OFFLINE`.
 - `job.prewarm` builds a quote per wallet, stores the quote ids and expiry on the job, and emits a `job.prewarmed` event. Prewarm failures are recorded but never fail the job.
 - `job.hot` moves the job to `hot`, refreshes quotes that would expire before the stage start (falling back to the prewarmed quote when a refresh fails), and emits `job.hot`.
 - `job.schedule` fires at the stage start, reusing valid prewarmed quotes and rebuilding only expired ones before broadcasting.
