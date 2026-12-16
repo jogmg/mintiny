@@ -15,6 +15,7 @@ import { apiFetch } from '@/lib/api';
 import { sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
 import { resolveImportKey } from '@/lib/seed-phrase';
 import { wagmiConfig } from '@/lib/wagmi';
+import { ConfirmDialog } from './confirm-dialog';
 
 interface NonceResponse {
   nonce: string;
@@ -48,9 +49,19 @@ interface MeResponse {
 
 type WalletTab = 'manage' | 'create' | 'import';
 
+type PendingConfirmation =
+  | { kind: 'rotate'; wallet: WalletSummary }
+  | { kind: 'delete'; wallet: WalletSummary };
+
 function shortAddress(address: string): string {
   if (address.length <= 10) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function walletDisplayName(wallet: WalletSummary): string {
+  return wallet.label
+    ? `${wallet.label} (${shortAddress(wallet.address)})`
+    : shortAddress(wallet.address);
 }
 
 function errorMessage(cause: unknown): string {
@@ -112,6 +123,7 @@ export function WalletPanel() {
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [rotatingId, setRotatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [editScope, setEditScope] = useState('');
@@ -367,14 +379,6 @@ export function WalletPanel() {
   }
 
   async function rotateVaultWallet(wallet: WalletSummary) {
-    if (
-      !window.confirm(
-        `Rotate the encryption key for ${shortAddress(wallet.address)}? The key itself does not change.`,
-      )
-    ) {
-      return;
-    }
-
     setRotatingId(wallet.id);
     setError(null);
     setNotice(null);
@@ -427,16 +431,7 @@ export function WalletPanel() {
   }
 
   async function deleteVaultWallet(wallet: WalletSummary) {
-    const name = wallet.label
-      ? `${wallet.label} (${shortAddress(wallet.address)})`
-      : shortAddress(wallet.address);
-    if (
-      !window.confirm(
-        `Delete ${name} from your vault? Export the private key first if you still need it. Any scheduled jobs using this wallet may fail. This cannot be undone.`,
-      )
-    ) {
-      return;
-    }
+    const name = walletDisplayName(wallet);
 
     setDeletingId(wallet.id);
     setError(null);
@@ -451,6 +446,23 @@ export function WalletPanel() {
       setError(errorMessage(cause));
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  function requestConfirmation(action: PendingConfirmation) {
+    setError(null);
+    setNotice(null);
+    setConfirmation(action);
+  }
+
+  function confirmPendingAction() {
+    const pending = confirmation;
+    if (!pending) return;
+    setConfirmation(null);
+    if (pending.kind === 'rotate') {
+      void rotateVaultWallet(pending.wallet);
+    } else {
+      void deleteVaultWallet(pending.wallet);
     }
   }
 
@@ -737,7 +749,7 @@ export function WalletPanel() {
                                 type="button"
                                 className="btn btn-ghost text-xs"
                                 disabled={busy || walletActionBusy}
-                                onClick={() => void rotateVaultWallet(wallet)}
+                                onClick={() => requestConfirmation({ kind: 'rotate', wallet })}
                               >
                                 {rotatingId === wallet.id ? 'Rotating…' : 'Rotate'}
                               </button>
@@ -745,7 +757,7 @@ export function WalletPanel() {
                                 type="button"
                                 className="btn btn-ghost text-danger text-xs"
                                 disabled={busy || walletActionBusy}
-                                onClick={() => void deleteVaultWallet(wallet)}
+                                onClick={() => requestConfirmation({ kind: 'delete', wallet })}
                               >
                                 {deletingId === wallet.id ? 'Deleting…' : 'Delete'}
                               </button>
@@ -1042,6 +1054,22 @@ export function WalletPanel() {
           SameSite=Lax.
         </p>
       </div>
+
+      <ConfirmDialog
+        open={confirmation !== null}
+        title={confirmation?.kind === 'delete' ? 'Delete vault wallet?' : 'Rotate encryption key?'}
+        description={
+          confirmation?.kind === 'delete'
+            ? `Delete ${walletDisplayName(confirmation.wallet)} from your vault? Export the private key first if you still need it. Any scheduled jobs using this wallet may fail. This cannot be undone.`
+            : confirmation
+              ? `Mintiny will re-encrypt the stored key for ${shortAddress(confirmation.wallet.address)}. The wallet address and private key do not change.`
+              : ''
+        }
+        confirmLabel={confirmation?.kind === 'delete' ? 'Delete wallet' : 'Rotate key'}
+        tone={confirmation?.kind === 'delete' ? 'danger' : 'default'}
+        onConfirm={confirmPendingAction}
+        onCancel={() => setConfirmation(null)}
+      />
     </div>
   );
 }
