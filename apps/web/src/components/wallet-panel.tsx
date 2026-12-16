@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { CHAINS } from '@mintiny/chains';
 import { SiweMessage } from 'siwe';
 import {
   ConnectorAlreadyConnectedError,
@@ -28,8 +29,14 @@ interface WalletSummary {
   address: string;
   label?: string;
   custody?: string;
+  chainScope?: string[];
+  ephemeral?: boolean;
   burnAfterMint?: boolean;
+  keyVersion?: number;
   ephemeralExpiresAt?: string;
+  lastUsedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 interface MeResponse {
@@ -39,7 +46,10 @@ interface MeResponse {
   session?: { address: string };
 }
 
+type WalletTab = 'manage' | 'create' | 'import';
+
 function shortAddress(address: string): string {
+  if (address.length <= 10) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
@@ -49,18 +59,64 @@ function errorMessage(cause: unknown): string {
   return code ? `${cause.message} (${code})` : cause.message;
 }
 
+function isVaultWallet(wallet: WalletSummary): boolean {
+  return wallet.custody === 'generated' || wallet.custody === 'imported';
+}
+
+function custodyLabel(custody?: string): string {
+  if (custody === 'generated') return 'Generated';
+  if (custody === 'imported') return 'Imported';
+  if (!custody) return 'Vault';
+  return custody.charAt(0).toUpperCase() + custody.slice(1);
+}
+
+function chainLabel(key: string): string {
+  const chain = (CHAINS as Record<string, { name?: string }>)[key];
+  return chain?.name ?? key;
+}
+
+function parseChainScope(raw: string): string[] {
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const key = part.trim().toLowerCase();
+    if (key) seen.add(key);
+  }
+  return Array.from(seen);
+}
+
+function formatUtc(iso: string): string {
+  return `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+}
+
 export function WalletPanel() {
   const [mounted, setMounted] = useState(false);
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'signing' | 'vault' | 'import'>('idle');
+  const [loading, setLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [tab, setTab] = useState<WalletTab>('manage');
   const [error, setError] = useState<string | null>(null);
-  const [vaultLabel, setVaultLabel] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [createLabel, setCreateLabel] = useState('');
+  const [createScope, setCreateScope] = useState('');
+  const [createBurnAfterMint, setCreateBurnAfterMint] = useState(false);
+  const [creating, setCreating] = useState(false);
+
   const [importKey, setImportKey] = useState('');
-  const [burnAfterMint, setBurnAfterMint] = useState(false);
-  const [deleteImmediately, setDeleteImmediately] = useState(false);
+  const [importLabel, setImportLabel] = useState('');
+  const [importScope, setImportScope] = useState('');
+  const [importBurnAfterMint, setImportBurnAfterMint] = useState(false);
+  const [importDeleteImmediately, setImportDeleteImmediately] = useState(false);
+  const [importing, setImporting] = useState(false);
+
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [rotatingId, setRotatingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editScope, setEditScope] = useState('');
+  const [editBurnAfterMint, setEditBurnAfterMint] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
@@ -71,17 +127,22 @@ export function WalletPanel() {
   const sessionAddress = me?.session?.address?.toLowerCase() ?? null;
   const connectedAddress = address?.toLowerCase() ?? null;
   const matchesSession = Boolean(me && sessionAddress && sessionAddress === connectedAddress);
+  const vaultWallets = (me?.wallets ?? []).filter(isVaultWallet);
 
-  const loadMe = useCallback(async () => {
-    setStatus('loading');
+  const loadMe = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const response = await apiFetch<MeResponse>('/v1/auth/me');
       setMe(response);
       setError(null);
-    } catch {
-      setMe(null);
+    } catch (cause) {
+      if (silent) {
+        setError(errorMessage(cause));
+      } else {
+        setMe(null);
+      }
     } finally {
-      setStatus('idle');
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -134,8 +195,9 @@ export function WalletPanel() {
 
   async function signIn() {
     if (!address) return;
-    setStatus('signing');
+    setSigningIn(true);
     setError(null);
+    setNotice(null);
 
     try {
       const nonce = await apiFetch<NonceResponse>('/v1/auth/nonce', {
@@ -165,11 +227,14 @@ export function WalletPanel() {
       await loadMe();
     } catch (cause) {
       setError(errorMessage(cause));
-      setStatus('idle');
+    } finally {
+      setSigningIn(false);
     }
   }
 
   async function signOut() {
+    setError(null);
+    setNotice(null);
     try {
       if (me) {
         await apiFetch('/v1/auth/logout', { method: 'POST' });
@@ -178,36 +243,49 @@ export function WalletPanel() {
       // Clearing local state still signs this browser out.
     } finally {
       setMe(null);
-      setError(null);
+      setEditingId(null);
+      setTab('manage');
       await hardDisconnect();
     }
   }
 
-  async function generateVaultWallet() {
-    setStatus('vault');
+  async function createVaultWallet() {
+    setCreating(true);
     setError(null);
+    setNotice(null);
     try {
-      await apiFetch('/v1/wallets', {
+      const label = createLabel.trim();
+      const response = await apiFetch<{ wallets: WalletSummary[] }>('/v1/wallets', {
         method: 'POST',
         body: JSON.stringify({
           count: 1,
-          ...(vaultLabel ? { label: vaultLabel } : {}),
-          chainScope: [],
-          burnAfterMint,
+          ...(label ? { label } : {}),
+          chainScope: parseChainScope(createScope),
+          burnAfterMint: createBurnAfterMint,
         }),
       });
-      setVaultLabel('');
-      await loadMe();
+      const created = response.wallets?.[0];
+      setCreateLabel('');
+      setCreateScope('');
+      setCreateBurnAfterMint(false);
+      setNotice(
+        created
+          ? `Created vault wallet ${shortAddress(created.address)}.`
+          : 'Created a new vault wallet.',
+      );
+      setTab('manage');
+      await loadMe(true);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
-      setStatus('idle');
+      setCreating(false);
     }
   }
 
   async function importVaultWallet() {
-    setStatus('vault');
+    setImporting(true);
     setError(null);
+    setNotice(null);
     try {
       const privateKey = await resolveImportKey(importKey);
       if (!privateKey) {
@@ -220,25 +298,31 @@ export function WalletPanel() {
         body: '{}',
       });
       const envelope = await sealPrivateKey(intent, privateKey);
+      const label = importLabel.trim();
 
       await apiFetch('/v1/wallets/import', {
         method: 'POST',
         body: JSON.stringify({
           token: intent.token,
           envelope,
-          ...(vaultLabel ? { label: vaultLabel } : {}),
-          chainScope: [],
-          burnAfterMint,
-          ...(burnAfterMint ? { ephemeral: !deleteImmediately } : {}),
+          ...(label ? { label } : {}),
+          chainScope: parseChainScope(importScope),
+          burnAfterMint: importBurnAfterMint,
+          ...(importBurnAfterMint ? { ephemeral: !importDeleteImmediately } : {}),
         }),
       });
       setImportKey('');
-      setVaultLabel('');
-      await loadMe();
+      setImportLabel('');
+      setImportScope('');
+      setImportBurnAfterMint(false);
+      setImportDeleteImmediately(false);
+      setNotice('Imported the wallet into your vault.');
+      setTab('manage');
+      await loadMe(true);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
-      setStatus('idle');
+      setImporting(false);
     }
   }
 
@@ -300,11 +384,73 @@ export function WalletPanel() {
         method: 'POST',
       });
       setNotice(`Rotated the encryption key for ${shortAddress(wallet.address)}.`);
-      await loadMe();
+      await loadMe(true);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setRotatingId(null);
+    }
+  }
+
+  function startEditing(wallet: WalletSummary) {
+    setEditingId(wallet.id);
+    setEditLabel(wallet.label ?? '');
+    setEditScope((wallet.chainScope ?? []).join(', '));
+    setEditBurnAfterMint(Boolean(wallet.burnAfterMint));
+    setError(null);
+    setNotice(null);
+  }
+
+  async function saveWalletEdit(wallet: WalletSummary) {
+    setSavingEdit(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const label = editLabel.trim();
+      await apiFetch(`/v1/wallets/${encodeURIComponent(wallet.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          label: label ? label : null,
+          chainScope: parseChainScope(editScope),
+          burnAfterMint: editBurnAfterMint,
+        }),
+      });
+      setEditingId(null);
+      setNotice(`Updated ${label || shortAddress(wallet.address)}.`);
+      await loadMe(true);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function deleteVaultWallet(wallet: WalletSummary) {
+    const name = wallet.label
+      ? `${wallet.label} (${shortAddress(wallet.address)})`
+      : shortAddress(wallet.address);
+    if (
+      !window.confirm(
+        `Delete ${name} from your vault? Export the private key first if you still need it. Any scheduled jobs using this wallet may fail. This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId(wallet.id);
+    setError(null);
+    setNotice(null);
+
+    try {
+      await apiFetch(`/v1/wallets/${encodeURIComponent(wallet.id)}`, { method: 'DELETE' });
+      if (editingId === wallet.id) setEditingId(null);
+      setNotice(`Deleted ${name}.`);
+      await loadMe(true);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -317,13 +463,24 @@ export function WalletPanel() {
     );
   }
 
+  const signingInBusy = signingIn || signing;
   const busy =
-    status === 'signing' ||
-    status === 'vault' ||
-    signing ||
+    signingInBusy ||
     disconnecting ||
+    creating ||
+    importing ||
+    savingEdit ||
     exportingId !== null ||
-    rotatingId !== null;
+    rotatingId !== null ||
+    deletingId !== null;
+
+  const displayName =
+    me?.user.displayName ??
+    (me?.wallets[0]?.address
+      ? shortAddress(me.wallets[0].address)
+      : sessionAddress
+        ? shortAddress(sessionAddress)
+        : 'Mintiny account');
 
   return (
     <div className="card p-6">
@@ -382,75 +539,21 @@ export function WalletPanel() {
           </div>
 
           {matchesSession && me ? (
-            <div className="space-y-3">
-              <div className="border-line rounded-xl border border-dashed px-4 py-3">
+            <div className="border-line flex items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3">
+              <div>
                 <p className="text-muted text-xs">Mintiny account</p>
-                <p className="mt-1 text-sm font-medium">
-                  {me.user.displayName ?? shortAddress(me.wallets[0]?.address ?? '')}
-                </p>
+                <p className="mt-1 text-sm font-medium">{displayName}</p>
                 <p className="text-muted mt-1 text-xs">
-                  {me.wallets.length} wallet{me.wallets.length === 1 ? '' : 's'}
+                  {vaultWallets.length} vault wallet{vaultWallets.length === 1 ? '' : 's'}
                 </p>
               </div>
-
-              <ul className="space-y-2">
-                {me.wallets.map((wallet) => {
-                  const vaultWallet =
-                    wallet.custody === 'generated' || wallet.custody === 'imported';
-
-                  return (
-                    <li
-                      key={wallet.id}
-                      className="border-line flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-mono text-xs">{shortAddress(wallet.address)}</p>
-                        <p className="text-muted mt-0.5 text-xs">
-                          {wallet.label ?? wallet.custody ?? 'wallet'}
-                          {vaultWallet ? ' · vault' : ''}
-                          {wallet.burnAfterMint ? ' · burns after mint' : ''}
-                        </p>
-                        {wallet.ephemeralExpiresAt ? (
-                          <p className="text-muted mt-0.5 text-xs">
-                            Auto-deletes after{' '}
-                            {wallet.ephemeralExpiresAt.slice(0, 16).replace('T', ' ')} UTC
-                          </p>
-                        ) : null}
-                      </div>
-                      {vaultWallet ? (
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            className="btn btn-ghost text-xs"
-                            disabled={busy}
-                            onClick={() => void exportVaultWallet(wallet)}
-                          >
-                            {exportingId === wallet.id ? 'Signing…' : 'Export'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost text-xs"
-                            disabled={busy}
-                            onClick={() => void rotateVaultWallet(wallet)}
-                          >
-                            {rotatingId === wallet.id ? 'Rotating…' : 'Rotate'}
-                          </button>
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {notice ? <p className="text-success text-sm">{notice}</p> : null}
-
               <button
                 type="button"
-                className="btn btn-secondary w-full"
+                className="btn btn-secondary shrink-0 text-xs"
                 disabled={busy}
                 onClick={() => void signOut()}
               >
-                Sign out
+                {disconnecting ? 'Signing out…' : 'Sign out'}
               </button>
             </div>
           ) : (
@@ -472,89 +575,367 @@ export function WalletPanel() {
               <button
                 type="button"
                 className="btn btn-primary w-full"
-                disabled={busy || status === 'loading'}
+                disabled={busy || loading}
                 onClick={() => void signIn()}
               >
-                {status === 'signing' || signing
-                  ? 'Waiting for signature…'
-                  : status === 'loading'
-                    ? 'Checking session…'
-                    : 'Sign in with Ethereum'}
+                {signingInBusy ? 'Waiting for signature…' : loading ? 'Checking session…' : 'Sign in with Ethereum'}
               </button>
             </div>
           )}
-
-          {error ? <p className="text-danger text-sm">{error}</p> : null}
         </div>
       )}
 
-      <div className="border-line mt-5 border-t pt-4 text-xs">
-        <p className="text-muted">
-          Session cookies are HttpOnly and host-only. In production they are Secure and
-          SameSite=Lax.
-        </p>
-      </div>
+      {error ? <p className="text-danger mt-4 text-sm">{error}</p> : null}
+      {notice ? <p className="text-success mt-4 text-sm">{notice}</p> : null}
 
-      {isConnected && me && (
+      {isConnected && me ? (
         <div className="mt-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <p className="text-muted text-xs font-semibold tracking-[0.16em] uppercase">
               Vault wallets
             </p>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={status !== 'idle' || busy}
-              onClick={() => void generateVaultWallet()}
-            >
-              {status === 'vault' ? 'Creating…' : 'New vault wallet'}
-            </button>
+            <span className="text-muted text-xs">
+              {vaultWallets.length} wallet{vaultWallets.length === 1 ? '' : 's'}
+            </span>
           </div>
 
-          <div className="rounded-xl border border-line">
-            <div className="flex flex-wrap gap-4 rounded-t-xl border-b border-line p-4">
-              <button
-                type="button"
-                className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
-                  status === 'idle'
-                    ? 'bg-surface-muted text-ink'
-                    : 'bg-primary text-primary-foreground'
-                }`}
-                disabled={status === 'vault' || busy}
-                onClick={() => setStatus('idle')}
+          <div className="border-line rounded-xl border">
+            <div className="border-line border-b p-3">
+              <div
+                className="bg-surface-muted grid grid-cols-3 gap-1 rounded-xl p-1"
+                role="tablist"
+                aria-label="Wallet management"
               >
-                Manage wallets
-              </button>
-              <button
-                type="button"
-                className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
-                  status === 'import'
-                    ? 'bg-surface-muted text-ink'
-                    : 'bg-primary text-primary-foreground'
-                }`}
-                disabled={status === 'vault' || busy}
-                onClick={() => setStatus('import')}
-              >
-                Import wallet
-              </button>
-            </div>
-
-            {status === 'vault' ? (
-              <div className="p-4">
-                <p className="text-muted text-sm">
-                  Your vault wallet is a new, secure wallet. It can only be accessed by you, and
-                  Mintiny cannot recover it.
-                </p>
                 <button
                   type="button"
-                  className="btn btn-secondary mt-4 w-full"
-                  disabled={busy}
-                  onClick={() => void signOut()}
+                  role="tab"
+                  aria-selected={tab === 'manage'}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                    tab === 'manage'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                  onClick={() => setTab('manage')}
                 >
-                  Sign out of vault
+                  Manage wallets
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'create'}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                    tab === 'create'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                  onClick={() => setTab('create')}
+                >
+                  New vault wallet
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'import'}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                    tab === 'import'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                  onClick={() => setTab('import')}
+                >
+                  Import wallet
                 </button>
               </div>
-            ) : status === 'import' ? (
+            </div>
+
+            {tab === 'manage' ? (
+              <div className="p-4">
+                {vaultWallets.length === 0 ? (
+                  <div className="border-line rounded-xl border border-dashed p-6 text-center">
+                    <p className="text-sm font-medium">No vault wallets yet</p>
+                    <p className="text-muted mt-1 text-xs">
+                      Vault wallets are encrypted server-held wallets used for scheduled jobs and
+                      mints.
+                    </p>
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-primary text-xs"
+                        disabled={busy}
+                        onClick={() => setTab('create')}
+                      >
+                        New vault wallet
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary text-xs"
+                        disabled={busy}
+                        onClick={() => setTab('import')}
+                      >
+                        Import wallet
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {vaultWallets.map((wallet) => {
+                      const editing = editingId === wallet.id;
+                      const chainScope = wallet.chainScope ?? [];
+                      const walletActionBusy =
+                        (exportingId !== null && exportingId !== wallet.id) ||
+                        (rotatingId !== null && rotatingId !== wallet.id) ||
+                        (deletingId !== null && deletingId !== wallet.id) ||
+                        (savingEdit && editingId !== wallet.id);
+
+                      return (
+                        <article key={wallet.id} className="border-line rounded-xl border p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm font-semibold">
+                                  {wallet.label ?? 'Unlabeled vault wallet'}
+                                </p>
+                                <span className="pill text-muted px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+                                  {custodyLabel(wallet.custody)}
+                                </span>
+                                {wallet.burnAfterMint ? (
+                                  <span className="pill text-warning px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+                                    Burns after mint
+                                  </span>
+                                ) : null}
+                                {wallet.ephemeralExpiresAt ? (
+                                  <span className="pill text-warning px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+                                    Auto-deletes soon
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p
+                                className="text-muted mt-1 font-mono text-xs break-all"
+                                title={wallet.address}
+                              >
+                                {wallet.address}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-1">
+                              <button
+                                type="button"
+                                className="btn btn-ghost text-xs"
+                                disabled={busy || walletActionBusy || editing}
+                                onClick={() => startEditing(wallet)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost text-xs"
+                                disabled={busy || walletActionBusy}
+                                onClick={() => void exportVaultWallet(wallet)}
+                              >
+                                {exportingId === wallet.id ? 'Signing…' : 'Export'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost text-xs"
+                                disabled={busy || walletActionBusy}
+                                onClick={() => void rotateVaultWallet(wallet)}
+                              >
+                                {rotatingId === wallet.id ? 'Rotating…' : 'Rotate'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost text-danger text-xs"
+                                disabled={busy || walletActionBusy}
+                                onClick={() => void deleteVaultWallet(wallet)}
+                              >
+                                {deletingId === wallet.id ? 'Deleting…' : 'Delete'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <dl className="text-muted mt-3 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+                            <div className="flex gap-2">
+                              <dt className="shrink-0 font-medium">Chains</dt>
+                              <dd className="text-ink">
+                                {chainScope.length === 0
+                                  ? 'All chains'
+                                  : chainScope.map(chainLabel).join(', ')}
+                              </dd>
+                            </div>
+                            <div className="flex gap-2">
+                              <dt className="shrink-0 font-medium">Key version</dt>
+                              <dd className="text-ink">{wallet.keyVersion ?? 1}</dd>
+                            </div>
+                            {wallet.ephemeralExpiresAt ? (
+                              <div className="flex gap-2">
+                                <dt className="shrink-0 font-medium">Auto-deletes</dt>
+                                <dd className="text-ink">
+                                  after {formatUtc(wallet.ephemeralExpiresAt)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {wallet.lastUsedAt ? (
+                              <div className="flex gap-2">
+                                <dt className="shrink-0 font-medium">Last used</dt>
+                                <dd className="text-ink">{formatUtc(wallet.lastUsedAt)}</dd>
+                              </div>
+                            ) : null}
+                            {wallet.createdAt ? (
+                              <div className="flex gap-2">
+                                <dt className="shrink-0 font-medium">Added</dt>
+                                <dd className="text-ink">{formatUtc(wallet.createdAt)}</dd>
+                              </div>
+                            ) : null}
+                          </dl>
+
+                          {editing ? (
+                            <div className="border-line mt-4 space-y-3 rounded-lg border border-dashed p-3">
+                              <div className="flex flex-col gap-1">
+                                <label
+                                  htmlFor={`edit-label-${wallet.id}`}
+                                  className="text-xs font-medium"
+                                >
+                                  Label
+                                </label>
+                                <input
+                                  id={`edit-label-${wallet.id}`}
+                                  className="input"
+                                  placeholder="Optional label"
+                                  value={editLabel}
+                                  onChange={(event) => setEditLabel(event.target.value)}
+                                />
+                              </div>
+                              <div className="flex flex-col gap-1">
+                                <label
+                                  htmlFor={`edit-scope-${wallet.id}`}
+                                  className="text-xs font-medium"
+                                >
+                                  Chain scope
+                                </label>
+                                <input
+                                  id={`edit-scope-${wallet.id}`}
+                                  className="input"
+                                  placeholder="All chains (or e.g. base, ethereum)"
+                                  value={editScope}
+                                  onChange={(event) => setEditScope(event.target.value)}
+                                />
+                                <p className="text-muted text-[11px]">
+                                  Comma-separated chain keys. Leave empty to allow every supported
+                                  chain.
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  id={`edit-burn-${wallet.id}`}
+                                  type="checkbox"
+                                  className="h-4 w-4"
+                                  checked={editBurnAfterMint}
+                                  onChange={(event) => setEditBurnAfterMint(event.target.checked)}
+                                />
+                                <label
+                                  htmlFor={`edit-burn-${wallet.id}`}
+                                  className="text-xs font-medium"
+                                >
+                                  Burn after mint
+                                </label>
+                              </div>
+                              {editBurnAfterMint ? (
+                                <p className="text-muted text-[11px]">
+                                  The wallet is removed from the vault after its next confirmed mint
+                                  {wallet.ephemeral ? ' (ephemeral keys get a 24-hour grace period).' : '.'}{' '}
+                                  Export the key first if you want to keep access.
+                                </p>
+                              ) : null}
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  className="btn btn-primary text-xs"
+                                  disabled={savingEdit}
+                                  onClick={() => void saveWalletEdit(wallet)}
+                                >
+                                  {savingEdit ? 'Saving…' : 'Save changes'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary text-xs"
+                                  disabled={savingEdit}
+                                  onClick={() => setEditingId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : tab === 'create' ? (
+              <div className="p-4">
+                <p className="text-muted text-sm">
+                  Create a new vault wallet for scheduled jobs and mints. Mintiny encrypts and holds
+                  the key; you can export it at any time.
+                </p>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <label htmlFor="create-label" className="text-sm font-medium">
+                    Label (optional)
+                  </label>
+                  <input
+                    id="create-label"
+                    className="input"
+                    placeholder="e.g. Main vault"
+                    value={createLabel}
+                    onChange={(event) => setCreateLabel(event.target.value)}
+                  />
+                </div>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <label htmlFor="create-scope" className="text-sm font-medium">
+                    Chain scope (optional)
+                  </label>
+                  <input
+                    id="create-scope"
+                    className="input"
+                    placeholder="All chains (or e.g. base, ethereum)"
+                    value={createScope}
+                    onChange={(event) => setCreateScope(event.target.value)}
+                  />
+                  <p className="text-muted text-xs">
+                    Comma-separated chain keys. Leave empty to allow every supported chain.
+                  </p>
+                </div>
+
+                <div className="mt-4 flex items-center gap-2">
+                  <input
+                    id="create-burn-after-mint"
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={createBurnAfterMint}
+                    onChange={(event) => setCreateBurnAfterMint(event.target.checked)}
+                  />
+                  <label htmlFor="create-burn-after-mint" className="text-sm font-medium">
+                    Burn after mint
+                  </label>
+                </div>
+                {createBurnAfterMint ? (
+                  <p className="text-muted mt-2 text-xs">
+                    Generated burn wallets are deleted immediately after their next confirmed mint.
+                    Export the key first if you want to keep access.
+                  </p>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="btn btn-primary mt-4 w-full"
+                  disabled={creating}
+                  onClick={() => void createVaultWallet()}
+                >
+                  {creating ? 'Creating…' : 'Create vault wallet'}
+                </button>
+              </div>
+            ) : (
               <div className="p-4">
                 <p className="text-muted text-sm">
                   Import an existing wallet to access its funds and Mintiny features.
@@ -572,39 +953,55 @@ export function WalletPanel() {
                   </label>
                   <textarea
                     id="import-key"
-                    className="textarea-bordered textarea h-20 resize-none"
+                    className="input h-20 resize-none"
                     placeholder="Enter your private key or 12–24 word seed phrase"
                     value={importKey}
-                    onChange={(e) => setImportKey(e.target.value)}
+                    onChange={(event) => setImportKey(event.target.value)}
                   />
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2">
-                  <label htmlFor="vault-label" className="text-sm font-medium">
+                  <label htmlFor="import-label" className="text-sm font-medium">
                     Label (optional)
                   </label>
                   <input
-                    id="vault-label"
-                    className="input-bordered input"
-                    placeholder="Enter a label for your wallet"
-                    value={vaultLabel}
-                    onChange={(e) => setVaultLabel(e.target.value)}
+                    id="import-label"
+                    className="input"
+                    placeholder="e.g. Main wallet"
+                    value={importLabel}
+                    onChange={(event) => setImportLabel(event.target.value)}
                   />
+                </div>
+
+                <div className="mt-4 flex flex-col gap-2">
+                  <label htmlFor="import-scope" className="text-sm font-medium">
+                    Chain scope (optional)
+                  </label>
+                  <input
+                    id="import-scope"
+                    className="input"
+                    placeholder="All chains (or e.g. base, ethereum)"
+                    value={importScope}
+                    onChange={(event) => setImportScope(event.target.value)}
+                  />
+                  <p className="text-muted text-xs">
+                    Comma-separated chain keys. Leave empty to allow every supported chain.
+                  </p>
                 </div>
 
                 <div className="mt-4 flex items-center gap-2">
                   <input
                     id="burn-after-mint"
                     type="checkbox"
-                    className="checkbox-primary checkbox"
-                    checked={burnAfterMint}
-                    onChange={(e) => setBurnAfterMint(e.target.checked)}
+                    className="h-4 w-4"
+                    checked={importBurnAfterMint}
+                    onChange={(event) => setImportBurnAfterMint(event.target.checked)}
                   />
                   <label htmlFor="burn-after-mint" className="text-sm font-medium">
                     Burn after mint
                   </label>
                 </div>
-                {burnAfterMint ? (
+                {importBurnAfterMint ? (
                   <>
                     <p className="text-muted mt-2 text-xs">
                       Export the key first if you want to keep access. Imported keys are kept for 24
@@ -614,9 +1011,9 @@ export function WalletPanel() {
                       <input
                         id="delete-immediately"
                         type="checkbox"
-                        className="checkbox-primary checkbox"
-                        checked={deleteImmediately}
-                        onChange={(e) => setDeleteImmediately(e.target.checked)}
+                        className="h-4 w-4"
+                        checked={importDeleteImmediately}
+                        onChange={(event) => setImportDeleteImmediately(event.target.checked)}
                       />
                       <label htmlFor="delete-immediately" className="text-sm font-medium">
                         Delete immediately after mint
@@ -628,16 +1025,23 @@ export function WalletPanel() {
                 <button
                   type="button"
                   className="btn btn-primary mt-4 w-full"
-                  disabled={busy}
+                  disabled={importing}
                   onClick={() => void importVaultWallet()}
                 >
-                  {busy ? 'Importing…' : 'Import wallet'}
+                  {importing ? 'Importing…' : 'Import wallet'}
                 </button>
               </div>
-            ) : null}
+            )}
           </div>
         </div>
-      )}
+      ) : null}
+
+      <div className="border-line mt-5 border-t pt-4 text-xs">
+        <p className="text-muted">
+          Session cookies are HttpOnly and host-only. In production they are Secure and
+          SameSite=Lax.
+        </p>
+      </div>
     </div>
   );
 }
