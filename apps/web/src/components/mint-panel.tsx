@@ -69,6 +69,7 @@ const chainIds: Record<string, number> = {
   bera: 80094,
   ink: 57073,
   robinhood: 4663,
+  arc: 5042,
 };
 
 export function MintPanel({

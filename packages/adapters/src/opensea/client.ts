@@ -99,6 +99,8 @@ const CHAIN_ALIASES: Record<string, string> = {
   ink: 'ink',
   robinhood: 'robinhood',
   'robinhood-chain': 'robinhood',
+  arc: 'arc',
+  'arc-mainnet': 'arc',
 };
 
 const CHAIN_IDS: Record<string, string> = {
@@ -113,6 +115,7 @@ const CHAIN_IDS: Record<string, string> = {
   '80094': 'bera',
   '57073': 'ink',
   '4663': 'robinhood',
+  '5042': 'arc',
 };
 
 const CONTRACT_RE = /0x[0-9a-fA-F]{40}/;

@@ -82,6 +82,18 @@ export const CHAINS = {
       default: { name: 'Robinhood Chain Blockscout', url: 'https://robinhoodchain.blockscout.com' },
     },
   }),
+  arc: defineChain({
+    id: 5042,
+    name: 'Arc',
+    nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
+    rpcUrls: {
+      default: {
+        http: ['https://rpc.mainnet.arc.io'],
+        webSocket: ['wss://rpc.mainnet.arc.io'],
+      },
+    },
+    blockExplorers: { default: { name: 'Arc Explorer', url: 'https://explorer.arc.io' } },
+  }),
 } satisfies Record<string, Chain>;
 
 export type ChainKey = keyof typeof CHAINS;
@@ -97,7 +109,8 @@ export type RpcEnvKey =
   | 'RPC_AVALANCHE'
   | 'RPC_BERA'
   | 'RPC_INK'
-  | 'RPC_ROBINHOOD';
+  | 'RPC_ROBINHOOD'
+  | 'RPC_ARC';
 
 export interface ChainDefinition {
   key: ChainKey;
@@ -184,6 +197,13 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     rpcEnvKey: 'RPC_ROBINHOOD',
     defaultRpcUrl: CHAINS.robinhood.rpcUrls.default.http[0] ?? '',
     explorerUrl: 'https://robinhoodchain.blockscout.com',
+  },
+  arc: {
+    key: 'arc',
+    chain: CHAINS.arc,
+    rpcEnvKey: 'RPC_ARC',
+    defaultRpcUrl: CHAINS.arc.rpcUrls.default.http[0] ?? '',
+    explorerUrl: 'https://explorer.arc.io',
   },
 };
 

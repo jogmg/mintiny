@@ -13,6 +13,7 @@ const chains = [
   CHAINS.bera,
   CHAINS.ink,
   CHAINS.robinhood,
+  CHAINS.arc,
 ] as const;
 
 export const wagmiConfig = createConfig({
@@ -31,6 +32,7 @@ export const wagmiConfig = createConfig({
     [CHAINS.bera.id]: http(),
     [CHAINS.ink.id]: http(),
     [CHAINS.robinhood.id]: http(),
+    [CHAINS.arc.id]: http(),
   },
 });
 

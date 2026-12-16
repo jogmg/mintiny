@@ -10,7 +10,7 @@ Mintiny is a multi-tenant NFT minting platform with three surfaces (web, Discord
 
 **Primary platforms in v1:** OpenSea Drops (OS2), Seadrop v1/v2, Scatter.art, Manifold claims, Zora, and generic ERC-721/1155 contracts.
 
-**Primary chains in v1:** Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink. Chain registry is config-driven so more can be added without code changes.
+**Primary chains in v1:** Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain, Arc. Chain registry is config-driven so more can be added without code changes.
 
 ---
 

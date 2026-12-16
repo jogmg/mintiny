@@ -79,6 +79,7 @@ function asChain(value: unknown): string | undefined {
     bera: 'bera',
     berachain: 'bera',
     ink: 'ink',
+    arc: 'arc',
   };
   return aliases[value.toLowerCase()] ?? undefined;
 }

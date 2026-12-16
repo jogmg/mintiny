@@ -4,7 +4,7 @@
 
 Read after `03-ARCHITECTURE.md`, `04-MINT-ENGINE.md`, `05-WALLETS-AND-SECURITY.md`, and `10-HOSTING-AND-URLS.md`.
 
-> **Status (2026-12-13):** ✅ Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete. ◐ Phases 2–4 are partial. Implemented: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), parsing, OpenSea/SeaDrop/Scatter/Manifold/Zora/generic resolution, OS2 timelines, caching, adapter health, drop page/countdown/share, SeaDrop/Scatter/OpenSea-SIWE eligibility with bulk checks, SeaDrop + generic quotes/execution (simulation, gas/fee ceiling, price protection, vault and external-browser signing, receipts), `buildMint` for OpenSea on-chain delegation, Scatter, Manifold, and Zora, quote-time ERC-20 approval simulation + exact-amount approve-then-mint execution (external wallets approve before submitting), server-derived SeaDrop/OpenSea allowlist `PlatformSession`, vault generate/import, local/AWS/GCP KMS, fresh-SIWE key export with one-time no-store links, versioned key rotation, and the Instabox deploy pipeline. **Phase 4 so far:** persisted jobs with atomic `eventSeq` event appends and validated transitions, `POST/GET /v1/jobs` plus cancel/retry, BullMQ `job.schedule` delayed enqueue, an atomic job claim/leader lock, an API-side dispatcher that reuses the mint engine, at-mode T-60s prewarm and T-2s hot phases, open-mode (`watch`) polling with probe-then-fan-out and a watch-window deadline, a worker `SchedulerSweeper` that restores the phases and expires host-offline jobs with `HOST_OFFLINE`, live `job.updated` WebSocket frames with `Last-Event-ID` resume, in-app notifications with per-user read state, and the jobs/notifications web UI. **Outstanding:** non-in-app notification channels, the authenticated OpenSea server-built mint, authenticated Scatter sessions, Discord/Telegram commands (Phases 5-6), rate limits, and mainnet smoke tests. OpenSea signed/GTD UI parity is blocked on an entitled account. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
+> **Status (2026-12-13):** ✅ Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete. ◐ Phases 2–4 are partial. Implemented: SIWE auth, cloud MongoDB/Redis, the 12-chain registry (including Robinhood Chain, added 2026-12-08, and Arc, added 2026-12-16), parsing, OpenSea/SeaDrop/Scatter/Manifold/Zora/generic resolution, OS2 timelines, caching, adapter health, drop page/countdown/share, SeaDrop/Scatter/OpenSea-SIWE eligibility with bulk checks, SeaDrop + generic quotes/execution (simulation, gas/fee ceiling, price protection, vault and external-browser signing, receipts), `buildMint` for OpenSea on-chain delegation, Scatter, Manifold, and Zora, quote-time ERC-20 approval simulation + exact-amount approve-then-mint execution (external wallets approve before submitting), server-derived SeaDrop/OpenSea allowlist `PlatformSession`, vault generate/import, local/AWS/GCP KMS, fresh-SIWE key export with one-time no-store links, versioned key rotation, and the Instabox deploy pipeline. **Phase 4 so far:** persisted jobs with atomic `eventSeq` event appends and validated transitions, `POST/GET /v1/jobs` plus cancel/retry, BullMQ `job.schedule` delayed enqueue, an atomic job claim/leader lock, an API-side dispatcher that reuses the mint engine, at-mode T-60s prewarm and T-2s hot phases, open-mode (`watch`) polling with probe-then-fan-out and a watch-window deadline, a worker `SchedulerSweeper` that restores the phases and expires host-offline jobs with `HOST_OFFLINE`, live `job.updated` WebSocket frames with `Last-Event-ID` resume, in-app notifications with per-user read state, and the jobs/notifications web UI. **Outstanding:** non-in-app notification channels, the authenticated OpenSea server-built mint, authenticated Scatter sessions, Discord/Telegram commands (Phases 5-6), rate limits, and mainnet smoke tests. OpenSea signed/GTD UI parity is blocked on an entitled account. See [`08-ROADMAP.md`](08-ROADMAP.md#0-status-at-a-glance) and [`11-CI-CD.md`](11-CI-CD.md).
 >
 > Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -162,7 +162,7 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs | ✅ Done |
 | F-06 | Web shell | `apps/web` | Layout, theme, landing page | ✅ Done (`/` and `/connect` return 200) |
 | F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
-| F-08 | Chain registry | `packages/chains/src/registry.ts` | 11 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
+| F-08 | Chain registry | `packages/chains/src/registry.ts` | 12 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
 | F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
 | F-10 | Public origin | `infra/caddy`, `infra/docker/Dockerfile`, `infra/docker/docker-compose.prod.yml`, `infra/scripts/deploy.sh`, `.github/workflows/deploy.yml` | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ✅ Done (Caddy, Compose, deploy script, and GitHub Actions workflow live; first deploy and manual dispatch both verified) |
 
@@ -308,6 +308,7 @@ RPC_AVALANCHE=
 RPC_BERA=
 RPC_INK=
 RPC_ROBINHOOD=
+RPC_ARC=
 RPC_TIMEOUT_MS=15000
 
 # ── Platforms ────────────────────────────────────────
@@ -352,7 +353,7 @@ FEATURE_POWER_MODE=false
 
 Rules:
 - `.env.example` is committed; `.env` is gitignored.
-- Arc is not registered yet; `RPC_ARC` is accepted by the env schema for a future USDC-gas chain but is not in the chain registry.
+- Arc is registered as `arc` (5042) with 18-decimal USDC native gas; `RPC_ARC` overrides its default RPC (`https://rpc.mainnet.arc.io`).
 - Production secrets come from the platform secret manager, never `.env` files in images.
 - Boot validates with zod and refuses insecure defaults in production (e.g., `MASTER_KEY` missing, weak JWT secret).
 - `NEXT_PUBLIC_*` vars are limited to non-secret values (API URL, chain IDs, WalletConnect project ID).

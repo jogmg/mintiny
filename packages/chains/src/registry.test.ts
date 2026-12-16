@@ -2,9 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { CHAIN_KEYS, CHAIN_REGISTRY, explorerTxUrl, isChainKey, resolveRpcUrl } from './registry';
 
 describe('chain registry', () => {
-  it('registers eleven chains', () => {
-    expect(CHAIN_KEYS).toHaveLength(11);
+  it('registers twelve chains', () => {
+    expect(CHAIN_KEYS).toHaveLength(12);
     expect(CHAINS_HAS('base')).toBe(true);
+    expect(CHAINS_HAS('arc')).toBe(true);
+  });
+
+  it('registers Arc with 18-decimal USDC as its native gas token', () => {
+    const arc = CHAIN_REGISTRY.arc;
+    expect(arc.chain.id).toBe(5042);
+    expect(arc.chain.nativeCurrency).toMatchObject({ symbol: 'USDC', decimals: 18 });
+    expect(arc.defaultRpcUrl).toBe('https://rpc.mainnet.arc.io');
+    expect(explorerTxUrl('arc', '0xabc')).toBe('https://explorer.arc.io/tx/0xabc');
   });
 
   it('gives every chain an RPC default and an explorer', () => {

@@ -6,7 +6,7 @@
 
 ## 0. Status at a glance
 
-_Last updated: 2026-12-08._
+_Last updated: 2026-12-16._
 
 Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
@@ -28,7 +28,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 
 **Implemented**
 - **Foundations:** monorepo/CI, env validation, cloud MongoDB models + migrations, Redis/BullMQ ping, SIWE auth, health/RPC/adapter checks, single-origin Instabox deploy.
-- **Chains:** 11 registered (Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain). Robinhood Chain (`4663`) added 2026-12-08.
+- **Chains:** 12 registered (Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain, Arc). Robinhood Chain (`4663`) added 2026-12-08; Arc (`5042`, USDC gas) added 2026-12-16.
 - **Resolution:** OpenSea REST v2 + HTML fallback + OS2 timeline, SeaDrop reads, Scatter/Manifold/Zora resolution, generic probes, normalized stages, MongoDB/Redis caching, degrade labels, drop page, countdown, OG/share card.
 - **Eligibility:** SeaDrop Merkle allowlist, Scatter invite lists, OpenSea SIWE session + authenticated eligibility, 60-second cache, 50-wallet bulk + NDJSON progress, eligibility UI. SeaDrop/Scatter verified; OpenSea UI parity still needs an entitled account.
 - **Mint engine:** `buildMint` for SeaDrop public/allowlist, generic contracts, OpenSea on-chain delegation, Scatter server payloads/`erc20s[]`, Manifold claims, and Zora fixed-price 1155 collects; quote-time ERC-20 approval simulation + exact-amount approve-then-mint execution (external wallets approve before submitting), server-derived SeaDrop/OpenSea allowlist `PlatformSession` (5-minute cache); simulation gate, gas presets/fee ceiling, price protection, single-use quotes, vault and external-browser signing, bounded fan-out, receipts/recovery, burn-after-mint.
@@ -47,7 +47,6 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 | Rate limits/abuse controls | ◐ Partial | No product quotas for now (plans deferred); no global API/worker rate limiting yet. |
 | Mainnet smoke tests | ⬜ Not started | Needs funded wallets and RPC endpoints; no testnet/fork E2E yet. |
 | OpenSea signed/GTD parity | ◐ Partial | Implementation done; five-drop UI comparison blocked on an entitled account. |
-| Arc chain | ⬜ Not registered | `RPC_ARC` is accepted by the env schema but Arc is not in the registry. |
 | Observability end-to-end | ◐ Partial | Sentry/OTel wiring exists; trace-to-worker not verified. |
 
 ---
@@ -76,7 +75,7 @@ Legend: ✅ done · ◐ partial / scaffolded · ⬜ not started.
 - [x] API skeleton with `/health`, error envelope, request IDs, Pino logging.
 - [x] Next.js app shell + design tokens (light/dark).
 - [x] SIWE auth end-to-end (nonce → verify → JWT → `/auth/me`), with domain-bound nonce and secure cookies.
-- [x] Chain registry (11 chains) with RPC health checks.
+- [x] Chain registry (12 chains) with RPC health checks.
 - [x] Sentry + OpenTelemetry wiring.
 - [x] Instabox deploy pipeline: unified multi-target Dockerfile, production Compose with healthchecks, Caddy single-origin routing, `infra/scripts/deploy.sh`, and a GitHub Actions `deploy` workflow that runs after CI on `main`. See [`11-CI-CD.md`](11-CI-CD.md).
 - [x] Provision the Instabox machine, publish port `8090`, add the production `.env` and `INSTABOX_API_KEY`, and run the first deploy. *(Live on the shared `agent-browser-1` machine at `https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech`; the existing agent-treasury stack keeps port `8080`. The deploy workflow has run successfully from GitHub Actions.)*

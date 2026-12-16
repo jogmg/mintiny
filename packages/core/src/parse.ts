@@ -16,6 +16,7 @@ export const PARSED_CHAIN_KEYS = [
   'bera',
   'ink',
   'robinhood',
+  'arc',
 ] as const;
 
 export type ParsedChain = (typeof PARSED_CHAIN_KEYS)[number];
@@ -63,6 +64,8 @@ const CHAIN_ALIASES: Record<string, ParsedChain> = {
   ink: 'ink',
   robinhood: 'robinhood',
   'robinhood-chain': 'robinhood',
+  arc: 'arc',
+  'arc-mainnet': 'arc',
 };
 
 const FILLER_TOKENS = new Set([

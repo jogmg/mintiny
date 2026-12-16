@@ -7,6 +7,7 @@ describe('normalize', () => {
     expect(nativeCurrency('polygon').symbol).toBe('POL');
     expect(nativeCurrency('bsc').symbol).toBe('BNB');
     expect(nativeCurrency('avalanche').symbol).toBe('AVAX');
+    expect(nativeCurrency('arc')).toEqual({ symbol: 'USDC', decimals: 18 });
     expect(nativeCurrency('unknown').symbol).toBe('ETH');
   });
 

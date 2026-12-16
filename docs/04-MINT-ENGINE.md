@@ -426,7 +426,7 @@ function gasPreset(name: "calm" | "standard" | "fast" | "aggressive") {
 - Legacy chains: `gasPrice` with buffer.
 - `estimateGas` failure is a hard stop (likely revert).
 - Per-job `max_fee_per_gas` ceiling; per-user default.
-- Arc-style chains: native gas in USDC with 18 decimals — use chain config, never assume ETH.
+- Arc uses USDC as its native gas token with 18 decimals (not 6) and enforces a 20 gwei `maxFeePerGas` floor; always use chain config, never assume ETH.
 - Show both estimated and max cost before confirmation.
 
 ### 6.3.1 Execution failures
@@ -624,10 +624,11 @@ Config-driven registry (`packages/chains/src/registry.ts`):
 | Berachain | `bera` | 80094 | BERA | |
 | Ink | `ink` | 57073 | ETH | |
 | Robinhood Chain | `robinhood` | 4663 | ETH | OpenSea-supported L2; added 2026-12-08 |
+| Arc | `arc` | 5042 | USDC (18 decimals) | Circle L1; native USDC gas; added 2026-12-16 |
 
 Each entry: `id`, `name`, `rpcUrls[]`, `explorer`, `nativeCurrency {symbol, decimals}`, `blockTimeMs`, `supportsEip1559`, `confirmations`.
 
-Arc-style USDC-gas chains are not registered yet. `RPC_ARC` is accepted by the env schema for a future addition, but `arc` is not in the chain registry.
+Arc is registered as `arc` (chain ID 5042) with 18-decimal USDC as its native gas token. `RPC_ARC` overrides its default RPC (`https://rpc.mainnet.arc.io`).
 
 RPC strategy:
 - Primary + fallback per chain; health-scored.

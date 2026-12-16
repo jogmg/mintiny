@@ -27,11 +27,13 @@ describe('formatNativeAmount', () => {
 
   it('renders zero without a decimal point', () => {
     expect(formatNativeAmount(0n, 'base')).toBe('0 ETH');
+    expect(formatNativeAmount(1_000_000_000_000_000_000n, 'arc')).toBe('1 USDC');
   });
 });
 
 describe('nativeCurrencyFor', () => {
   it('exposes the chain native currency metadata', () => {
     expect(nativeCurrencyFor('base')).toEqual({ symbol: 'ETH', decimals: 18 });
+    expect(nativeCurrencyFor('arc')).toEqual({ symbol: 'USDC', decimals: 18 });
   });
 });

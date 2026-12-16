@@ -4,7 +4,7 @@
 
 **Status:** Phase 0 (foundations) and Phase 1 (resolution & drop detail) are complete; Phase 2 (eligibility) and Phase 3 (mint engine) are partial. **Live:** [https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech](https://8090-agqvtg5gwokf3k7e5easq4hd5e.instabox.tech) on the shared `agent-browser-1` machine; the existing agent-treasury stack keeps port `8080`. The deployed origin serves the web app, API, secure cookies, and an authenticated `/ws` gateway; every push to `main` deploys after CI.
 
-Implemented today: SIWE auth, cloud MongoDB/Redis, the 11-chain registry (including Robinhood Chain, added 2026-12-08), the input/time parsers, OpenSea REST v2/HTML resolution plus the OpenSea OS2 timeline, SeaDrop/Scatter/Manifold/Zora/generic resolution, MongoDB/Redis caching, adapter health checks, the shareable drop page with countdown, SeaDrop/Scatter/OpenSea-SIWE eligibility with 50-wallet NDJSON bulk checks, quotes and execution for **SeaDrop and generic contracts** (simulation, gas/fee ceilings, price protection, vault and external-browser signing, receipts), local/AWS/GCP KMS for generated and imported wallets, and **vault key export/rotation** with fresh SIWE step-up, one-time no-store reveal links, and audit events.
+Implemented today: SIWE auth, cloud MongoDB/Redis, the 12-chain registry (including Robinhood Chain, added 2026-12-08, and Arc, added 2026-12-16), the input/time parsers, OpenSea REST v2/HTML resolution plus the OpenSea OS2 timeline, SeaDrop/Scatter/Manifold/Zora/generic resolution, MongoDB/Redis caching, adapter health checks, the shareable drop page with countdown, SeaDrop/Scatter/OpenSea-SIWE eligibility with 50-wallet NDJSON bulk checks, quotes and execution for **SeaDrop and generic contracts** (simulation, gas/fee ceilings, price protection, vault and external-browser signing, receipts), local/AWS/GCP KMS for generated and imported wallets, and **vault key export/rotation** with fresh SIWE step-up, one-time no-store reveal links, and audit events.
 
 Outstanding: `buildMint` for **OpenSea Drops, Scatter, Manifold, and Zora** (these resolve but cannot be quoted/minted yet), durable scheduling (Phase 4), Discord/Telegram commands, rate limits/abuse controls, and Phase 3 mainnet smoke tests. OpenSea signed/GTD eligibility parity is blocked on an entitled OpenSea account. See [`docs/08-ROADMAP.md`](docs/08-ROADMAP.md#0-status-at-a-glance) and [`docs/09-IMPLEMENTATION-PLAN.md`](docs/09-IMPLEMENTATION-PLAN.md#4-work-breakdown-structure).
 
@@ -38,7 +38,7 @@ All three surfaces read and write the **same account, the same wallets, and the 
 | **Protection** | Price auto-lock and per-unit/total caps to stop bait-and-switch price raises. Balance/gas/eligibility preflight before a job is accepted. |
 | **Wallets** | Generate vault wallets, import existing keys through a secure web flow, export at any time, multi-wallet fan-out, balance overview, optional disperse/collect. |
 | **Operations** | Job timeline, per-wallet receipts with explorer links, retries with backoff, cancellation, notifications on every terminal state. |
-| **Multi-chain** | Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain, plus a config-driven chain registry. |
+| **Multi-chain** | Ethereum, Base, Polygon, Arbitrum, Optimism, Zora, BSC, Avalanche, Berachain, Ink, Robinhood Chain, Arc, plus a config-driven chain registry. |
 
 ---
 

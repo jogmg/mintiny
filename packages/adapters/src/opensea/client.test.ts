@@ -213,6 +213,9 @@ describe('OpenSeaClient', () => {
     expect(normalizeOpenSeaChain('robinhood')).toBe('robinhood');
     expect(normalizeOpenSeaChain('robinhood-chain')).toBe('robinhood');
     expect(normalizeOpenSeaChain('4663')).toBe('robinhood');
+    expect(normalizeOpenSeaChain('arc')).toBe('arc');
+    expect(normalizeOpenSeaChain('arc-mainnet')).toBe('arc');
+    expect(normalizeOpenSeaChain('5042')).toBe('arc');
     expect(normalizeOpenSeaChain(undefined)).toBeUndefined();
   });
 });

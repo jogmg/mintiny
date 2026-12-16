@@ -18,6 +18,7 @@ const NATIVE_CURRENCIES: Record<string, StageCurrency> = {
   avalanche: { symbol: 'AVAX', decimals: 18 },
   polygon: { symbol: 'POL', decimals: 18 },
   robinhood: { symbol: 'ETH', decimals: 18 },
+  arc: { symbol: 'USDC', decimals: 18 },
 };
 
 export function nativeCurrency(chain: string): StageCurrency {

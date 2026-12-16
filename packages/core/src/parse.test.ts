@@ -105,6 +105,8 @@ describe('parseTarget', () => {
     expect(parseTarget(`${CONTRACT} matic`).chain).toBe('polygon');
     expect(parseTarget(`${CONTRACT} robinhood`).chain).toBe('robinhood');
     expect(parseTarget(`${CONTRACT} on robinhood-chain`).chain).toBe('robinhood');
+    expect(parseTarget(`${CONTRACT} arc`).chain).toBe('arc');
+    expect(parseTarget(`${CONTRACT} on arc-mainnet`).chain).toBe('arc');
   });
 
   it('treats a trailing asset path segment as a tokenId, never quantity', () => {
