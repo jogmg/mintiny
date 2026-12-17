@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
+import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { formatWhen, type NotificationView } from '@/lib/jobs';
 import { useRealtimeEvents } from '@/lib/use-realtime';
@@ -68,102 +69,111 @@ export default function NotificationsPage() {
     <main className="min-h-screen">
       <SiteHeader />
 
-      <div className="mx-auto w-full max-w-3xl px-6 py-12 sm:py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <Link className="text-muted hover:text-ink text-sm" href="/app/jobs">
-              ← Scheduled mints
-            </Link>
-            <p className="text-brand mt-6 text-xs font-semibold tracking-[0.18em] uppercase">
-              In-app
-            </p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">Notifications</h1>
-            <p className="text-muted mt-3 text-sm">
-              {unread > 0 ? `${unread} unread` : 'You are all caught up'} · updates arrive live over
-              the authenticated WebSocket.
-            </p>
-          </div>
-          {unread > 0 ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy !== null}
-              onClick={() => void markAllRead()}
-            >
-              {busy === 'all' ? 'Marking…' : 'Mark all read'}
-            </button>
-          ) : null}
-        </div>
+      <AppShell narrow>
+        <PageHeader
+          back={{ href: '/app/jobs', label: 'Scheduled mints' }}
+          eyebrow="In-app"
+          title="Notifications"
+          description={
+            <>
+              {unread > 0 ? `${unread} unread` : 'You are all caught up'} · updates arrive live
+              over the authenticated WebSocket.
+            </>
+          }
+          actions={
+            unread > 0 ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy !== null}
+                onClick={() => void markAllRead()}
+              >
+                {busy === 'all' ? 'Marking…' : 'Mark all read'}
+              </button>
+            ) : undefined
+          }
+        />
 
         {error ? (
-          <div className="mt-6 rounded-lg bg-danger/10 p-4 text-sm text-danger">{error}</div>
+          <Note tone="danger" role="alert" className="mt-5">
+            {error}
+          </Note>
         ) : null}
 
         {notifications === null && !error ? (
-          <div className="mt-8 space-y-3">
+          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading notifications">
             {[0, 1, 2].map((key) => (
-              <div key={key} className="card h-20 animate-pulse p-5" />
+              <div key={key} className="skeleton h-[84px] w-full" />
             ))}
           </div>
         ) : null}
 
         {notifications && notifications.length === 0 ? (
-          <div className="card mt-8 p-8 text-center">
-            <p className="text-lg font-semibold">Nothing here yet</p>
-            <p className="text-muted mt-2 text-sm">
+          <Window title="Notification feed" meta="0 UNREAD" className="mt-6">
+            <EmptyState title="Nothing here yet">
               Scheduling a mint, a confirmed execution, and an expiry all show up here.
-            </p>
-          </div>
+            </EmptyState>
+          </Window>
         ) : null}
 
-        <ul className="mt-8 space-y-3">
+        <ul className="m-0 mt-6 grid list-none gap-3 p-0">
           {(notifications ?? []).map((notification) => {
             const jobId = notification.payload?.jobId;
+            const isUnread = !notification.readAt;
             return (
               <li
                 key={notification.id}
-                className={`card p-5 ${notification.readAt ? 'opacity-70' : ''}`}
+                className={`card p-4 sm:p-5 ${isUnread ? '' : 'opacity-70'}`}
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      {!notification.readAt ? (
-                        <span
-                          className="bg-brand h-2 w-2 shrink-0 rounded-full"
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                      <p className="font-semibold">{notification.title}</p>
-                    </div>
-                    <p className="text-muted mt-1 text-sm">{notification.body}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                      <span className="text-muted">{formatWhen(notification.createdAt)}</span>
-                      {jobId ? (
-                        <Link
-                          className="text-brand hover:underline"
-                          href={`/app/jobs/${encodeURIComponent(jobId)}`}
-                        >
-                          View job
-                        </Link>
-                      ) : null}
+                <div className="flex items-start justify-between gap-3 sm:gap-4">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        isUnread ? 'bg-[var(--primary)]' : 'bg-transparent'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="m-0 text-[15px] leading-snug font-bold">
+                          {notification.title}
+                        </p>
+                        {isUnread ? <span className="badge badge-upcoming">New</span> : null}
+                      </div>
+                      <p className="m-0 mt-1 text-sm leading-relaxed text-[var(--text-muted)]">
+                        {notification.body}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-[var(--text-muted)]">
+                        <span>{formatWhen(notification.createdAt)}</span>
+                        {jobId ? (
+                          <Link
+                            className="text-link text-[11px]"
+                            href={`/app/jobs/${encodeURIComponent(jobId)}`}
+                          >
+                            View job →
+                          </Link>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                  {!notification.readAt ? (
+                  {isUnread ? (
                     <button
                       type="button"
-                      className="btn btn-ghost shrink-0 text-xs"
+                      className="btn btn-secondary btn-sm shrink-0"
                       disabled={busy !== null}
                       onClick={() => void markRead(notification)}
                     >
                       {busy === notification.id ? 'Marking…' : 'Mark read'}
                     </button>
-                  ) : null}
+                  ) : (
+                    <span className="badge badge-muted shrink-0">Read</span>
+                  )}
                 </div>
               </li>
             );
           })}
         </ul>
-      </div>
+      </AppShell>
     </main>
   );
 }

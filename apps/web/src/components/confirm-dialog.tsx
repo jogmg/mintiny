@@ -86,7 +86,7 @@ export function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/60"
         aria-hidden="true"
         onClick={onCancel}
       />
@@ -96,26 +96,35 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="card relative w-full max-w-md p-6 shadow-2xl"
+        className="window page-enter relative w-full max-w-md"
       >
-        <h2 id={titleId} className="text-lg font-semibold">
-          {title}
-        </h2>
-        <p id={descriptionId} className="text-muted mt-3 text-sm leading-relaxed">
-          {description}
-        </p>
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn btn-secondary text-sm" onClick={onCancel}>
-            {cancelLabel}
-          </button>
-          <button
-            ref={confirmRef}
-            type="button"
-            className={`btn text-sm ${tone === 'danger' ? 'bg-danger text-white' : 'btn-primary'}`}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
+        <div className="window-bar">
+          <span className="window-bar-dot" aria-hidden="true" />
+          <span className="window-bar-dot" aria-hidden="true" />
+          <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
+          <span className="window-bar-title">Confirm action</span>
+          <span className="window-bar-meta">{tone === 'danger' ? 'DANGER' : 'CONFIRM'}</span>
+        </div>
+        <div className="window-body">
+          <h2 id={titleId} className="panel-title text-[19px]">
+            {title}
+          </h2>
+          <p id={descriptionId} className="body-copy mt-3 text-sm">
+            {description}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn btn-secondary" onClick={onCancel}>
+              {cancelLabel}
+            </button>
+            <button
+              ref={confirmRef}
+              type="button"
+              className={`btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`}
+              onClick={onConfirm}
+            >
+              {confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Note, Window } from '@/components/ui';
 
 export const metadata: Metadata = {
   title: 'Key export',
@@ -8,26 +9,30 @@ export const metadata: Metadata = {
 
 export default function ExportLandingPage() {
   return (
-    <main className="min-h-screen">
-      <div className="mx-auto w-full max-w-2xl px-6 py-12 sm:py-16">
-        <Link className="text-muted hover:text-ink text-sm" href="/connect">
-          ← Back to wallet
+    <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
+      <div className="page-enter w-full max-w-2xl">
+        <Link className="back-link" href="/connect">
+          <span aria-hidden="true">←</span> Back to wallet
         </Link>
 
-        <div className="card mt-8 p-6 sm:p-8">
-          <p className="text-brand text-xs font-semibold tracking-[0.18em] uppercase">Key export</p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+        <Window title="Key export" meta="ONE-TIME LINK" className="mt-5">
+          <p className="eyebrow text-brand">Key export</p>
+          <h1 className="page-title mt-2 text-[clamp(24px,3.2vw,34px)]">
             Start an export from your wallet
           </h1>
-          <p className="text-muted mt-4 text-sm leading-relaxed">
+          <p className="body-copy mt-4 text-sm">
             Vault key exports open through a short-lived, single-use link. Sign in, open the wallet
-            panel, and choose <strong className="text-ink">Export</strong> on the vault wallet you
-            need. Mintiny asks for a fresh signature and records an audit event.
+            panel, and choose <strong className="text-[var(--text)]">Export</strong> on the vault
+            wallet you need. Mintiny asks for a fresh signature and records an audit event.
           </p>
-          <Link className="btn btn-primary mt-6 w-full" href="/connect">
-            Go to wallet
+          <Note tone="warning" className="mt-5">
+            <strong>Key safety.</strong> Export links expire quickly and open only once. A revealed
+            key is cleared from the page after 60 seconds.
+          </Note>
+          <Link className="btn btn-primary btn-block mt-5" href="/connect">
+            Go to wallet <span aria-hidden="true">→</span>
           </Link>
-        </div>
+        </Window>
       </div>
     </main>
   );

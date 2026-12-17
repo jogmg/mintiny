@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { EmptyState, Note } from '@/components/ui';
 
 interface ExportResult {
   walletId: string;
@@ -96,97 +97,112 @@ export function ExportReveal() {
     }
   }
 
+  const meta = result ? `CLEARS IN ${seconds}S` : loading ? 'UNLOCKING' : 'CLOSED';
+
   return (
-    <main className="min-h-screen">
-      <div className="mx-auto w-full max-w-2xl px-6 py-12 sm:py-16">
-        <Link className="text-muted hover:text-ink text-sm" href="/connect">
-          ← Back to wallet
+    <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
+      <div className="page-enter w-full max-w-2xl">
+        <Link className="back-link" href="/connect">
+          <span aria-hidden="true">←</span> Back to wallet
         </Link>
 
-        <div className="card mt-8 p-6 sm:p-8">
-          <p className="text-brand text-xs font-semibold tracking-[0.18em] uppercase">
-            One-time export
-          </p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            Your vault private key
-          </h1>
+        <div className="window mt-5">
+          <div className="window-bar">
+            <span className="window-bar-dot" aria-hidden="true" />
+            <span className="window-bar-dot" aria-hidden="true" />
+            <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
+            <span className="window-bar-title">One-time export</span>
+            <span className="window-bar-meta">{meta}</span>
+          </div>
+          <div className="window-body">
+            <p className="eyebrow text-brand">One-time export</p>
+            <h1 className="page-title mt-2 text-[clamp(24px,3.2vw,34px)]">
+              Your vault private key
+            </h1>
 
-          {loading ? (
-            <p className="text-muted mt-4 text-sm">Unlocking this one-time link…</p>
-          ) : error ? (
-            <div className="mt-4 space-y-4">
-              <p className="text-danger text-sm">{error}</p>
-              <p className="text-muted text-sm">
-                Export links expire quickly and can only be opened once. Start a new export from the
-                wallet panel if you still need the key.
-              </p>
-              <Link className="btn btn-secondary w-full" href="/connect">
-                Return to wallet
-              </Link>
-            </div>
-          ) : result ? (
-            <div className="mt-4 space-y-4">
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-                <p className="font-semibold">Anyone with this key controls the wallet.</p>
-                <p className="text-muted mt-1">
-                  Save it in a password manager or hardware-backed vault. Never paste it into
-                  Discord, Telegram, a support chat, or any website you do not control.
-                </p>
+            {loading ? (
+              <div className="mt-5 grid gap-3" aria-busy="true" aria-label="Unlocking export link">
+                <span className="skeleton skeleton-line w-2/3" />
+                <span className="skeleton skeleton-block w-full" />
+                <p className="field-hint m-0">Unlocking this one-time link…</p>
               </div>
-
-              <div>
-                <p className="text-muted text-xs font-semibold tracking-[0.16em] uppercase">
-                  Address
+            ) : error ? (
+              <div className="mt-5 grid gap-4">
+                <Note tone="danger" role="alert">
+                  {error}
+                </Note>
+                <p className="body-copy text-sm">
+                  Export links expire quickly and can only be opened once. Start a new export from
+                  the wallet panel if you still need the key.
                 </p>
-                <p className="mt-1 font-mono text-sm break-all">{result.address}</p>
+                <Link className="btn btn-secondary btn-block" href="/connect">
+                  Return to wallet
+                </Link>
               </div>
+            ) : result ? (
+              <div className="mt-5 grid gap-4">
+                <Note tone="warning">
+                  <strong>Anyone with this key controls the wallet.</strong>
+                  <span className="mt-1 block text-[var(--text-muted)]">
+                    Save it in a password manager or hardware-backed vault. Never paste it into
+                    Discord, Telegram, a support chat, or any website you do not control.
+                  </span>
+                </Note>
 
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="exported-key" className="text-sm font-medium">
-                    Private key
-                  </label>
-                  <span className="text-muted text-xs">Clears in {seconds}s</span>
+                <div>
+                  <p className="data-label m-0 text-[var(--text-muted)]">Address</p>
+                  <p className="mt-1 mb-0 font-mono text-[13px] font-semibold break-all">
+                    {result.address}
+                  </p>
                 </div>
-                <textarea
-                  id="exported-key"
-                  className="textarea-bordered textarea mt-2 h-24 resize-none font-mono text-xs"
-                  readOnly
-                  spellCheck={false}
-                  autoComplete="off"
-                  value={result.privateKey}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-              </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  className="btn btn-primary flex-1"
-                  onClick={() => void copyKey()}
-                >
-                  {copied ? 'Copied' : 'Copy key'}
-                </button>
-                <button type="button" className="btn btn-secondary flex-1" onClick={clearNow}>
-                  Clear now
-                </button>
-              </div>
+                <div className="field">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="exported-key" className="field-label">
+                      Private key
+                    </label>
+                    <span className="badge badge-warning tabular">Clears in {seconds}s</span>
+                  </div>
+                  <textarea
+                    id="exported-key"
+                    className="textarea h-24 resize-none font-mono text-xs"
+                    readOnly
+                    spellCheck={false}
+                    autoComplete="off"
+                    value={result.privateKey}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </div>
 
-              <p className="text-muted text-xs leading-relaxed">
-                This page never stores the key. The key is removed from the page after 60 seconds or
-                when you navigate away. Mintiny records an audit event for every export.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-4">
-              <p className="text-muted text-sm">
-                The key has been cleared from this page. The one-time link cannot be used again.
-              </p>
-              <Link className="btn btn-secondary w-full" href="/connect">
-                Return to wallet
-              </Link>
-            </div>
-          )}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary flex-1"
+                    onClick={() => void copyKey()}
+                  >
+                    {copied ? 'Copied ✓' : 'Copy key'}
+                  </button>
+                  <button type="button" className="btn btn-secondary flex-1" onClick={clearNow}>
+                    Clear now
+                  </button>
+                </div>
+
+                <p className="field-hint m-0">
+                  This page never stores the key. The key is removed from the page after 60 seconds
+                  or when you navigate away. Mintiny records an audit event for every export.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-5 grid gap-4">
+                <EmptyState title="Key cleared">
+                  The key has been cleared from this page. The one-time link cannot be used again.
+                </EmptyState>
+                <Link className="btn btn-secondary btn-block" href="/connect">
+                  Return to wallet
+                </Link>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </main>

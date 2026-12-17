@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
 import { SiteHeader } from '@/components/site-header';
+import { AppShell, Note, Window } from '@/components/ui';
 
 interface MintExecution {
   executionId: string;
@@ -51,65 +52,106 @@ export default function MintReceiptPage() {
     };
   }, [params.id, execution?.status]);
 
+  const pending = execution && !['confirmed', 'reverted', 'failed'].includes(execution.status);
+  const tone =
+    execution?.status === 'confirmed'
+      ? 'badge-success'
+      : execution?.status === 'reverted' || execution?.status === 'failed'
+        ? 'badge-danger'
+        : 'badge-upcoming';
+
   return (
     <main className="min-h-screen">
       <SiteHeader />
-      <div className="mx-auto w-full max-w-2xl px-6 py-12 sm:py-16">
-        <Link className="text-muted hover:text-ink text-sm" href="/app/drop">
-          ← Back to drops
+
+      <AppShell narrow>
+        <Link className="back-link page-enter" href="/app/drop">
+          <span aria-hidden="true">←</span> Back to drops
         </Link>
-        <div className="card mt-6 p-6 sm:p-8">
-          <h1 className="text-xl font-bold">Mint receipt</h1>
-          {error ? (
-            <p className="mt-4 rounded-lg bg-danger/10 p-3 text-sm text-danger">{error}</p>
-          ) : null}
-          {!execution && !error ? (
-            <p className="text-muted mt-4 text-sm">Loading receipt…</p>
-          ) : null}
-          {execution ? (
-            <dl className="mt-6 space-y-4 text-sm">
-              <ReceiptRow label="Status" value={execution.status} />
-              <ReceiptRow label="Chain" value={execution.chain} />
-              <ReceiptRow label="Execution ID" value={execution.executionId} mono />
-              <ReceiptRow label="Quote ID" value={execution.quoteId} mono />
-              {execution.txHash ? (
-                <ReceiptRow label="Transaction" value={execution.txHash} mono />
-              ) : null}
-              {execution.blockNumber ? (
-                <ReceiptRow label="Block" value={String(execution.blockNumber)} />
-              ) : null}
-              {execution.gasUsed ? <ReceiptRow label="Gas used" value={execution.gasUsed} /> : null}
-              {execution.errorCode ? (
-                <ReceiptRow
-                  label="Error"
-                  value={`${execution.errorCode}: ${execution.errorMessage ?? ''}`}
-                />
-              ) : null}
-            </dl>
-          ) : null}
-          {execution?.explorer ? (
-            <a
-              className="btn btn-primary mt-6 w-full"
-              href={execution.explorer}
-              target="_blank"
-              rel="noreferrer"
-            >
-              View transaction in explorer
-            </a>
-          ) : null}
+
+        <div className="page-enter mt-5">
+          <p className="eyebrow text-brand">Receipt</p>
+          <h1 className="page-title mt-2">Mint receipt</h1>
+          <p className="body-copy mt-3 text-sm">
+            {pending
+              ? 'This receipt refreshes every two seconds until the execution reaches a final state.'
+              : 'Execution details are read from the mint engine. Open the explorer link to confirm the transaction on-chain.'}
+          </p>
         </div>
-      </div>
+
+        <Window
+          title="Execution receipt"
+          meta={execution ? execution.status.toUpperCase() : error ? 'ERROR' : 'LOADING'}
+          className="page-enter mt-6"
+        >
+          {error ? (
+            <Note tone="danger" role="alert">
+              {error}
+            </Note>
+          ) : null}
+
+          {!execution && !error ? (
+            <div className="grid gap-3" aria-busy="true" aria-label="Loading receipt">
+              <span className="skeleton skeleton-title w-1/2" />
+              <span className="skeleton skeleton-line w-full" />
+              <span className="skeleton skeleton-line w-5/6" />
+              <span className="skeleton skeleton-block w-full" />
+            </div>
+          ) : null}
+
+          {execution ? (
+            <>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b-2 border-dashed border-[var(--border-soft)] pb-4">
+                <p className="m-0 text-sm font-bold">Transaction status</p>
+                <span className={`badge ${tone}`} aria-live="polite">
+                  {pending ? <span className="badge-dot" aria-hidden="true" /> : null}
+                  {execution.status}
+                </span>
+              </div>
+              <dl className="m-0">
+                <ReceiptRow label="Status" value={execution.status} />
+                <ReceiptRow label="Chain" value={execution.chain} />
+                <ReceiptRow label="Execution ID" value={execution.executionId} mono />
+                <ReceiptRow label="Quote ID" value={execution.quoteId} mono />
+                {execution.txHash ? (
+                  <ReceiptRow label="Transaction" value={execution.txHash} mono />
+                ) : null}
+                {execution.blockNumber ? (
+                  <ReceiptRow label="Block" value={String(execution.blockNumber)} />
+                ) : null}
+                {execution.gasUsed ? (
+                  <ReceiptRow label="Gas used" value={execution.gasUsed} />
+                ) : null}
+                {execution.errorCode ? (
+                  <ReceiptRow
+                    label="Error"
+                    value={`${execution.errorCode}: ${execution.errorMessage ?? ''}`}
+                  />
+                ) : null}
+              </dl>
+              {execution.explorer ? (
+                <a
+                  className="btn btn-primary btn-block mt-6"
+                  href={execution.explorer}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View transaction in explorer <span aria-hidden="true">→</span>
+                </a>
+              ) : null}
+            </>
+          ) : null}
+        </Window>
+      </AppShell>
     </main>
   );
 }
 
 function ReceiptRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="border-line flex items-start justify-between gap-4 border-t pt-4">
-      <dt className="text-muted shrink-0">{label}</dt>
-      <dd className={`text-right break-all ${mono ? 'font-mono text-xs' : 'font-semibold'}`}>
-        {value}
-      </dd>
+    <div className="receipt-row">
+      <dt>{label}</dt>
+      <dd className={mono ? 'is-mono' : undefined}>{value}</dd>
     </div>
   );
 }

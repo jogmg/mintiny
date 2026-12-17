@@ -32,5 +32,9 @@ export function Countdown({ targetSeconds }: CountdownProps) {
     return () => window.clearInterval(timer);
   }, [targetSeconds]);
 
-  return <span aria-live="polite">{label}</span>;
+  return (
+    <span className="tabular" aria-live="polite">
+      {label}
+    </span>
+  );
 }

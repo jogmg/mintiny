@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
+import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import {
   formatWhen,
@@ -15,10 +16,10 @@ import {
   modeLabel,
   parseJobUpdate,
   shortId,
-  statusClass,
   statusLabel,
   targetLabel,
   windowLabel,
+  type JobStatus,
   type JobView,
 } from '@/lib/jobs';
 import { useRealtimeEvents } from '@/lib/use-realtime';
@@ -135,33 +136,26 @@ export default function JobsPage() {
     <main className="min-h-screen">
       <SiteHeader />
 
-      <div className="mx-auto w-full max-w-5xl px-6 py-12 sm:py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <Link className="text-muted hover:text-ink text-sm" href="/app/drop">
-              ← Back to drops
-            </Link>
-            <p className="text-brand mt-6 text-xs font-semibold tracking-[0.18em] uppercase">
-              Scheduler
-            </p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">Scheduled mints</h1>
-            <p className="text-muted mt-3 max-w-2xl text-sm leading-relaxed">
-              Jobs are persisted before they are queued. Statuses update live over the authenticated
-              WebSocket, with a fifteen-second polling fallback for worker-side changes.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link className="btn btn-secondary" href="/app/notifications">
-              Notifications
-            </Link>
-            <Link className="btn btn-primary" href="/app/drop">
-              Schedule a mint
-            </Link>
-          </div>
-        </div>
+      <AppShell>
+        <PageHeader
+          back={{ href: '/app/drop', label: 'Back to drops' }}
+          eyebrow="Scheduler"
+          title="Scheduled mints"
+          description="Jobs are persisted before they are queued. Statuses update live over the authenticated WebSocket, with a fifteen-second polling fallback for worker-side changes."
+          actions={
+            <>
+              <Link className="btn btn-secondary" href="/app/notifications">
+                Notifications
+              </Link>
+              <Link className="btn btn-primary" href="/app/drop">
+                Schedule a mint
+              </Link>
+            </>
+          }
+        />
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="bg-surface-muted flex gap-1 rounded-xl p-1" role="tablist">
+          <div className="segmented" role="tablist" aria-label="Filter jobs">
             <FilterButton
               active={filter === 'active'}
               label={`Active (${counts.active})`}
@@ -173,10 +167,13 @@ export default function JobsPage() {
               onClick={() => setFilter('all')}
             />
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <LiveStatusBadge status={realtimeStatus} />
             {updatedAt ? (
-              <span className="text-muted text-xs" aria-live="polite">
+              <span
+                className="font-mono text-[10px] tracking-wide text-[var(--text-muted)]"
+                aria-live="polite"
+              >
                 Updated {new Date(updatedAt).toLocaleTimeString()}
               </span>
             ) : null}
@@ -184,41 +181,42 @@ export default function JobsPage() {
         </div>
 
         {error ? (
-          <div className="mt-6 rounded-lg bg-danger/10 p-4 text-sm text-danger">
-            <p>{error}</p>
+          <Note tone="danger" role="alert" className="mt-5">
+            <p className="m-0">{error}</p>
             {/unauth|session|sign in/i.test(error) ? (
-              <Link className="btn btn-secondary mt-3" href="/connect">
+              <Link className="btn btn-secondary btn-sm mt-3" href="/connect">
                 Sign in
               </Link>
             ) : null}
-          </div>
+          </Note>
         ) : null}
 
         {jobs === null && !error ? (
-          <div className="mt-8 space-y-3">
+          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading jobs">
             {[0, 1, 2].map((key) => (
-              <div key={key} className="card h-24 animate-pulse p-5" />
+              <div key={key} className="skeleton h-[104px] w-full" />
             ))}
           </div>
         ) : null}
 
         {jobs !== null && visibleJobs.length === 0 ? (
-          <div className="card mt-8 p-8 text-center">
-            <p className="text-lg font-semibold">
-              {filter === 'active' ? 'No active jobs' : 'No scheduled mints yet'}
-            </p>
-            <p className="text-muted mt-2 text-sm">
+          <Window title="Job queue" meta={filter === 'active' ? 'ACTIVE' : 'ALL'} className="mt-6">
+            <EmptyState
+              title={filter === 'active' ? 'No active jobs' : 'No scheduled mints yet'}
+              action={
+                <Link className="btn btn-primary" href="/app/drop">
+                  Resolve a drop
+                </Link>
+              }
+            >
               {filter === 'active'
                 ? 'Everything you scheduled has finished. Switch to All to review the history.'
                 : 'Open a drop and choose Schedule / watch to queue a job. Mint-now requests still appear on their receipt pages.'}
-            </p>
-            <Link className="btn btn-primary mt-5" href="/app/drop">
-              Resolve a drop
-            </Link>
-          </div>
+            </EmptyState>
+          </Window>
         ) : null}
 
-        <ul className="mt-8 space-y-3">
+        <ul className="m-0 mt-6 grid list-none gap-3 p-0">
           {visibleJobs.map((job) => (
             <JobCard
               key={job.id}
@@ -228,7 +226,7 @@ export default function JobsPage() {
             />
           ))}
         </ul>
-      </div>
+      </AppShell>
     </main>
   );
 }
@@ -247,14 +245,22 @@ function FilterButton({
       type="button"
       role="tab"
       aria-selected={active}
-      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-        active ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
-      }`}
+      className={active ? 'is-active' : ''}
       onClick={onClick}
     >
       {label}
     </button>
   );
+}
+
+function statusBadgeClass(status: JobStatus): string {
+  if (status === 'succeeded') return 'badge-success';
+  if (status === 'partial' || status === 'warming' || status === 'waiting' || status === 'hot') {
+    return 'badge-warning';
+  }
+  if (status === 'failed' || status === 'expired') return 'badge-danger';
+  if (status === 'cancelled') return 'badge-muted';
+  return 'badge-upcoming';
 }
 
 function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCancel: () => void }) {
@@ -263,40 +269,44 @@ function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCance
   const countdown = active ? jobCountdownSeconds(job) : undefined;
 
   return (
-    <li className="card p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3">
+    <li className="card page-enter p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <Thumbnail job={job} />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`text-sm font-semibold ${statusClass(job.status)}`}>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`badge ${statusBadgeClass(job.status)}`}>
                 {statusLabel(job.status)}
               </span>
-              <span className="pill text-muted px-2 py-0.5 text-[11px]">{modeLabel(job.mode)}</span>
-              <span className="text-muted font-mono text-xs">{shortId(job.id)}</span>
+              <span className="badge badge-muted">{modeLabel(job.mode)}</span>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                {shortId(job.id)}
+              </span>
             </div>
             <Link
-              className="hover:text-brand mt-1 block truncate text-lg font-semibold"
+              className="mt-2 block truncate text-[17px] leading-tight font-bold tracking-[-0.02em] hover:text-brand"
               href={`/app/jobs/${encodeURIComponent(job.id)}`}
             >
               {targetLabel(job.target)}
             </Link>
-            <p className="text-muted mt-1 text-sm">
+            <p className="m-0 mt-1 text-[13px] text-[var(--text-muted)]">
               {job.quantity} × {job.target?.chain ?? 'chain'} · {job.walletIds.length} wallet
               {job.walletIds.length === 1 ? '' : 's'}
-              {job.attempts > 0 ? ` · ${job.attempts} attempt${job.attempts === 1 ? '' : 's'}` : ''}
+              {job.attempts > 0
+                ? ` · ${job.attempts} attempt${job.attempts === 1 ? '' : 's'}`
+                : ''}
             </p>
-            <p className="text-muted mt-1 text-xs">
+            <p className="m-0 mt-1.5 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
               <JobTiming job={job} active={active} deadline={deadline} countdown={countdown} />
             </p>
             {job.funding && job.funding.shortWalletIds.length > 0 ? (
-              <p className="mt-1 text-xs font-semibold text-danger">
-                {job.funding.summary}
+              <p className="m-0 mt-2 text-xs font-semibold text-[var(--danger)]">
+                ! {job.funding.summary}
                 {job.funding.gasKnown ? '' : ' · gas is checked again at prewarm'}
               </p>
             ) : null}
             {job.errorMessage ? (
-              <p className="mt-2 text-sm text-danger">
+              <p className="m-0 mt-2 text-[13px] text-[var(--danger)]">
                 {job.errorCode ? `${job.errorCode}: ` : ''}
                 {job.errorMessage}
               </p>
@@ -304,14 +314,17 @@ function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCance
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <Link className="btn btn-ghost text-xs" href={`/app/jobs/${encodeURIComponent(job.id)}`}>
+        <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+          <Link
+            className="btn btn-secondary btn-sm"
+            href={`/app/jobs/${encodeURIComponent(job.id)}`}
+          >
             Details
           </Link>
           {active ? (
             <button
               type="button"
-              className="btn btn-secondary text-xs"
+              className="btn btn-ghost btn-sm text-[var(--danger)]"
               disabled={busy}
               onClick={onCancel}
             >
@@ -331,12 +344,12 @@ function Thumbnail({ job }: { job: JobView }) {
       <img
         src={job.target.image}
         alt={`${label} artwork`}
-        className="border-line h-12 w-12 shrink-0 rounded-lg border object-cover"
+        className="h-12 w-12 shrink-0 border-2 border-[var(--border)] object-cover shadow-[2px_2px_0_var(--shadow)]"
       />
     );
   }
   return (
-    <div className="bg-surface-muted border-line text-muted grid h-12 w-12 shrink-0 place-items-center rounded-lg border text-sm font-bold">
+    <div className="grid h-12 w-12 shrink-0 place-items-center border-2 border-[var(--border)] bg-[var(--surface-muted)] font-mono text-[11px] font-bold shadow-[2px_2px_0_var(--shadow)]">
       {label.slice(0, 2).toUpperCase()}
     </div>
   );

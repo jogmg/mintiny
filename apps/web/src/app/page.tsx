@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
+import { Note, StatStrip, Window } from '@/components/ui';
 
 const surfaces = [
   {
@@ -44,151 +45,218 @@ const steps = [
   },
 ];
 
+const quickLinks = [
+  { href: '/app/drop', label: 'Resolve a drop' },
+  { href: '/app/jobs', label: 'Scheduled mints' },
+  { href: '/app/notifications', label: 'Notifications' },
+  { href: '/connect', label: 'Connect wallet' },
+];
+
+const traceLines = [
+  { time: '11:42:01', text: '$ resolve opensea.io/collection/…' },
+  { time: '11:42:02', text: '✓ 4 stages normalized', ok: true },
+  { time: '11:42:02', text: '$ simulate stage 2 · qty 1' },
+  { time: '11:42:03', text: '✓ simulation ok · no revert', ok: true },
+  { time: '11:42:03', text: '$ protect price · auto-lock' },
+  { time: '11:42:03', text: '✓ quote locked · dispatch ready', ok: true },
+];
+
 export default function HomePage() {
   return (
     <main className="min-h-screen">
       <SiteHeader />
 
-      <section className="relative overflow-hidden">
-        <div className="hero-glow pointer-events-none absolute inset-0" aria-hidden="true" />
-        <div
-          className="grid-lines pointer-events-none absolute inset-0 opacity-60"
-          aria-hidden="true"
-        />
-        <div className="relative mx-auto w-full max-w-6xl px-6 pt-20 pb-16 sm:pt-28 sm:pb-24">
-          <span className="pill text-muted inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium">
-            <span className="bg-success h-1.5 w-1.5 rounded-full" aria-hidden="true" />
-            Phase 0 foundations · sign-in live
-          </span>
+      <section className="hero">
+        <div className="page-wrap hero-grid">
+          <div>
+            <span className="badge badge-soft hero-eyebrow">
+              <span className="badge-dot text-success" aria-hidden="true" />
+              Phase 0 foundations · sign-in live
+            </span>
 
-          <h1 className="mt-6 max-w-3xl text-5xl font-black tracking-tight text-balance sm:text-6xl">
-            One mint engine.
-            <span className="text-brand block">Every surface.</span>
-          </h1>
+            <h1 className="display-title mt-6 text-balance">
+              One mint engine.
+              <span className="hero-title-accent">Every surface.</span>
+            </h1>
 
-          <p className="text-muted mt-6 max-w-2xl text-lg leading-relaxed">
-            Mintiny plans, simulates, and executes NFT mints from the web, Discord, and Telegram.
-            The same engine, wallet vault, and job scheduler sit behind every surface.
-          </p>
+            <p className="hero-copy mt-6">
+              Mintiny plans, simulates, and executes NFT mints from the web, Discord, and Telegram.
+              The same engine, wallet vault, and job scheduler sit behind every surface.
+            </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link className="btn btn-primary" href="/app/drop">
-              Resolve a drop
-            </Link>
-            <Link className="btn btn-secondary" href="/connect">
-              Connect and sign in
-            </Link>
-            <a className="btn btn-secondary" href="#how">
-              See how it works
-            </a>
+            <div className="hero-actions mt-7">
+              <Link className="btn btn-primary btn-lg" href="/app/drop">
+                Resolve a drop <span aria-hidden="true">→</span>
+              </Link>
+              <Link className="btn btn-secondary btn-lg" href="/connect">
+                Connect and sign in
+              </Link>
+              <a className="btn btn-ghost btn-lg" href="#how">
+                See how it works
+              </a>
+            </div>
+
+            <ul className="hero-points mt-7">
+              <li>One shared API</li>
+              <li>Simulation blocks reverts</li>
+              <li>No keys in chat</li>
+            </ul>
+
+            <StatStrip
+              className="mt-9"
+              items={[
+                { label: 'Chains', value: '12', title: '12 chains in the registry' },
+                { label: 'Shared engine', value: '1', title: 'One shared mint engine' },
+                { label: 'Surfaces', value: '3', title: 'Three surfaces at launch' },
+                { label: 'Keys in chat', value: '0', title: 'Zero private keys in chat' },
+              ]}
+            />
           </div>
 
-          <dl className="mt-14 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              ['11', 'chains in the registry'],
-              ['1', 'shared mint engine'],
-              ['3', 'surfaces at launch'],
-              ['0', 'private keys in chat'],
-            ].map(([value, label]) => (
-              <div key={label} className="card px-4 py-4">
-                <dt className="text-2xl font-bold">{value}</dt>
-                <dd className="text-muted mt-1 text-xs leading-snug">{label}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="hero-art" aria-hidden="true">
+            <div className="hero-terminal-wrap">
+              <Window
+                title="mint-engine.log"
+                meta="TRACE"
+                className="hero-terminal"
+                tight
+              >
+                {traceLines.map((line) => (
+                  <div className="terminal-line" key={`${line.time}-${line.text}`}>
+                    <span className="terminal-time">{line.time}</span>
+                    <span className={line.ok ? 'terminal-ok' : undefined}>{line.text}</span>
+                  </div>
+                ))}
+              </Window>
+              <span className="hero-coin">
+                SIM
+                <br />
+                OK
+              </span>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section id="surfaces" className="mx-auto w-full max-w-6xl px-6 py-16">
-        <div className="max-w-2xl">
-          <p className="text-brand text-xs font-semibold tracking-[0.18em] uppercase">Surfaces</p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight">Start where you already are</h2>
-          <p className="text-muted mt-3">
-            Web and bots share one API and one conversation layer. Only the renderer changes.
-          </p>
+      <div className="page-wrap pt-6">
+        <nav className="quick-links" aria-label="Quick links">
+          {quickLinks.map((link) => (
+            <Link key={link.href} className="quick-link" href={link.href}>
+              <span>{link.label}</span>
+              <span className="quick-link-arrow" aria-hidden="true">
+                →
+              </span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      <section id="surfaces" className="page-wrap section-block">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow text-brand">Surfaces</p>
+            <h2 className="section-title mt-2">Start where you already are</h2>
+            <p className="section-copy">
+              Web and bots share one API and one conversation layer. Only the renderer changes.
+            </p>
+          </div>
+          <span className="badge badge-muted">3 renderers · 1 engine</span>
         </div>
 
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
+        <div className="surface-grid">
           {surfaces.map((surface) => (
-            <article key={surface.name} className="card flex flex-col p-6">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-semibold">{surface.name}</h3>
-                <span className="pill text-muted px-2.5 py-1 text-[11px] font-medium">
-                  {surface.tag}
-                </span>
-              </div>
-              <p className="text-muted mt-3 flex-1 text-sm leading-relaxed">
+            <Window
+              key={surface.name}
+              as="article"
+              title={surface.name}
+              meta={surface.tag}
+              className="surface-card"
+            >
+              <p className="m-0 text-sm leading-relaxed text-[var(--text-muted)]">
                 {surface.description}
               </p>
-              <ul className="mt-5 space-y-2">
+              <ul className="surface-card-points">
                 {surface.points.map((point) => (
-                  <li key={point} className="text-muted flex items-start gap-2 text-sm">
-                    <span className="text-brand mt-0.5" aria-hidden="true">
-                      +
-                    </span>
-                    {point}
-                  </li>
+                  <li key={point}>{point}</li>
                 ))}
               </ul>
-            </article>
+            </Window>
           ))}
         </div>
       </section>
 
-      <section id="how" className="border-line border-y">
-        <div className="mx-auto w-full max-w-6xl px-6 py-16">
-          <div className="max-w-2xl">
-            <p className="text-brand text-xs font-semibold tracking-[0.18em] uppercase">Pipeline</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">Simulation is not optional</h2>
-            <p className="text-muted mt-3">
-              A failed simulation blocks the send. The engine also re-checks price and stage state
-              at build time, so a stale quote cannot quietly overpay.
-            </p>
+      <section id="how" className="border-y-2 border-[var(--border)] bg-[var(--surface)]">
+        <div className="page-wrap section-block">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow text-brand">Pipeline</p>
+              <h2 className="section-title mt-2">Simulation is not optional</h2>
+              <p className="section-copy">
+                A failed simulation blocks the send. The engine also re-checks price and stage state
+                at build time, so a stale quote cannot quietly overpay.
+              </p>
+            </div>
+            <span className="badge badge-brand">4 checks before broadcast</span>
           </div>
 
-          <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ol className="step-grid m-0 list-none p-0">
             {steps.map((step, index) => (
-              <li key={step.title} className="card p-5">
-                <span className="bg-brand text-on-brand grid h-7 w-7 place-items-center rounded-md text-xs font-bold">
-                  {index + 1}
+              <li key={step.title} className="step-card">
+                <span className="step-number" aria-hidden="true">
+                  0{index + 1}
                 </span>
-                <h3 className="mt-4 text-sm font-semibold">{step.title}</h3>
-                <p className="text-muted mt-2 text-sm leading-relaxed">{step.body}</p>
+                <h3 className="step-card-title mt-1">{step.title}</h3>
+                <p className="step-card-body">{step.body}</p>
               </li>
             ))}
           </ol>
 
-          <div className="border-warning/40 bg-warning/10 mt-8 rounded-xl border p-4">
-            <p className="text-sm">
-              <strong>Scheduling is host-bound.</strong> On the Instabox Free plan the machine
-              pauses when idle and caps each run, so long-lead jobs are labelled best effort. Real
-              jobs need an always-on host.
-            </p>
-          </div>
+          <Note tone="warning" className="mt-7">
+            <strong>Scheduling is host-bound.</strong> On the Instabox Free plan the machine pauses
+            when idle and caps each run, so long-lead jobs are labelled best effort. Real jobs need
+            an always-on host.
+          </Note>
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-6xl px-6 py-16">
-        <div className="card flex flex-col items-start justify-between gap-6 p-8 md:flex-row md:items-center">
-          <div>
-            <h2 className="text-2xl font-bold tracking-tight">Try the foundations</h2>
-            <p className="text-muted mt-2 max-w-xl text-sm">
+      <section className="page-wrap section-block">
+        <div className="cta-band">
+          <div className="min-w-0 max-w-xl">
+            <p className="eyebrow text-brand">Open the desk</p>
+            <h2 className="section-title mt-2 text-[clamp(24px,3vw,34px)]">Try the foundations</h2>
+            <p className="section-copy mt-3">
               Sign in with a wallet, confirm the session survives a refresh, and watch the API
               report Mongo, Redis, and RPC health from one endpoint.
             </p>
           </div>
-          <Link className="btn btn-primary shrink-0" href="/connect">
-            Open wallet connect
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link className="btn btn-primary btn-lg" href="/connect">
+              Open wallet connect
+            </Link>
+            <Link className="btn btn-secondary btn-lg" href="/app/drop">
+              Resolve a drop
+            </Link>
+          </div>
         </div>
       </section>
 
-      <footer className="border-line border-t">
-        <div className="text-muted mx-auto flex w-full max-w-6xl flex-col gap-2 px-6 py-8 text-xs sm:flex-row sm:items-center sm:justify-between">
-          <p>Mintiny · one mint engine, every surface.</p>
-          <p>
-            API health: <code>/api/health</code> · scheduler mode is reported there
-          </p>
+      <footer className="site-footer">
+        <div className="page-wrap site-footer-inner">
+          <p className="m-0">Mintiny · one mint engine, every surface.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link className="hover:text-[var(--text)]" href="/app/drop">
+              Resolve
+            </Link>
+            <Link className="hover:text-[var(--text)]" href="/app/jobs">
+              Jobs
+            </Link>
+            <Link className="hover:text-[var(--text)]" href="/connect">
+              Wallet
+            </Link>
+            <span>
+              API health: <code className="mono-chip">/api/health</code>
+            </span>
+          </div>
         </div>
       </footer>
     </main>

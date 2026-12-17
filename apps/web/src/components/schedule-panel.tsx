@@ -6,6 +6,7 @@ import { formatUnits, parseUnits } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
+import { Loader } from '@/components/ui';
 import {
   formatWhen,
   fundingStatusClass,
@@ -334,21 +335,29 @@ export function SchedulePanel({
   if (status === 'loading') {
     return (
       <div>
-        <h2 className="text-sm font-semibold">Schedule a mint</h2>
-        <p className="text-muted mt-2 text-sm">Checking your session and vault wallets…</p>
+        <div className="panel-heading">
+          <h2 className="panel-heading-title">Schedule a mint</h2>
+          <span className="panel-heading-meta">Loading</span>
+        </div>
+        <div className="grid gap-2" aria-busy="true">
+          <span className="skeleton skeleton-title w-2/3" />
+          <span className="skeleton skeleton-block" />
+          <span className="skeleton skeleton-line w-1/2" />
+        </div>
+        <p className="field-hint mt-3">Checking your session and vault wallets…</p>
       </div>
     );
   }
 
   if (status === 'signed-out') {
     return (
-      <div>
-        <h2 className="text-sm font-semibold">Schedule a mint</h2>
-        <p className="text-muted mt-2 text-sm">
+      <div className="empty-state">
+        <p className="empty-state-title">Schedule a mint</p>
+        <p className="empty-state-copy">
           Sign in before scheduling. Scheduled and watch jobs sign server-side with a vault wallet;
           the browser does not need to stay open.
         </p>
-        <Link className="btn btn-primary mt-5 w-full" href="/connect">
+        <Link className="btn btn-primary mt-1" href="/connect">
           Connect and sign in
         </Link>
       </div>
@@ -357,22 +366,22 @@ export function SchedulePanel({
 
   if (stages.length === 0) {
     return (
-      <div>
-        <h2 className="text-sm font-semibold">Schedule a mint</h2>
-        <p className="text-muted mt-2 text-sm">No schedulable stage is available for this drop.</p>
+      <div className="empty-state">
+        <p className="empty-state-title">Schedule a mint</p>
+        <p className="empty-state-copy">No schedulable stage is available for this drop.</p>
       </div>
     );
   }
 
   if (eligibleWallets.length === 0) {
     return (
-      <div>
-        <h2 className="text-sm font-semibold">Schedule a mint</h2>
-        <p className="text-muted mt-2 text-sm">
+      <div className="empty-state">
+        <p className="empty-state-title">Vault wallet required on {collectionChain}</p>
+        <p className="empty-state-copy">
           Scheduling requires a vault wallet on {collectionChain}. External wallets can only mint
           while you confirm in the browser.
         </p>
-        <Link className="btn btn-primary mt-5 w-full" href="/connect">
+        <Link className="btn btn-primary mt-1" href="/connect">
           Create a vault wallet
         </Link>
       </div>
@@ -381,19 +390,25 @@ export function SchedulePanel({
 
   return (
     <div>
-      <h2 className="text-sm font-semibold">Schedule a mint</h2>
-      <p className="text-muted mt-1 text-xs">
+      <div className="panel-heading">
+        <h2 className="panel-heading-title">Schedule a mint</h2>
+        <span className="panel-heading-meta">Server-side job</span>
+      </div>
+      <p className="body-copy text-[13px]">
         Jobs are persisted before they run and execute server-side. Choose a stage, wallets, and
         either a run time or watch-on-open.
       </p>
 
       {created ? <CreatedJob job={created} onAnother={() => setCreated(null)} /> : null}
 
-      <div className="mt-4 space-y-3">
-        <label className="block text-xs font-medium">
-          Stage
+      <div className="form-stack mt-4">
+        <div className="field">
+          <label className="field-label" htmlFor="schedule-stage">
+            Stage
+          </label>
           <select
-            className="input mt-1 w-full"
+            id="schedule-stage"
+            className="select"
             value={selectedStage?.id ?? ''}
             onChange={(event) => setStageId(event.target.value)}
           >
@@ -403,16 +418,14 @@ export function SchedulePanel({
               </option>
             ))}
           </select>
-        </label>
+        </div>
 
         <div>
-          <p className="mb-1 text-xs font-medium">When</p>
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-muted p-1" role="group">
+          <p className="field-label mb-1.5">When</p>
+          <div className="segmented segmented-block" role="group">
             <button
               type="button"
-              className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                mode === 'open' ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
-              }`}
+              className={mode === 'open' ? 'is-active' : ''}
               aria-pressed={mode === 'open'}
               onClick={() => changeMode('open')}
             >
@@ -420,9 +433,7 @@ export function SchedulePanel({
             </button>
             <button
               type="button"
-              className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                mode === 'at' ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
-              }`}
+              className={mode === 'at' ? 'is-active' : ''}
               aria-pressed={mode === 'at'}
               onClick={() => changeMode('at')}
             >
@@ -431,8 +442,8 @@ export function SchedulePanel({
           </div>
 
           {mode === 'open' ? (
-            <div className="mt-2 space-y-2">
-              <p className="text-muted text-[11px]">
+            <div className="mt-3 grid gap-3">
+              <p className="field-hint m-0">
                 {selectedStage?.status === 'upcoming' && selectedStage.startTime ? (
                   <>
                     Opens in <Countdown targetSeconds={selectedStage.startTime} />.{' '}
@@ -443,10 +454,13 @@ export function SchedulePanel({
                 The engine pre-warms at T-60s, enters the hot path at T-2s, and polls until the
                 watch window ends.
               </p>
-              <label className="block text-xs font-medium">
-                Watch window
+              <div className="field">
+                <label className="field-label" htmlFor="schedule-watch-window">
+                  Watch window
+                </label>
                 <select
-                  className="input mt-1 w-full"
+                  id="schedule-watch-window"
+                  className="select"
                   value={watchWindowSec}
                   onChange={(event) => {
                     setWatchWindowSec(Number(event.target.value));
@@ -459,13 +473,16 @@ export function SchedulePanel({
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
             </div>
           ) : (
-            <label className="mt-2 block text-xs font-medium">
-              Run at (your local time)
+            <div className="field mt-3">
+              <label className="field-label" htmlFor="schedule-run-at">
+                Run at (your local time)
+              </label>
               <input
-                className="input mt-1 w-full"
+                id="schedule-run-at"
+                className="input"
                 type="datetime-local"
                 value={runAt}
                 onChange={(event) => {
@@ -473,52 +490,48 @@ export function SchedulePanel({
                   setCreated(null);
                 }}
               />
-              <span className="text-muted mt-1 block text-[11px]">
+              <span className="field-hint">
                 Within 30 days. The scheduler pre-warms 60 seconds before this time.
               </span>
-            </label>
+            </div>
           )}
         </div>
 
-        <fieldset>
-          <div className="flex items-center justify-between gap-2">
-            <legend className="text-xs font-medium">
+        <fieldset className="m-0 border-0 p-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="field-label">
               Vault wallets ({selectedWalletIds.length}/{eligibleWallets.length})
             </legend>
-            <div className="flex items-center gap-2 text-[11px]">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                className="text-brand hover:underline"
+                className="text-link cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] tracking-[0.06em] uppercase"
                 onClick={selectAllWallets}
               >
                 Select all
               </button>
               <button
                 type="button"
-                className="text-muted hover:text-ink hover:underline"
+                className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[10px] font-semibold tracking-[0.06em] text-[var(--text-muted)] uppercase underline decoration-2 underline-offset-[3px] hover:text-[var(--text)]"
                 onClick={clearWallets}
               >
                 Clear
               </button>
             </div>
           </div>
-          <div className="border-line mt-1 max-h-40 space-y-1 overflow-y-auto rounded-xl border p-2">
+          <div className="surface scroll-thin mt-1.5 grid max-h-44 gap-1 overflow-y-auto p-1.5">
             {eligibleWallets.map((wallet) => {
               const checked = selectedWalletIds.includes(wallet.id);
               return (
-                <label
-                  key={wallet.id}
-                  className="hover:bg-surface-muted flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-xs"
-                >
+                <label key={wallet.id} className={`wallet-pick ${checked ? 'is-checked' : ''}`}>
                   <input
                     type="checkbox"
-                    className="mt-0.5"
                     checked={checked}
                     onChange={() => toggleWallet(wallet.id)}
                   />
                   <span className="min-w-0">
-                    <span className="block font-mono">{shortAddress(wallet.address)}</span>
-                    <span className="text-muted block truncate">
+                    <span className="block font-semibold">{shortAddress(wallet.address)}</span>
+                    <span className="block truncate text-[var(--text-muted)]">
                       {wallet.label ?? 'vault'} · {wallet.custody}
                     </span>
                   </span>
@@ -528,11 +541,14 @@ export function SchedulePanel({
           </div>
         </fieldset>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-xs font-medium">
-            Quantity per wallet
+        <div className="form-grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor="schedule-quantity">
+              Quantity per wallet
+            </label>
             <input
-              className="input mt-1 w-full"
+              id="schedule-quantity"
+              className="input"
               type="number"
               min={1}
               max={100}
@@ -542,11 +558,14 @@ export function SchedulePanel({
                 setCreated(null);
               }}
             />
-          </label>
-          <label className="block text-xs font-medium">
-            Gas preset
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="schedule-gas-preset">
+              Gas preset
+            </label>
             <select
-              className="input mt-1 w-full"
+              id="schedule-gas-preset"
+              className="select"
               value={gasPreset}
               onChange={(event) => {
                 setGasPreset(event.target.value as GasPreset);
@@ -559,14 +578,17 @@ export function SchedulePanel({
                 </option>
               ))}
             </select>
-          </label>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-xs font-medium">
-            Protection
+        <div className="form-grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor="schedule-protection">
+              Protection
+            </label>
             <select
-              className="input mt-1 w-full"
+              id="schedule-protection"
+              className="select"
               value={protection}
               onChange={(event) => {
                 const next = event.target.value as ProtectionMode;
@@ -579,11 +601,14 @@ export function SchedulePanel({
               <option value="free">Free only</option>
               <option value="off">Off</option>
             </select>
-          </label>
-          <label className="block text-xs font-medium">
-            Max price per NFT
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="schedule-max-price">
+              Max price per NFT
+            </label>
             <input
-              className="input mt-1 w-full disabled:cursor-not-allowed disabled:opacity-50"
+              id="schedule-max-price"
+              className="input"
               type="text"
               inputMode="decimal"
               disabled={protection !== 'auto'}
@@ -594,18 +619,18 @@ export function SchedulePanel({
                 setCreated(null);
               }}
             />
-          </label>
+          </div>
         </div>
-        <p className="text-muted text-[11px]">
+        <p className="field-hint m-0">
           Leave the max price blank to auto-lock the price detected at run time. With Auto-lock, a
           max price caps each NFT and aborts before sending if the price rises. Free only and Off
           ignore a max price.
         </p>
 
         {estimate ? (
-          <div className="border-line flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs">
-            <span className="text-muted">Mint value at the current stage price</span>
-            <span className="font-semibold">{estimate}</span>
+          <div className="surface flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <span className="text-[var(--text-muted)]">Mint value at the current stage price</span>
+            <span className="tabular font-mono font-semibold">{estimate}</span>
           </div>
         ) : null}
 
@@ -617,27 +642,37 @@ export function SchedulePanel({
         />
 
         <button
-          className="btn btn-primary w-full"
+          className="btn btn-primary btn-block"
           type="button"
           disabled={busy || selectedWalletIds.length === 0}
           onClick={() => void createJob()}
         >
-          {busy ? 'Creating job…' : mode === 'open' ? 'Watch for open' : 'Schedule job'}
+          {busy ? (
+            <>
+              <Loader /> Creating job…
+            </>
+          ) : mode === 'open' ? (
+            'Watch for open'
+          ) : (
+            'Schedule job'
+          )}
         </button>
       </div>
 
       {error ? (
-        <p className="mt-3 rounded-lg bg-danger/10 p-3 text-xs text-danger">{error}</p>
+        <p className="note note-danger mt-3" role="alert">
+          <span>{error}</span>
+        </p>
       ) : null}
 
-      <div className="border-line text-muted mt-6 space-y-1 border-t pt-4 text-[11px] leading-relaxed">
-        <p>
+      <div className="mt-6 grid gap-2 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <p className="m-0">
           Scheduled and watch jobs sign server-side with your vault wallet. External wallets can
           only mint now.
         </p>
-        <p>
+        <p className="m-0">
           Jobs run while Mintiny&apos;s scheduler is online. On a best-effort host a missed job
-          expires with <span className="font-mono">HOST_OFFLINE</span> and never reports a fake
+          expires with <span className="mono-chip">HOST_OFFLINE</span> and never reports a fake
           success.
         </p>
       </div>
@@ -648,28 +683,38 @@ export function SchedulePanel({
 function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void }) {
   const deadline = jobDeadline(job);
   return (
-    <div className="border-success/40 bg-success/10 mt-4 rounded-xl border p-4 text-xs">
-      <p className="text-success text-xs font-semibold">Job created</p>
-      <p className="mt-1 text-sm font-semibold">{targetLabel(job.target)}</p>
-      <p className="text-muted mt-1">
-        {modeLabel(job.mode)} · {job.quantity} × {job.walletIds.length} wallet
-        {job.walletIds.length === 1 ? '' : 's'}
-      </p>
-      <p className="text-muted mt-1">
-        {job.mode === 'open'
-          ? `Watching until ${formatWhen(deadline)} (${windowLabel(job.watchWindowSec)})`
-          : `Runs ${formatWhen(job.runAt)}`}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Link className="btn btn-primary text-xs" href={`/app/jobs/${encodeURIComponent(job.id)}`}>
-          Open job
-        </Link>
-        <Link className="btn btn-secondary text-xs" href="/app/jobs">
-          All jobs
-        </Link>
-        <button className="btn btn-ghost text-xs" type="button" onClick={onAnother}>
-          Schedule another
-        </button>
+    <div className="note note-success mt-4" role="status">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 text-[13px] font-bold text-[var(--text)]">Job created</p>
+          <span className="badge badge-success">{modeLabel(job.mode)}</span>
+        </div>
+        <p className="mt-1.5 mb-0 text-sm font-bold text-[var(--text)]">
+          {targetLabel(job.target)}
+        </p>
+        <p className="m-0 mt-1 text-xs text-[var(--text-muted)]">
+          {job.quantity} × {job.walletIds.length} wallet
+          {job.walletIds.length === 1 ? '' : 's'}
+        </p>
+        <p className="m-0 mt-1 font-mono text-[10.5px] text-[var(--text-muted)]">
+          {job.mode === 'open'
+            ? `Watching until ${formatWhen(deadline)} (${windowLabel(job.watchWindowSec)})`
+            : `Runs ${formatWhen(job.runAt)}`}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link
+            className="btn btn-primary btn-sm"
+            href={`/app/jobs/${encodeURIComponent(job.id)}`}
+          >
+            Open job
+          </Link>
+          <Link className="btn btn-secondary btn-sm" href="/app/jobs">
+            All jobs
+          </Link>
+          <button className="btn btn-ghost btn-sm" type="button" onClick={onAnother}>
+            Schedule another
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -694,13 +739,17 @@ function FundingPreview({
 
   if (!funding) {
     return (
-      <div className="border-line rounded-xl border px-3 py-2 text-xs">
+      <div className="surface px-3 py-2.5 text-xs">
         {state === 'checking' ? (
-          <span className="text-muted">Checking wallet balances…</span>
+          <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+            <Loader /> Checking wallet balances…
+          </span>
         ) : (
           <>
-            <p className="font-semibold text-warning">Wallet funding could not be checked</p>
-            <p className="text-muted mt-1">
+            <p className="m-0 font-semibold text-[var(--warning)]">
+              Wallet funding could not be checked
+            </p>
+            <p className="m-0 mt-1 text-[var(--text-muted)]">
               Scheduling still works; each wallet is checked again when a quote is built.
             </p>
           </>
@@ -711,28 +760,34 @@ function FundingPreview({
 
   const short = funding.shortWalletIds.length;
   const unknown = funding.wallets.filter((wallet) => wallet.status === 'unknown').length;
-  const tone = short > 0 ? 'text-danger' : unknown > 0 ? 'text-warning' : 'text-success';
+  const tone = short > 0 ? 'badge-danger' : unknown > 0 ? 'badge-warning' : 'badge-success';
+  const badgeLabel = short > 0 ? 'Needs funds' : unknown > 0 ? 'Unknown' : 'Funded';
 
   return (
-    <div className="border-line rounded-xl border px-3 py-3 text-xs">
-      <p className={`font-semibold ${tone}`}>{funding.summary}</p>
-      <p className="text-muted mt-1">
+    <div className="surface px-3 py-3 text-xs">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="m-0 font-semibold">{funding.summary}</p>
+        <span className={`badge ${tone}`}>{badgeLabel}</span>
+      </div>
+      <p className="m-0 mt-1 text-[var(--text-muted)]">
         {funding.gasKnown
           ? 'Includes an estimated gas cost for this stage.'
           : 'Gas is unknown until the stage can be quoted, so only the mint price was checked.'}
       </p>
 
-      <ul className="mt-2 space-y-1">
+      <ul className="m-0 mt-2 grid list-none gap-1.5 p-0">
         {funding.wallets.map((wallet) => (
           <li
             key={wallet.walletId}
-            className="bg-surface-muted flex items-start justify-between gap-2 rounded-lg px-2 py-1.5"
+            className="flex items-start justify-between gap-2 border-2 border-[var(--border-soft)] bg-[var(--surface)] px-2 py-1.5"
           >
             <div className="min-w-0">
-              <span className="font-mono">{shortAddress(wallet.address)}</span>
-              <span className="text-muted mt-0.5 block">{wallet.message}</span>
+              <span className="font-mono font-semibold">{shortAddress(wallet.address)}</span>
+              <span className="mt-0.5 block text-[var(--text-muted)]">{wallet.message}</span>
             </div>
-            <span className={`shrink-0 font-semibold ${fundingStatusClass(wallet.status)}`}>
+            <span
+              className={`shrink-0 font-mono text-[10px] font-semibold tracking-[0.04em] uppercase ${fundingStatusClass(wallet.status)}`}
+            >
               {fundingStatusLabel(wallet.status)}
             </span>
           </li>
@@ -740,16 +795,15 @@ function FundingPreview({
       </ul>
 
       {short > 0 ? (
-        <label className="mt-3 flex items-start gap-2">
+        <label className="check-row mt-3">
           <input
             type="checkbox"
-            className="mt-0.5"
             checked={requireFunded}
             onChange={(event) => onRequireFunded(event.target.checked)}
           />
           <span>
-            Do not schedule unless every wallet is funded
-            <span className="text-muted mt-0.5 block">
+            <span className="font-semibold">Do not schedule unless every wallet is funded</span>
+            <span className="mt-0.5 block text-[var(--text-muted)]">
               Otherwise the job is still created and you are warned again at prewarm.
             </span>
           </span>

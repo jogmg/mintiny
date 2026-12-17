@@ -8,6 +8,7 @@ import { getDropForRef } from '@/lib/server-collections';
 import { Countdown } from '@/components/countdown';
 import { EligibilityPanel } from '@/components/eligibility-panel';
 import { MintActions } from '@/components/mint-actions';
+import { AppShell, EmptyState, Note, StatStrip, Window } from '@/components/ui';
 
 const loadDrop = cache(getDropForRef);
 
@@ -58,19 +59,30 @@ export default async function DropPage({ params }: PageProps) {
     return (
       <main className="min-h-screen">
         <SiteHeader />
-        <div className="mx-auto w-full max-w-3xl px-6 py-16">
-          <Link className="text-muted hover:text-ink text-sm" href="/app/drop">
-            ← Try another drop
+        <AppShell narrow>
+          <Link className="back-link" href="/app/drop">
+            <span aria-hidden="true">←</span> Try another drop
           </Link>
-          <div className="card mt-8 border-warning/40 bg-warning/10 p-6">
-            <h1 className="text-lg font-semibold">Could not resolve this drop</h1>
-            <p className="text-muted mt-2 text-sm">{error ?? 'The collection was not found.'}</p>
-            <p className="text-muted mt-3 text-sm">
-              Check the link, or paste the contract address with its chain, for example
-              <code className="mx-1 rounded bg-black/10 px-1.5 py-0.5 text-xs">0x… on base</code>.
-            </p>
+          <div className="mt-5">
+            <p className="eyebrow text-brand">Drop lookup</p>
+            <h1 className="page-title mt-2">Could not resolve this drop</h1>
           </div>
-        </div>
+          <Window title="Resolver output" meta="ERROR" className="page-enter mt-6">
+            <Note tone="warning">{error ?? 'The collection was not found.'}</Note>
+            <p className="body-copy mt-4 text-sm">
+              Check the link, or paste the contract address with its chain, for example{' '}
+              <code className="mono-chip">0x… on base</code>.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Link className="btn btn-primary" href="/app/drop">
+                Resolve another drop
+              </Link>
+              <Link className="btn btn-secondary" href="/">
+                Back to overview
+              </Link>
+            </div>
+          </Window>
+        </AppShell>
       </main>
     );
   }
@@ -87,37 +99,40 @@ export default async function DropPage({ params }: PageProps) {
     <main className="min-h-screen">
       <SiteHeader />
 
-      <div className="mx-auto w-full max-w-6xl px-6 py-12 sm:py-16">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link className="text-muted hover:text-ink text-sm" href="/app/drop">
-            ← Resolve another drop
+      <AppShell>
+        <div className="page-enter flex flex-wrap items-center justify-between gap-3">
+          <Link className="back-link" href="/app/drop">
+            <span aria-hidden="true">←</span> Resolve another drop
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
-              className="btn btn-ghost px-3 py-2 text-xs"
+              className="btn btn-secondary btn-sm"
               href={`/share/drop/${encodeURIComponent(ref)}`}
             >
               Public share card
             </Link>
-            <span
-              className={`pill px-3 py-1 text-xs font-medium ${capabilityClass(data.capability)}`}
-            >
+            <span className={`badge ${capabilityBadgeClass(data.capability)}`}>
               {capabilityLabel(data.capability)}
             </span>
           </div>
         </div>
 
         {data.degraded ? (
-          <div className="border-warning/40 bg-warning/10 mt-6 rounded-xl border p-4 text-sm">
+          <Note tone="warning" className="mt-5">
             <strong>Best-effort data.</strong> Some stage details come from on-chain probes or a
             fallback source. Verify the price and window before minting.
-          </div>
+          </Note>
         ) : null}
 
-        <section className="mt-6 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-          <div className="card p-6 sm:p-8">
+        <section className="mt-5 grid items-start gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+          <Window
+            as="article"
+            title="Collection"
+            meta={`${collection.chain} · ${collection.platform}`}
+            className="page-enter"
+          >
             <div className="flex flex-col gap-5 sm:flex-row">
-              <div className="bg-surface-muted border-line grid h-32 w-32 shrink-0 place-items-center overflow-hidden rounded-xl border">
+              <div className="grid h-32 w-32 shrink-0 place-items-center overflow-hidden border-2 border-[var(--border)] bg-[var(--surface-muted)] shadow-[3px_3px_0_var(--shadow)]">
                 {collection.image ? (
                   <img
                     src={collection.image}
@@ -125,36 +140,43 @@ export default async function DropPage({ params }: PageProps) {
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <span className="text-2xl font-black">{collection.name.slice(0, 2)}</span>
+                  <span className="font-mono text-2xl font-bold">
+                    {collection.name.slice(0, 2)}
+                  </span>
                 )}
               </div>
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-bold tracking-tight">{collection.name}</h1>
+                  <h1 className="m-0 text-[clamp(24px,3vw,34px)] leading-[1.05] font-bold tracking-[-0.035em]">
+                    {collection.name}
+                  </h1>
                   {collection.verified ? (
-                    <span className="pill bg-success/15 text-success px-2 py-0.5 text-[11px]">
-                      Verified
-                    </span>
+                    <span className="badge badge-success">Verified</span>
                   ) : null}
                 </div>
 
-                <p className="text-muted mt-1 text-sm capitalize">
-                  {collection.chain} · {collection.platform} ·{' '}
-                  <span className="font-mono">{shortAddress(collection.contract)}</span>
+                <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] capitalize text-[var(--text-muted)]">
+                  <span>{collection.chain}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{collection.platform}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="mono-chip normal-case" title={collection.contract}>
+                    {shortAddress(collection.contract)}
+                  </span>
                 </p>
 
                 {collection.description ? (
-                  <p className="text-muted mt-3 line-clamp-3 text-sm leading-relaxed">
+                  <p className="clamp-3 mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
                     {collection.description}
                   </p>
                 ) : null}
 
-                <div className="text-muted mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs">
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--text-muted)]">
                   {socials.map(([key, value]) => (
                     <a
                       key={key}
-                      className="hover:text-ink underline-offset-2 hover:underline"
+                      className="text-link text-xs"
                       href={value}
                       target="_blank"
                       rel="noreferrer noopener"
@@ -163,54 +185,70 @@ export default async function DropPage({ params }: PageProps) {
                     </a>
                   ))}
                   {collection.deployer ? (
-                    <span>Deployer {shortAddress(collection.deployer)}</span>
+                    <span className="font-mono text-[10.5px]">
+                      Deployer {shortAddress(collection.deployer)}
+                    </span>
                   ) : null}
                 </div>
               </div>
             </div>
 
-            <dl className="border-line mt-6 grid grid-cols-2 gap-4 border-t pt-5 sm:grid-cols-4">
-              <Metric label="Minted" value={collection.totalSupply ?? '—'} />
-              <Metric label="Max supply" value={collection.maxSupply ?? '—'} />
-              <Metric label="Stages" value={String(drop.stages.length)} />
-              <Metric label="Platform" value={drop.platform} />
-            </dl>
-          </div>
+            <StatStrip
+              className="mt-6"
+              items={[
+                { label: 'Minted', value: collection.totalSupply ?? '—' },
+                { label: 'Max supply', value: collection.maxSupply ?? '—' },
+                { label: 'Stages', value: String(drop.stages.length) },
+                {
+                  label: 'Platform',
+                  value: <span className="capitalize">{drop.platform}</span>,
+                },
+              ]}
+            />
+          </Window>
 
-          <aside className="card flex flex-col p-6">
+          <Window
+            as="aside"
+            title="Mint desk"
+            meta="QUOTE · MINT · SCHEDULE"
+            className="page-enter"
+          >
             <MintActions
               collectionChain={collection.chain}
               stages={drop.stages}
               initialTab={initialMintTab}
             />
 
-            <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
-              <p>
-                Resolver input: <span className="font-mono">{data.input}</span>
+            <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
+              <p className="m-0 break-all">
+                <span className="data-label text-muted">Resolver input</span>
+                <br />
+                {data.input}
               </p>
-              <p className="mt-2">
-                Served from cache: {data.cached ? 'yes' : 'no'} · capability: {data.capability}
+              <p className="mt-2 mb-0">
+                Cache: {data.cached ? 'hit' : 'miss'} · capability: {data.capability}
               </p>
             </div>
-          </aside>
+          </Window>
         </section>
 
-        <section className="card mt-6 p-6 sm:p-8">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">Stages</h2>
-            <span className="text-muted text-xs">
-              {drop.stages.length === 0 ? 'No stages detected' : `${drop.stages.length} normalized`}
-            </span>
-          </div>
-
+        <Window
+          title="Stage timeline"
+          meta={
+            drop.stages.length === 0
+              ? 'No stages detected'
+              : `${drop.stages.length} normalized · ${hasLiveStage ? 'LIVE NOW' : hasUpcomingStage ? 'UPCOMING' : 'CLOSED'}`
+          }
+          className="page-enter mt-6"
+        >
           {drop.stages.length === 0 ? (
-            <div className="border-line text-muted mt-4 rounded-lg border border-dashed p-5 text-sm">
+            <EmptyState title="No public stages detected">
               This contract did not expose a public mint, allowlist, or gated stage. It may use a
               custom mint function or a platform API that is not available yet.
-            </div>
+            </EmptyState>
           ) : (
             <>
-              <ol className="mt-4">
+              <ol className="m-0 list-none p-0">
                 {drop.stages.map((stage) => (
                   <StageRow key={stage.id} stage={stage} />
                 ))}
@@ -218,69 +256,64 @@ export default async function DropPage({ params }: PageProps) {
               <EligibilityPanel dropId={drop.id} />
             </>
           )}
-        </section>
-      </div>
+        </Window>
+      </AppShell>
     </main>
   );
 }
 
 function StageRow({ stage }: { stage: StageView }) {
   return (
-    <li className="border-line flex items-start justify-between gap-4 border-t py-4">
+    <li className="data-row">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{stage.label}</span>
-          <span className={`pill px-2 py-0.5 text-[11px] ${statusClass(stage.status)}`}>
-            {stage.status}
-          </span>
-          <span className="text-muted text-[11px] uppercase">{stage.type}</span>
+          <span className="data-row-title">{stage.label}</span>
+          <span className={`badge ${stageBadgeClass(stage.status)}`}>{stage.status}</span>
+          <span className="badge badge-muted">{stage.type}</span>
         </div>
-        <p className="text-muted mt-1 text-xs">{stageMeta(stage)}</p>
+        <p className="m-0 mt-1 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
+          {stageMeta(stage)}
+        </p>
         {stage.status === 'upcoming' && stage.startTime ? (
-          <p className="text-brand mt-2 text-xs font-semibold">
+          <p className="status-line mt-2 text-brand">
             Opens in <Countdown targetSeconds={stage.startTime} />
           </p>
         ) : null}
       </div>
 
       <div className="shrink-0 text-right">
-        <p className="text-sm font-semibold">{formatPrice(stage)}</p>
+        <p className="tabular m-0 text-sm font-bold">{formatPrice(stage)}</p>
         {stage.maxPerWallet ? (
-          <p className="text-muted mt-1 text-xs">max {stage.maxPerWallet}</p>
+          <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--text-muted)] uppercase">
+            max {stage.maxPerWallet}
+          </p>
         ) : null}
       </div>
     </li>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-muted text-[11px] tracking-wide uppercase">{label}</dt>
-      <dd className="mt-1 truncate text-sm font-semibold capitalize">{value}</dd>
-    </div>
-  );
+function stageBadgeClass(status: StageStatus): string {
+  switch (status) {
+    case 'live':
+      return 'badge-live';
+    case 'upcoming':
+      return 'badge-upcoming';
+    case 'ended':
+      return 'badge-muted';
+    default:
+      return 'badge-warning';
+  }
 }
 
-const STATUS_CLASSES: Record<StageStatus, string> = {
-  live: 'bg-success/15 text-success',
-  upcoming: 'bg-brand/15 text-brand',
-  ended: 'bg-surface-muted text-muted',
-  unknown: 'bg-warning/15 text-warning',
-};
-
-function statusClass(status: StageStatus): string {
-  return STATUS_CLASSES[status];
-}
-
-function capabilityClass(capability: CollectionResponse['capability']): string {
+function capabilityBadgeClass(capability: CollectionResponse['capability']): string {
   switch (capability) {
     case 'verified':
-      return 'bg-success/15 text-success';
+      return 'badge-success';
     case 'best-effort':
-      return 'bg-warning/15 text-warning';
+      return 'badge-warning';
     default:
-      return 'bg-danger/15 text-danger';
+      return 'badge-danger';
   }
 }
 

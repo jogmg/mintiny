@@ -193,20 +193,22 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
   );
 
   return (
-    <div className="border-line mt-4 rounded-xl border p-4">
+    <div className="surface mt-5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold">Eligibility</p>
-          <p className="text-muted mt-1 text-xs">Check the connected wallet for this stage.</p>
+          <p className="panel-heading-title">Eligibility</p>
+          <p className="m-0 mt-1 text-xs text-[var(--text-muted)]">
+            Check the connected wallet for this stage.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {verifiedForActiveWallet ? (
-            <span className="pill bg-success/15 text-success px-2 py-0.5 text-[11px]">
+            <span className="badge badge-success">
               OpenSea verified for {shortAddress(activeWallet!)}
             </span>
           ) : (
             <button
-              className="btn btn-ghost px-3 py-2 text-xs"
+              className="btn btn-ghost btn-sm"
               type="button"
               onClick={() => void verifyOpenSea()}
               disabled={!activeWallet || busy}
@@ -215,7 +217,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
             </button>
           )}
           <button
-            className="btn btn-secondary px-3 py-2 text-xs"
+            className="btn btn-secondary btn-sm"
             type="button"
             onClick={() => setRefreshNonce((value) => value + 1)}
             disabled={!activeWallet || busy}
@@ -226,33 +228,48 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
       </div>
 
       {!activeWallet ? (
-        <p className="text-muted mt-3 text-xs">Connect a wallet to check this drop.</p>
+        <p className="note note-muted mt-3">
+          <span>Connect a wallet to check this drop.</span>
+        </p>
       ) : null}
 
       {needsOpenSea && !verifiedForActiveWallet ? (
-        <p className="text-muted mt-3 text-xs">
-          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
-          connected wallet with OpenSea before checking its stage eligibility.
+        <p className="note note-muted mt-3">
+          <span>
+            Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
+            connected wallet with OpenSea before checking its stage eligibility.
+          </span>
         </p>
       ) : null}
 
       {session?.error && !verifiedForActiveWallet ? (
-        <p className="mt-3 text-sm text-danger">{session.error.message}</p>
+        <p className="note note-danger mt-3" role="alert">
+          <span>{session.error.message}</span>
+        </p>
       ) : null}
-      {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+      {error ? (
+        <p className="note note-danger mt-3" role="alert">
+          <span>{error}</span>
+        </p>
+      ) : null}
 
       {results.length ? (
-        <ul className="mt-3 grid gap-2">
+        <ul className="m-0 mt-3 grid list-none gap-2 p-0">
           {results.map((item) => (
-            <li key={`${item.wallet}:${item.stageId}`} className="bg-surface-muted rounded-lg p-3">
+            <li
+              key={`${item.wallet}:${item.stageId}`}
+              className="border-2 border-[var(--border-soft)] bg-[var(--surface)] p-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold capitalize">{item.stage}</span>
-                <span className={`pill px-2 py-0.5 text-[11px] ${resultClass(item.result)}`}>
+                <span className="text-sm font-bold capitalize">{item.stage}</span>
+                <span className={`badge ${resultClass(item.result)}`}>
                   {item.result === 'entitlement_required' ? 'entitlement required' : item.result}
                 </span>
               </div>
-              <p className="text-muted mt-1 text-xs">{item.reason}</p>
-              <p className="text-muted mt-1 text-[11px]">
+              <p className="m-0 mt-1.5 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                {item.reason}
+              </p>
+              <p className="m-0 mt-1.5 font-mono text-[10px] tracking-wide text-[var(--text-muted)] uppercase">
                 {item.confidence} ·{' '}
                 {item.publicFallback ? 'public fallback exists' : 'no public fallback'}
               </p>
@@ -265,10 +282,10 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
 }
 
 function resultClass(result: EligibilityResult['result']): string {
-  if (result === 'eligible') return 'bg-success/15 text-success';
-  if (result === 'ineligible') return 'bg-danger/15 text-danger';
-  if (result === 'entitlement_required') return 'bg-warning/15 text-warning';
-  return 'bg-warning/15 text-warning';
+  if (result === 'eligible') return 'badge-success';
+  if (result === 'ineligible') return 'badge-danger';
+  if (result === 'entitlement_required') return 'badge-warning';
+  return 'badge-warning';
 }
 
 function shortAddress(address: string): string {

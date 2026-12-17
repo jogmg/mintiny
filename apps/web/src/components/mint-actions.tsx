@@ -30,7 +30,7 @@ export function MintActions({
   return (
     <div>
       <div
-        className="bg-surface-muted grid grid-cols-2 gap-1 rounded-xl p-1"
+        className="segmented segmented-block"
         role="tablist"
         aria-label="Mint action"
       >
@@ -38,9 +38,7 @@ export function MintActions({
           type="button"
           role="tab"
           aria-selected={tab === 'now'}
-          className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-            tab === 'now' ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
-          }`}
+          className={tab === 'now' ? 'is-active' : ''}
           onClick={() => setTab('now')}
         >
           Mint now
@@ -49,9 +47,7 @@ export function MintActions({
           type="button"
           role="tab"
           aria-selected={tab === 'schedule'}
-          className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-            tab === 'schedule' ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink'
-          }`}
+          className={tab === 'schedule' ? 'is-active' : ''}
           onClick={() => setTab('schedule')}
         >
           Schedule / watch

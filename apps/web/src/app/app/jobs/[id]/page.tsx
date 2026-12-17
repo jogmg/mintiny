@@ -6,10 +6,10 @@ import { useParams, useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/site-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
+import { AppShell, EmptyState, Note, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import {
   formatWhen,
-  fundingStatusClass,
   fundingStatusLabel,
   isActiveJob,
   isJobEvent,
@@ -22,12 +22,13 @@ import {
   modeLabel,
   parseJobUpdate,
   shortId,
-  statusClass,
   statusLabel,
   targetLabel,
   windowLabel,
   type JobEventView,
+  type JobStatus,
   type JobView,
+  type WalletFundingStatus,
 } from '@/lib/jobs';
 import { useRealtimeEvents } from '@/lib/use-realtime';
 
@@ -154,15 +155,18 @@ export default function JobDetailPage() {
     <main className="min-h-screen">
       <SiteHeader />
 
-      <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:py-16">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link className="text-muted hover:text-ink text-sm" href="/app/jobs">
-            ← All scheduled mints
+      <AppShell>
+        <div className="page-enter flex flex-wrap items-center justify-between gap-3">
+          <Link className="back-link" href="/app/jobs">
+            <span aria-hidden="true">←</span> All scheduled mints
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <LiveStatusBadge status={realtimeStatus} />
             {updatedAt ? (
-              <span className="text-muted text-xs" aria-live="polite">
+              <span
+                className="font-mono text-[10px] tracking-wide text-[var(--text-muted)]"
+                aria-live="polite"
+              >
                 Updated {new Date(updatedAt).toLocaleTimeString()}
               </span>
             ) : null}
@@ -170,37 +174,45 @@ export default function JobDetailPage() {
         </div>
 
         {error ? (
-          <div className="mt-6 rounded-lg bg-danger/10 p-4 text-sm text-danger">{error}</div>
+          <Note tone="danger" role="alert" className="mt-5">
+            {error}
+          </Note>
         ) : null}
 
-        {!job && !error ? <div className="card mt-6 h-48 animate-pulse" /> : null}
+        {!job && !error ? (
+          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading job">
+            <span className="skeleton h-8 w-1/2" />
+            <span className="skeleton h-28 w-full" />
+            <span className="skeleton h-44 w-full" />
+          </div>
+        ) : null}
 
         {job ? (
           <>
-            <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="page-enter mt-5 flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 max-w-3xl">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`text-sm font-semibold ${statusClass(job.status)}`}
+                    className={`badge ${statusBadgeClass(job.status)}`}
                     aria-live="polite"
                   >
                     {statusLabel(job.status)}
                   </span>
-                  <span className="pill text-muted px-2 py-0.5 text-[11px]">
-                    {modeLabel(job.mode)}
+                  <span className="badge badge-muted">{modeLabel(job.mode)}</span>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    {shortId(job.id)}
                   </span>
-                  <span className="text-muted font-mono text-xs">{shortId(job.id)}</span>
                 </div>
-                <h1 className="mt-2 text-3xl font-bold tracking-tight">
+                <h1 className="page-title mt-3 text-[clamp(26px,3.4vw,42px)]">
                   {targetLabel(job.target)}
                 </h1>
-                <p className="text-muted mt-2 text-sm">
+                <p className="m-0 mt-2 text-sm text-[var(--text-muted)]">
                   {job.target?.stageLabel ?? 'Mint stage'} · {job.target?.chain ?? 'chain'} ·{' '}
                   {job.quantity} × {job.walletIds.length} wallet
                   {job.walletIds.length === 1 ? '' : 's'}
                 </p>
                 {countdown ? (
-                  <p className="text-brand mt-2 text-sm font-semibold">
+                  <p className="status-line mt-2.5 text-brand">
                     {job.mode === 'open' ? 'Opens in' : 'Runs in'}{' '}
                     <Countdown targetSeconds={countdown} />
                   </p>
@@ -209,14 +221,17 @@ export default function JobDetailPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {dropRef ? (
-                  <Link className="btn btn-ghost" href={`/app/drop/${encodeURIComponent(dropRef)}`}>
+                  <Link
+                    className="btn btn-secondary btn-sm"
+                    href={`/app/drop/${encodeURIComponent(dropRef)}`}
+                  >
                     Open drop
                   </Link>
                 ) : null}
                 {isActiveJob(job.status) ? (
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn btn-secondary btn-sm"
                     disabled={busy !== null}
                     onClick={() => void act('cancel')}
                   >
@@ -226,7 +241,7 @@ export default function JobDetailPage() {
                 {['failed', 'partial', 'expired'].includes(job.status) ? (
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary btn-sm"
                     disabled={busy !== null}
                     onClick={() => void act('retry')}
                   >
@@ -236,121 +251,159 @@ export default function JobDetailPage() {
               </div>
             </div>
 
-            <div className="card mt-6 p-6">
-              <dl className="grid gap-4 text-sm sm:grid-cols-2">
-                <Row label="Mode" value={modeLabel(job.mode)} />
-                <Row label="Run at" value={formatWhen(job.runAt)} />
-                {job.mode === 'open' ? (
-                  <>
-                    <Row label="Watch window" value={windowLabel(job.watchWindowSec)} />
-                    <Row label="Watch deadline" value={formatWhen(deadline)} />
-                  </>
+            <div className="mt-6 grid gap-5">
+              <Window title="Job record" meta={shortId(job.id)} className="page-enter">
+                <dl className="meta-grid m-0">
+                  <Row label="Mode" value={modeLabel(job.mode)} />
+                  <Row label="Run at" value={formatWhen(job.runAt)} />
+                  {job.mode === 'open' ? (
+                    <>
+                      <Row label="Watch window" value={windowLabel(job.watchWindowSec)} />
+                      <Row label="Watch deadline" value={formatWhen(deadline)} />
+                    </>
+                  ) : null}
+                  <Row label="Created" value={formatWhen(job.createdAt)} />
+                  <Row label="Started" value={formatWhen(job.startedAt)} />
+                  <Row label="Finished" value={formatWhen(job.finishedAt)} />
+                  <Row label="Gas preset" value={job.gasPreset} />
+                  <Row label="Attempts" value={String(job.attempts)} />
+                  <Row label="Protection" value={protectionLabel(job)} />
+                </dl>
+                {job.errorMessage ? (
+                  <Note tone="danger" className="mt-4">
+                    <span className="font-semibold">
+                      {job.errorCode ? `${job.errorCode}: ` : ''}
+                    </span>
+                    {job.errorMessage}
+                  </Note>
                 ) : null}
-                <Row label="Created" value={formatWhen(job.createdAt)} />
-                <Row label="Started" value={formatWhen(job.startedAt)} />
-                <Row label="Finished" value={formatWhen(job.finishedAt)} />
-                <Row label="Gas preset" value={job.gasPreset} />
-                <Row label="Attempts" value={String(job.attempts)} />
-                <div>
-                  <dt className="text-muted text-xs font-semibold tracking-[0.12em] uppercase">
-                    Protection
-                  </dt>
-                  <dd className="mt-1 font-medium">{protectionLabel(job)}</dd>
-                </div>
-              </dl>
-              {job.errorMessage ? (
-                <p className="mt-4 text-sm text-danger">
-                  {job.errorCode ? `${job.errorCode}: ` : ''}
-                  {job.errorMessage}
-                </p>
-              ) : null}
-            </div>
+              </Window>
 
-            {job.funding ? (
-              <div className="card mt-6 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold">Wallet funding</h2>
-                  <span className="text-muted text-xs">
-                    Checked {formatWhen(job.funding.checkedAt)}
-                  </span>
-                </div>
-                <p
-                  className={`mt-2 text-sm font-semibold ${
-                    job.funding.shortWalletIds.length > 0
-                      ? 'text-danger'
-                      : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
-                        ? 'text-warning'
-                        : 'text-success'
-                  }`}
+              {job.funding ? (
+                <Window
+                  title="Wallet funding"
+                  meta={`Checked ${formatWhen(job.funding.checkedAt)}`}
+                  className="page-enter"
                 >
-                  {job.funding.summary}
-                </p>
-                <ul className="mt-3 space-y-2 text-sm">
-                  {job.funding.wallets.map((wallet) => (
-                    <li
-                      key={wallet.walletId}
-                      className="border-line flex flex-wrap items-start justify-between gap-2 rounded-lg border px-3 py-2"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p
+                      className={`m-0 text-sm font-bold ${
+                        job.funding.shortWalletIds.length > 0
+                          ? 'text-[var(--danger)]'
+                          : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
+                            ? 'text-[var(--warning)]'
+                            : 'text-[var(--success)]'
+                      }`}
                     >
-                      <div className="min-w-0">
-                        <p className="font-mono text-xs">{wallet.address}</p>
-                        <p className="text-muted mt-1 text-xs">{wallet.message}</p>
-                      </div>
-                      <span
-                        className={`text-xs font-semibold ${fundingStatusClass(wallet.status)}`}
+                      {job.funding.summary}
+                    </p>
+                    <span
+                      className={`badge ${
+                        job.funding.shortWalletIds.length > 0
+                          ? 'badge-danger'
+                          : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
+                            ? 'badge-warning'
+                            : 'badge-success'
+                      }`}
+                    >
+                      {job.funding.shortWalletIds.length > 0
+                        ? 'Needs funds'
+                        : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
+                          ? 'Unknown'
+                          : 'Funded'}
+                    </span>
+                  </div>
+                  <ul className="m-0 mt-3 grid list-none gap-2 p-0">
+                    {job.funding.wallets.map((wallet) => (
+                      <li
+                        key={wallet.walletId}
+                        className="flex flex-wrap items-start justify-between gap-2 border-2 border-[var(--border-soft)] bg-[var(--surface-muted)] px-3 py-2"
                       >
-                        {fundingStatusLabel(wallet.status)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {!job.funding.gasKnown ? (
-                  <p className="text-muted mt-3 text-xs">
-                    Gas was not available when this check ran, so only the mint price was compared.
-                    It is estimated again at prewarm.
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
+                        <div className="min-w-0">
+                          <p className="m-0 font-mono text-[11px] font-semibold break-all">
+                            {wallet.address}
+                          </p>
+                          <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                            {wallet.message}
+                          </p>
+                        </div>
+                        <span className={`badge ${fundingBadgeClass(wallet.status)}`}>
+                          {fundingStatusLabel(wallet.status)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {!job.funding.gasKnown ? (
+                    <p className="field-hint mt-3 mb-0">
+                      Gas was not available when this check ran, so only the mint price was
+                      compared. It is estimated again at prewarm.
+                    </p>
+                  ) : null}
+                </Window>
+              ) : null}
 
-            <div className="card mt-6 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">Timeline</h2>
-                <span className="text-muted text-xs">
-                  {(job.events ?? []).length} event{(job.events ?? []).length === 1 ? '' : 's'}
-                </span>
-              </div>
-              <ol className="mt-4 space-y-4">
-                {(job.events ?? []).map((event) => (
-                  <EventRow key={event.seq} event={event} />
-                ))}
+              <Window
+                title="Timeline"
+                meta={`${(job.events ?? []).length} event${(job.events ?? []).length === 1 ? '' : 's'}`}
+                className="page-enter"
+              >
                 {(job.events ?? []).length === 0 ? (
-                  <li className="text-muted text-sm">
+                  <EmptyState
+                    title={
+                      isTerminalJob(job.status)
+                        ? 'No events recorded'
+                        : 'Waiting for the first event…'
+                    }
+                  >
                     {isTerminalJob(job.status)
                       ? 'No events were recorded for this job.'
-                      : 'Waiting for the first event…'}
-                  </li>
-                ) : null}
-              </ol>
+                      : 'Live updates will appear here as the job moves through the scheduler.'}
+                  </EmptyState>
+                ) : (
+                  <ol className="timeline m-0 list-none">
+                    {(job.events ?? []).map((event) => (
+                      <EventRow key={event.seq} event={event} />
+                    ))}
+                  </ol>
+                )}
+              </Window>
             </div>
 
-            <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
-              <p>
+            <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
+              <p className="m-0">
                 The timeline is durable: every transition is persisted with a sequence number, and a
-                reconnecting socket replays missed events after <code>lastEventId</code>.
+                reconnecting socket replays missed events after{' '}
+                <code className="mono-chip">lastEventId</code>.
               </p>
             </div>
           </>
         ) : null}
-      </div>
+      </AppShell>
     </main>
   );
+}
+
+function statusBadgeClass(status: JobStatus): string {
+  if (status === 'succeeded') return 'badge-success';
+  if (status === 'partial' || status === 'warming' || status === 'waiting' || status === 'hot') {
+    return 'badge-warning';
+  }
+  if (status === 'failed' || status === 'expired') return 'badge-danger';
+  if (status === 'cancelled') return 'badge-muted';
+  return 'badge-upcoming';
+}
+
+function fundingBadgeClass(status: WalletFundingStatus): string {
+  if (status === 'ok') return 'badge-success';
+  if (status === 'short') return 'badge-danger';
+  return 'badge-warning';
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-muted text-xs font-semibold tracking-[0.12em] uppercase">{label}</dt>
-      <dd className="mt-1 font-medium">{value}</dd>
+      <dt className="meta-label">{label}</dt>
+      <dd className="meta-value">{value}</dd>
     </div>
   );
 }
@@ -358,22 +411,27 @@ function Row({ label, value }: { label: string; value: string }) {
 function EventRow({ event }: { event: JobEventView }) {
   const detail = eventDetail(event);
   const tone =
-    event.level === 'error' ? 'text-danger' : event.level === 'warn' ? 'text-warning' : 'text-ink';
+    event.level === 'error'
+      ? 'text-[var(--danger)]'
+      : event.level === 'warn'
+        ? 'text-[var(--warning)]'
+        : 'text-[var(--text)]';
   const dot =
-    event.level === 'error' ? 'bg-danger' : event.level === 'warn' ? 'bg-warning' : 'bg-brand';
+    event.level === 'error'
+      ? 'timeline-dot timeline-dot-error'
+      : event.level === 'warn'
+        ? 'timeline-dot timeline-dot-warn'
+        : 'timeline-dot timeline-dot-info';
 
   return (
-    <li className="border-line relative border-l-2 pl-4">
-      <span
-        className={`absolute top-1.5 -left-[5px] h-2 w-2 rounded-full ${dot}`}
-        aria-hidden="true"
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`text-sm font-semibold ${tone}`}>{event.type}</span>
-        <span className="text-muted text-xs">{formatWhen(event.createdAt)}</span>
+    <li className="timeline-item">
+      <span className={dot} aria-hidden="true" />
+      <div className="timeline-header">
+        <span className={`timeline-type ${tone}`}>{event.type}</span>
+        <span className="timeline-time">{formatWhen(event.createdAt)}</span>
       </div>
-      {event.message ? <p className="text-muted mt-1 text-sm">{event.message}</p> : null}
-      {detail ? <p className="text-muted mt-1 text-xs">{detail}</p> : null}
+      {event.message ? <p className="timeline-message">{event.message}</p> : null}
+      {detail ? <p className="timeline-detail">{detail}</p> : null}
     </li>
   );
 }

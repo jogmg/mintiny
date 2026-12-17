@@ -6,6 +6,7 @@ import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
+import { Loader } from './ui';
 
 interface WalletSummary {
   id: string;
@@ -230,12 +231,12 @@ export function MintPanel({
 
   if (!me) {
     return (
-      <div>
-        <h2 className="text-sm font-semibold">Mint now</h2>
-        <p className="text-muted mt-2 text-sm">
+      <div className="empty-state">
+        <p className="empty-state-title">Mint now</p>
+        <p className="empty-state-copy">
           Sign in and select a vault wallet before building a quote.
         </p>
-        <Link className="btn btn-primary mt-5 w-full" href="/connect">
+        <Link className="btn btn-primary mt-1" href="/connect">
           Connect and sign in
         </Link>
       </div>
@@ -244,13 +245,13 @@ export function MintPanel({
 
   if (eligibleWallets.length === 0) {
     return (
-      <div>
-        <h2 className="text-sm font-semibold">Mint now</h2>
-        <p className="text-muted mt-2 text-sm">
+      <div className="empty-state">
+        <p className="empty-state-title">No signing wallet for {collectionChain}</p>
+        <p className="empty-state-copy">
           Connect a matching external wallet or generate/import a vault wallet before minting on{' '}
           {collectionChain}.
         </p>
-        <Link className="btn btn-primary mt-5 w-full" href="/connect">
+        <Link className="btn btn-primary mt-1" href="/connect">
           Manage vault wallets
         </Link>
       </div>
@@ -259,15 +260,23 @@ export function MintPanel({
 
   return (
     <div>
-      <h2 className="text-sm font-semibold">Mint now</h2>
+      <div className="panel-heading">
+        <h2 className="panel-heading-title">Mint now</h2>
+        <span className="panel-heading-meta">Simulate → sign</span>
+      </div>
       {stages.length === 0 ? (
-        <p className="text-muted mt-2 text-sm">No executable stage is available for this drop.</p>
+        <p className="note note-muted">
+          <span>No executable stage is available for this drop.</span>
+        </p>
       ) : (
-        <div className="mt-4 space-y-3">
-          <label className="block text-xs font-medium">
-            Stage
+        <div className="form-stack">
+          <div className="field">
+            <label className="field-label" htmlFor="mint-stage">
+              Stage
+            </label>
             <select
-              className="input mt-1 w-full"
+              id="mint-stage"
+              className="select"
               value={stageId}
               onChange={(event) => {
                 setStageId(event.target.value);
@@ -281,11 +290,14 @@ export function MintPanel({
                 </option>
               ))}
             </select>
-          </label>
-          <label className="block text-xs font-medium">
-            Signing wallet
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="mint-wallet">
+              Signing wallet
+            </label>
             <select
-              className="input mt-1 w-full"
+              id="mint-wallet"
+              className="select"
               value={walletId}
               onChange={(event) => {
                 setWalletId(event.target.value);
@@ -298,12 +310,15 @@ export function MintPanel({
                 </option>
               ))}
             </select>
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs font-medium">
-              Quantity
+          </div>
+          <div className="form-grid-2">
+            <div className="field">
+              <label className="field-label" htmlFor="mint-quantity">
+                Quantity
+              </label>
               <input
-                className="input mt-1 w-full"
+                id="mint-quantity"
+                className="input"
                 type="number"
                 min={1}
                 max={100}
@@ -313,11 +328,14 @@ export function MintPanel({
                   setQuote(null);
                 }}
               />
-            </label>
-            <label className="block text-xs font-medium">
-              Protection
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="mint-protection">
+                Protection
+              </label>
               <select
-                className="input mt-1 w-full"
+                id="mint-protection"
+                className="select"
                 value={protection}
                 onChange={(event) => {
                   setProtection(event.target.value as 'auto' | 'free' | 'off');
@@ -328,22 +346,25 @@ export function MintPanel({
                 <option value="free">Free only</option>
                 <option value="off">Off</option>
               </select>
-            </label>
+            </div>
           </div>
 
           {quote ? (
-            <div className="border-line rounded-xl border p-4">
-              <p className="text-xs font-semibold">Simulated quote</p>
-              <dl className="mt-3 space-y-2 text-xs">
+            <div className="surface p-4">
+              <div className="panel-heading mb-2">
+                <p className="panel-heading-title text-[13px]">Simulated quote</p>
+                <span className="badge badge-success">SIM OK</span>
+              </div>
+              <dl className="m-0 grid gap-2 text-xs">
                 <div className="flex justify-between gap-3">
-                  <dt className="text-muted">Mint value</dt>
-                  <dd>
+                  <dt className="text-[var(--text-muted)]">Mint value</dt>
+                  <dd className="tabular m-0 font-mono font-semibold">
                     {formatWei(quote.totalPriceWei, quote.currency.decimals, quote.currency.symbol)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt className="text-muted">Est. gas</dt>
-                  <dd>
+                  <dt className="text-[var(--text-muted)]">Est. gas</dt>
+                  <dd className="tabular m-0 font-mono font-semibold">
                     {formatWei(
                       quote.estimatedGasWei,
                       quote.currency.decimals,
@@ -351,9 +372,9 @@ export function MintPanel({
                     )}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-3 font-semibold">
+                <div className="mt-1 flex justify-between gap-3 border-t-2 border-dashed border-[var(--border-soft)] pt-2 font-semibold">
                   <dt>Total estimate</dt>
-                  <dd>
+                  <dd className="tabular m-0 font-mono font-bold">
                     {formatWei(
                       quote.estimatedTotalWei,
                       quote.currency.decimals,
@@ -363,40 +384,52 @@ export function MintPanel({
                 </div>
               </dl>
               {quote.prepared.approvalRequired && quote.prepared.approval ? (
-                <p className="bg-brand/10 mt-3 rounded-lg p-3 text-[11px]">
-                  This mint needs an ERC-20 approval for{' '}
-                  {formatWei(
-                    quote.prepared.approval.amount,
-                    quote.currency.decimals,
-                    quote.currency.symbol,
-                  )}{' '}
-                  before the mint can be broadcast.
+                <p className="note note-warning mt-3 text-[11px]">
+                  <span>
+                    This mint needs an ERC-20 approval for{' '}
+                    {formatWei(
+                      quote.prepared.approval.amount,
+                      quote.currency.decimals,
+                      quote.currency.symbol,
+                    )}{' '}
+                    before the mint can be broadcast.
+                  </span>
                 </p>
               ) : null}
-              <p className="text-muted mt-3 text-[11px]">
+              <p className="field-hint mt-3 mb-0">
                 Quote expires {new Date(quote.expiresAt).toLocaleTimeString()}
               </p>
               <button
-                className="btn btn-primary mt-4 w-full"
+                className="btn btn-primary btn-block mt-4"
                 type="button"
                 disabled={busy || Boolean(execution)}
                 onClick={executeMint}
               >
-                {busy
-                  ? 'Broadcasting…'
-                  : selectedWallet?.custody === 'external' && quote.prepared.approvalRequired
-                    ? 'Approve & mint'
-                    : 'Confirm & mint'}
+                {busy ? (
+                  <>
+                    <Loader /> Broadcasting…
+                  </>
+                ) : selectedWallet?.custody === 'external' && quote.prepared.approvalRequired ? (
+                  'Approve & mint'
+                ) : (
+                  'Confirm & mint'
+                )}
               </button>
             </div>
           ) : (
             <button
-              className="btn btn-primary w-full"
+              className="btn btn-primary btn-block"
               type="button"
               disabled={busy}
               onClick={createQuote}
             >
-              {busy ? 'Simulating…' : 'Build & simulate quote'}
+              {busy ? (
+                <>
+                  <Loader /> Simulating…
+                </>
+              ) : (
+                'Build & simulate quote'
+              )}
             </button>
           )}
         </div>
@@ -404,11 +437,13 @@ export function MintPanel({
 
       {execution ? <ReceiptSummary execution={execution} /> : null}
       {error ? (
-        <p className="mt-3 rounded-lg bg-danger/10 p-3 text-xs text-danger">{error}</p>
+        <p className="note note-danger mt-3" role="alert">
+          <span>{error}</span>
+        </p>
       ) : null}
 
-      <div className="border-line text-muted mt-6 border-t pt-4 text-xs leading-relaxed">
-        <p>
+      <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
+        <p className="m-0">
           Execution signs with the selected connected or encrypted vault wallet. Reverted or failed
           sends do not retry automatically.
         </p>
@@ -419,22 +454,25 @@ export function MintPanel({
 
 function ReceiptSummary({ execution }: { execution: MintExecution }) {
   const terminal = ['confirmed', 'reverted', 'failed'].includes(execution.status);
+  const tone = !terminal
+    ? 'badge-upcoming'
+    : execution.status === 'confirmed'
+      ? 'badge-success'
+      : 'badge-danger';
   return (
-    <div className="border-line mt-4 rounded-xl border p-4 text-xs">
+    <div className="surface mt-4 p-4 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-semibold">Mint receipt</p>
-        <span
-          className={`pill px-2 py-0.5 ${terminal ? 'bg-surface-muted' : 'bg-brand/15 text-brand'}`}
-        >
-          {execution.status}
-        </span>
+        <p className="panel-heading-title text-[13px]">Mint receipt</p>
+        <span className={`badge ${tone}`}>{execution.status}</span>
       </div>
       {execution.txHash ? (
-        <div className="mt-3 space-y-2">
-          <p className="text-muted break-all">Tx {execution.txHash}</p>
+        <div className="mt-3 grid gap-2">
+          <p className="m-0 font-mono text-[11px] break-all text-[var(--text-muted)]">
+            Tx {execution.txHash}
+          </p>
           {execution.explorer ? (
             <a
-              className="text-brand hover:underline"
+              className="text-link text-xs"
               href={execution.explorer}
               target="_blank"
               rel="noreferrer"
@@ -442,15 +480,21 @@ function ReceiptSummary({ execution }: { execution: MintExecution }) {
               View on explorer
             </a>
           ) : null}
-          {execution.blockNumber ? <p>Block {execution.blockNumber}</p> : null}
+          {execution.blockNumber ? (
+            <p className="m-0 font-mono text-[11px]">Block {execution.blockNumber}</p>
+          ) : null}
         </div>
       ) : null}
-      {execution.errorMessage ? <p className="mt-3 text-danger">{execution.errorMessage}</p> : null}
+      {execution.errorMessage ? (
+        <p className="note note-danger mt-3">
+          <span>{execution.errorMessage}</span>
+        </p>
+      ) : null}
       <Link
-        className="text-brand mt-3 inline-block hover:underline"
+        className="btn btn-secondary btn-sm mt-3"
         href={`/app/mint/${execution.executionId}`}
       >
-        Open receipt
+        Open receipt <span aria-hidden="true">→</span>
       </Link>
     </div>
   );

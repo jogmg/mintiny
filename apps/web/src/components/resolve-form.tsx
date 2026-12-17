@@ -4,6 +4,14 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import type { CollectionResponse } from '@/lib/collections';
+import { Loader, Note } from './ui';
+
+const EXAMPLES = [
+  'OpenSea collection, asset, or item URL',
+  'Raw ERC-721/1155 contract, optionally with chain and quantity',
+  'Scatter, Zora, or Manifold URLs when the contract is known',
+  'Examples: “0x… on base”, “toadlings”',
+];
 
 export function ResolveForm() {
   const router = useRouter();
@@ -36,40 +44,57 @@ export function ResolveForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-8">
-      <label className="text-muted mb-2 block text-sm font-medium" htmlFor="drop-input">
-        Collection link or contract
-      </label>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <input
-          id="drop-input"
-          className="border-line bg-surface min-w-0 flex-1 rounded-lg border px-4 py-3 text-sm outline-none focus:border-[var(--color-brand)]"
-          placeholder="https://opensea.io/collection/toadlings or 0x… on base"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button
-          className="btn btn-primary shrink-0"
-          type="submit"
-          disabled={loading || !input.trim()}
-        >
-          {loading ? 'Resolving…' : 'Resolve drop'}
-        </button>
+    <form onSubmit={onSubmit} className="mt-0">
+      <div className="field">
+        <label className="field-label" htmlFor="drop-input">
+          Collection link or contract
+        </label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            id="drop-input"
+            className="input min-w-0 flex-1"
+            placeholder="https://opensea.io/collection/toadlings or 0x… on base"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button
+            className="btn btn-primary btn-lg shrink-0"
+            type="submit"
+            disabled={loading || !input.trim()}
+          >
+            {loading ? (
+              <>
+                <Loader /> Resolving…
+              </>
+            ) : (
+              <>
+                Resolve drop <span aria-hidden="true">→</span>
+              </>
+            )}
+          </button>
+        </div>
+        <p className="field-hint">
+          Paste any supported drop URL, a collection slug, or a contract address with its chain.
+        </p>
       </div>
 
       {error ? (
-        <p className="text-danger mt-3 text-sm" role="alert">
+        <Note tone="danger" role="alert" className="mt-4">
           {error}
-        </p>
+        </Note>
       ) : null}
 
-      <div className="text-muted mt-4 grid gap-2 text-xs sm:grid-cols-2">
-        <p>OpenSea collection, asset, or item URL</p>
-        <p>Raw ERC-721/1155 contract, optionally with chain and quantity</p>
-        <p>Scatter, Zora, or Manifold URLs when the contract is known</p>
-        <p>Examples: “0x… on base”, “toadlings”, “in 5m” is not a target</p>
+      <div className="mt-5 grid gap-x-6 gap-y-2 border-t-2 border-dashed border-[var(--border-soft)] pt-4 sm:grid-cols-2">
+        {EXAMPLES.map((example, index) => (
+          <p key={example} className="m-0 flex items-start gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
+            <span className="font-mono text-[10px] font-semibold text-brand" aria-hidden="true">
+              0{index + 1}
+            </span>
+            {example}
+          </p>
+        ))}
       </div>
     </form>
   );

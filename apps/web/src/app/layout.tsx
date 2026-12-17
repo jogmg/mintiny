@@ -1,6 +1,20 @@
 import type { Metadata, Viewport } from 'next';
+import { IBM_Plex_Mono, Space_Grotesk } from 'next/font/google';
 import { Providers } from './providers';
 import './globals.css';
+
+const display = Space_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-display',
+  display: 'swap',
+});
+
+const mono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-plex-mono',
+  display: 'swap',
+});
 
 const origin = process.env.NEXT_PUBLIC_ORIGIN ?? 'http://localhost:3000';
 
@@ -23,8 +37,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7f7fb' },
-    { media: '(prefers-color-scheme: dark)', color: '#090910' },
+    { media: '(prefers-color-scheme: light)', color: '#e8e5d9' },
+    { media: '(prefers-color-scheme: dark)', color: '#0c100c' },
   ],
 };
 
@@ -38,11 +52,11 @@ try {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${mono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>
+      <body className="desk">
         <Providers>{children}</Providers>
       </body>
     </html>

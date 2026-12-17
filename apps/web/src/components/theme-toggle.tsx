@@ -20,16 +20,20 @@ export function ThemeToggle() {
     }
   }
 
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+
   return (
     <button
       type="button"
       onClick={toggle}
-      className="btn btn-ghost"
-      aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
-      title={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+      className="btn btn-ghost btn-sm"
+      aria-label={label}
+      title={label}
     >
-      <span aria-hidden="true">{dark ? '☀' : '☾'}</span>
-      <span className="hidden sm:inline">{dark ? 'Light' : 'Dark'}</span>
+      <span aria-hidden="true" className="text-sm leading-none">
+        {dark ? '☀' : '☾'}
+      </span>
+      <span className="hidden lg:inline">{dark ? 'Light' : 'Dark'}</span>
     </button>
   );
 }
