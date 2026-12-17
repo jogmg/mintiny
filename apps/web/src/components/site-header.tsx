@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ThemeToggle } from './theme-toggle';
+import { ConnectWalletButton } from './connect-wallet';
 
 const PRIMARY_NAV = [
   { href: '/app/drop', label: 'Resolve drop' },
@@ -78,10 +78,9 @@ export function SiteHeader() {
         </nav>
 
         <div className="menubar-actions">
-          <ThemeToggle />
-          <Link className="btn btn-primary btn-sm desktop-connect" href="/connect">
+          <ConnectWalletButton className="btn btn-primary btn-sm desktop-connect">
             Connect wallet
-          </Link>
+          </ConnectWalletButton>
           <button
             type="button"
             className="btn btn-secondary btn-sm mobile-nav"
@@ -113,13 +112,12 @@ export function SiteHeader() {
                 </Link>
               );
             })}
-            <Link
-              href="/connect"
+            <ConnectWalletButton
               className="btn btn-primary btn-block mt-3"
               onClick={() => setMenuOpen(false)}
             >
               Connect wallet
-            </Link>
+            </ConnectWalletButton>
           </nav>
         </div>
       ) : null}

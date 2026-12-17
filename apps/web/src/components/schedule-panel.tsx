@@ -6,6 +6,7 @@ import { formatUnits, parseUnits } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
+import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Loader } from '@/components/ui';
 import {
   formatWhen,
@@ -357,9 +358,9 @@ export function SchedulePanel({
           Sign in before scheduling. Scheduled and watch jobs sign server-side with a vault wallet;
           the browser does not need to stay open.
         </p>
-        <Link className="btn btn-primary mt-1" href="/connect">
+        <ConnectWalletButton className="btn btn-primary mt-1">
           Connect and sign in
-        </Link>
+        </ConnectWalletButton>
       </div>
     );
   }
@@ -381,9 +382,9 @@ export function SchedulePanel({
           Scheduling requires a vault wallet on {collectionChain}. External wallets can only mint
           while you confirm in the browser.
         </p>
-        <Link className="btn btn-primary mt-1" href="/connect">
+        <ConnectWalletButton className="btn btn-primary mt-1">
           Create a vault wallet
-        </Link>
+        </ConnectWalletButton>
       </div>
     );
   }

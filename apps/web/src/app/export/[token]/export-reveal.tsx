@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { ConnectWalletButton } from '@/components/connect-wallet';
 import { EmptyState, Note } from '@/components/ui';
 
 interface ExportResult {
@@ -102,9 +102,9 @@ export function ExportReveal() {
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
-        <Link className="back-link" href="/connect">
+        <ConnectWalletButton className="connect-link back-link">
           <span aria-hidden="true">←</span> Back to wallet
-        </Link>
+        </ConnectWalletButton>
 
         <div className="window mt-5">
           <div className="window-bar">
@@ -135,9 +135,9 @@ export function ExportReveal() {
                   Export links expire quickly and can only be opened once. Start a new export from
                   the wallet panel if you still need the key.
                 </p>
-                <Link className="btn btn-secondary btn-block" href="/connect">
+                <ConnectWalletButton className="btn btn-secondary btn-block">
                   Return to wallet
-                </Link>
+                </ConnectWalletButton>
               </div>
             ) : result ? (
               <div className="mt-5 grid gap-4">
@@ -197,9 +197,9 @@ export function ExportReveal() {
                 <EmptyState title="Key cleared">
                   The key has been cleared from this page. The one-time link cannot be used again.
                 </EmptyState>
-                <Link className="btn btn-secondary btn-block" href="/connect">
+                <ConnectWalletButton className="btn btn-secondary btn-block">
                   Return to wallet
-                </Link>
+                </ConnectWalletButton>
               </div>
             )}
           </div>

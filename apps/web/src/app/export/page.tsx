@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Note, Window } from '@/components/ui';
 
 export const metadata: Metadata = {
@@ -11,9 +11,9 @@ export default function ExportLandingPage() {
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
-        <Link className="back-link" href="/connect">
+        <ConnectWalletButton className="connect-link back-link">
           <span aria-hidden="true">←</span> Back to wallet
-        </Link>
+        </ConnectWalletButton>
 
         <Window title="Key export" meta="ONE-TIME LINK" className="mt-5">
           <p className="eyebrow text-brand">Key export</p>
@@ -29,9 +29,9 @@ export default function ExportLandingPage() {
             <strong>Key safety.</strong> Export links expire quickly and open only once. A revealed
             key is cleared from the page after 60 seconds.
           </Note>
-          <Link className="btn btn-primary btn-block mt-5" href="/connect">
+          <ConnectWalletButton className="btn btn-primary btn-block mt-5">
             Go to wallet <span aria-hidden="true">→</span>
-          </Link>
+          </ConnectWalletButton>
         </Window>
       </div>
     </main>

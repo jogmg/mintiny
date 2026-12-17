@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ConnectWalletButton } from '@/components/connect-wallet';
 import { SiteHeader } from '@/components/site-header';
 import { Note, StatStrip, Window } from '@/components/ui';
 
@@ -45,11 +46,11 @@ const steps = [
   },
 ];
 
-const quickLinks = [
+const quickLinks: { href: string; label: string; connect?: boolean }[] = [
   { href: '/app/drop', label: 'Resolve a drop' },
   { href: '/app/jobs', label: 'Scheduled mints' },
   { href: '/app/notifications', label: 'Notifications' },
-  { href: '/connect', label: 'Connect wallet' },
+  { href: '/connect', label: 'Connect wallet', connect: true },
 ];
 
 const traceLines = [
@@ -88,9 +89,9 @@ export default function HomePage() {
               <Link className="btn btn-primary btn-lg" href="/app/drop">
                 Resolve a drop <span aria-hidden="true">→</span>
               </Link>
-              <Link className="btn btn-secondary btn-lg" href="/connect">
+              <ConnectWalletButton className="btn btn-secondary btn-lg">
                 Connect and sign in
-              </Link>
+              </ConnectWalletButton>
               <a className="btn btn-ghost btn-lg" href="#how">
                 See how it works
               </a>
@@ -140,14 +141,26 @@ export default function HomePage() {
 
       <div className="page-wrap pt-6">
         <nav className="quick-links" aria-label="Quick links">
-          {quickLinks.map((link) => (
-            <Link key={link.href} className="quick-link" href={link.href}>
-              <span>{link.label}</span>
-              <span className="quick-link-arrow" aria-hidden="true">
-                →
-              </span>
-            </Link>
-          ))}
+          {quickLinks.map((link) => {
+            const content = (
+              <>
+                <span>{link.label}</span>
+                <span className="quick-link-arrow" aria-hidden="true">
+                  →
+                </span>
+              </>
+            );
+
+            return link.connect ? (
+              <ConnectWalletButton key={link.href} className="quick-link quick-link-button">
+                {content}
+              </ConnectWalletButton>
+            ) : (
+              <Link key={link.href} className="quick-link" href={link.href}>
+                {content}
+              </Link>
+            );
+          })}
         </nav>
       </div>
 
@@ -230,9 +243,9 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link className="btn btn-primary btn-lg" href="/connect">
+            <ConnectWalletButton className="btn btn-primary btn-lg">
               Open wallet connect
-            </Link>
+            </ConnectWalletButton>
             <Link className="btn btn-secondary btn-lg" href="/app/drop">
               Resolve a drop
             </Link>
@@ -250,9 +263,9 @@ export default function HomePage() {
             <Link className="hover:text-[var(--text)]" href="/app/jobs">
               Jobs
             </Link>
-            <Link className="hover:text-[var(--text)]" href="/connect">
+            <ConnectWalletButton className="connect-link hover:text-[var(--text)]">
               Wallet
-            </Link>
+            </ConnectWalletButton>
             <span>
               API health: <code className="mono-chip">/api/health</code>
             </span>

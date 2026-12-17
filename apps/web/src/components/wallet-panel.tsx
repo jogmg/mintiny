@@ -100,7 +100,29 @@ function formatUtc(iso: string): string {
   return `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-export function WalletPanel() {
+function WindowCloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      className="window-close"
+      data-wallet-close
+      autoFocus
+      aria-label="Close wallet dialog"
+      title="Close wallet dialog"
+      onClick={onClose}
+    >
+      <span aria-hidden="true">×</span>
+    </button>
+  );
+}
+
+export function WalletPanel({
+  onClose,
+  embedded = false,
+}: {
+  onClose?: () => void;
+  embedded?: boolean;
+} = {}) {
   const [mounted, setMounted] = useState(false);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -475,6 +497,7 @@ export function WalletPanel() {
           <span className="window-bar-dot" aria-hidden="true" />
           <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
           <span className="window-bar-title">Wallet console</span>
+          {onClose ? <WindowCloseButton onClose={onClose} /> : null}
         </div>
         <div className="window-body grid gap-3">
           <span className="skeleton skeleton-title w-40" />
@@ -513,7 +536,7 @@ export function WalletPanel() {
       : 'Connect a wallet';
 
   return (
-    <section className="window page-enter" aria-label="Wallet console">
+    <section className={`window${embedded ? '' : ' page-enter'}`} aria-label="Wallet console">
       <div className="window-bar">
         <span className="window-bar-dot" aria-hidden="true" />
         <span className="window-bar-dot" aria-hidden="true" />
@@ -522,6 +545,7 @@ export function WalletPanel() {
         <span className="window-bar-meta">
           {matchesSession ? 'SIGNED IN' : isConnected ? 'CONNECTED' : 'OFFLINE'}
         </span>
+        {onClose ? <WindowCloseButton onClose={onClose} /> : null}
       </div>
 
       <div className="window-body">

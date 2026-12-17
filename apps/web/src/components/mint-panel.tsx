@@ -6,6 +6,7 @@ import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
+import { ConnectWalletButton } from './connect-wallet';
 import { Loader } from './ui';
 
 interface WalletSummary {
@@ -236,9 +237,9 @@ export function MintPanel({
         <p className="empty-state-copy">
           Sign in and select a vault wallet before building a quote.
         </p>
-        <Link className="btn btn-primary mt-1" href="/connect">
+        <ConnectWalletButton className="btn btn-primary mt-1">
           Connect and sign in
-        </Link>
+        </ConnectWalletButton>
       </div>
     );
   }
@@ -251,9 +252,9 @@ export function MintPanel({
           Connect a matching external wallet or generate/import a vault wallet before minting on{' '}
           {collectionChain}.
         </p>
-        <Link className="btn btn-primary mt-1" href="/connect">
+        <ConnectWalletButton className="btn btn-primary mt-1">
           Manage vault wallets
-        </Link>
+        </ConnectWalletButton>
       </div>
     );
   }

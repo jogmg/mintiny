@@ -36,26 +36,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#e8e5d9' },
-    { media: '(prefers-color-scheme: dark)', color: '#0c100c' },
-  ],
+  themeColor: '#e8e5d9',
 };
-
-const themeScript = `
-try {
-  var stored = localStorage.getItem('mintiny-theme');
-  var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-  if (dark) document.documentElement.classList.add('dark');
-} catch (e) {}
-`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${display.variable} ${mono.variable}`}>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
+    <html lang="en" className={`${display.variable} ${mono.variable}`}>
       <body className="desk">
         <Providers>{children}</Providers>
       </body>

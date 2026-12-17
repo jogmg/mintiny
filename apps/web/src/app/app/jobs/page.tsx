@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
+import { ConnectWalletButton } from '@/components/connect-wallet';
 import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import {
@@ -184,9 +185,9 @@ export default function JobsPage() {
           <Note tone="danger" role="alert" className="mt-5">
             <p className="m-0">{error}</p>
             {/unauth|session|sign in/i.test(error) ? (
-              <Link className="btn btn-secondary btn-sm mt-3" href="/connect">
+              <ConnectWalletButton className="btn btn-secondary btn-sm mt-3">
                 Sign in
-              </Link>
+              </ConnectWalletButton>
             ) : null}
           </Note>
         ) : null}
