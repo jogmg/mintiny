@@ -20,7 +20,6 @@
 
 ```
 /                         Landing
-/connect                  Wallet connect
 /onboarding               Create wallet → Preferences → First drop
 /app                      Dashboard
 /app/drop/[ref]           Drop detail

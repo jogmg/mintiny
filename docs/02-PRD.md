@@ -226,7 +226,6 @@ Mintiny is a multi-tenant NFT minting platform with three surfaces (web, Discord
 | Route | Purpose |
 | --- | --- |
 | `/` | Landing: value prop, live demo card, CTA. |
-| `/connect` | Wallet connect + SIWE. |
 | `/onboarding` | 3-step setup (wallet → preferences → first drop). |
 | `/app` | Dashboard: active jobs, next drops, wallet summary, recent activity. |
 | `/app/drop/[ref]` | Drop detail (ref = `chain:address` or slug). |

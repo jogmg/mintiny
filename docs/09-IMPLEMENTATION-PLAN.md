@@ -160,8 +160,8 @@ Use a dedicated least-privilege MongoDB user, TLS, and an IP access list that in
 | F-03 | DB models v1 | `packages/db/src/models`, `packages/db/migrations` | Migration creates indexes/TTLs; seed works | ✅ Done (applied to cloud DB; seed verified) |
 | F-04 | Redis + BullMQ wiring | `packages/events`, `apps/worker` | A test job round-trips | ✅ Done (`ping` job round-trip verified) |
 | F-05 | API shell | `apps/api` | `/health`, error envelope, request IDs | ✅ Done |
-| F-06 | Web shell | `apps/web` | Layout, theme, landing page | ✅ Done (`/` and `/connect` return 200) |
-| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/app/connect` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
+| F-06 | Web shell | `apps/web` | Layout, theme, landing page | ✅ Done (`/` returns 200) |
+| F-07 | SIWE auth | `apps/api/src/auth`, `apps/web/src/components/wallet-panel.tsx` | Sign in, `/auth/me`, refresh, logout | ✅ Done (smoke test passed; disconnect clears the wallet and server session; `/auth/me` returns the session address) |
 | F-08 | Chain registry | `packages/chains/src/registry.ts` | 12 chains with RPC + health check | ✅ Done (public RPCs may report degraded) |
 | F-09 | Observability | Pino, OTel, Sentry | Trace from API request to worker | ◐ Partial (wiring present; end-to-end trace not verified) |
 | F-10 | Public origin | `infra/caddy`, `infra/docker/Dockerfile`, `infra/docker/docker-compose.prod.yml`, `infra/scripts/deploy.sh`, `.github/workflows/deploy.yml` | Web, `/api`, `/ws` served over one HTTPS host with secure cookies; `/health` exposes scheduler host mode | ✅ Done (Caddy, Compose, deploy script, and GitHub Actions workflow live; first deploy and manual dispatch both verified) |
