@@ -328,6 +328,27 @@ h4 {
   box-shadow: 6px 6px 0 var(--shadow);
 }
 
+.connect-toast {
+  position: fixed;
+  z-index: 70;
+  bottom: 20px;
+  left: 50%;
+  width: min(440px, calc(100vw - 32px));
+  transform: translateX(-50%);
+}
+
+.connect-toast .note {
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  box-shadow: 4px 4px 0 var(--shadow);
+}
+
+.connect-toast-copy {
+  flex: 1;
+  min-width: 0;
+}
+
 @keyframes modal-fade {
   from {
     opacity: 0;

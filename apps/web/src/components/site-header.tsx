@@ -78,7 +78,10 @@ export function SiteHeader() {
         </nav>
 
         <div className="menubar-actions">
-          <ConnectWalletButton className="btn btn-primary btn-sm desktop-connect">
+          <ConnectWalletButton
+            className="btn btn-primary btn-sm desktop-connect"
+            connectedLabel="Connected"
+          >
             Connect wallet
           </ConnectWalletButton>
           <button
@@ -114,6 +117,7 @@ export function SiteHeader() {
             })}
             <ConnectWalletButton
               className="btn btn-primary btn-block mt-3"
+              connectedLabel="Connected"
               onClick={() => setMenuOpen(false)}
             >
               Connect wallet

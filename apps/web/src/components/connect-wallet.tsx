@@ -11,6 +11,8 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from 'react';
+import { useAccount } from 'wagmi';
+import { useInjectedWallet } from '@/lib/injected-wallet';
 
 const WalletPanel = dynamic(() => import('./wallet-panel').then((module) => module.WalletPanel), {
   ssr: false,
@@ -21,8 +23,9 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface ConnectWalletContextValue {
-  openConnectWallet: () => void;
-  closeConnectWallet: () => void;
+  isConnected: boolean;
+  connecting: boolean;
+  connectOrOpenWallet: () => Promise<void>;
 }
 
 const ConnectWalletContext = createContext<ConnectWalletContextValue | null>(null);
@@ -37,45 +40,82 @@ export function useConnectWallet(): ConnectWalletContextValue {
 
 export function ConnectWalletProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const openConnectWallet = useCallback(() => setOpen(true), []);
+  const { isConnected } = useAccount();
+  const { connect, connecting, connectError, clearConnectError } = useInjectedWallet();
+
   const closeConnectWallet = useCallback(() => setOpen(false), []);
 
-  // Old links to /connect redirect here with ?connect=1. Open the dialog and
-  // remove the marker so closing and refreshing does not reopen it.
+  const connectOrOpenWallet = useCallback(async () => {
+    if (connecting) return;
+    if (isConnected) {
+      clearConnectError();
+      setOpen(true);
+      return;
+    }
+    // Connect first; the dialog only opens once a wallet is connected.
+    const connected = await connect();
+    if (connected) setOpen(true);
+  }, [clearConnectError, connect, connecting, isConnected]);
+
+  // If the wallet disconnects (extension, Disconnect, or Sign out), hide the
+  // dialog so it only ever shows connected wallet states. Only react to a
+  // true -> false transition so the post-connect open is never clobbered while
+  // wagmi's isConnected update is still propagating.
+  const wasConnected = useRef(isConnected);
   useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('connect') !== '1') return;
-    setOpen(true);
-    url.searchParams.delete('connect');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  }, []);
+    if (wasConnected.current && !isConnected) setOpen(false);
+    wasConnected.current = isConnected;
+  }, [isConnected]);
 
   return (
-    <ConnectWalletContext.Provider value={{ openConnectWallet, closeConnectWallet }}>
+    <ConnectWalletContext.Provider value={{ isConnected, connecting, connectOrOpenWallet }}>
       {children}
-      <ConnectWalletDialog open={open} onClose={closeConnectWallet} />
+      <ConnectWalletDialog open={open && isConnected} onClose={closeConnectWallet} />
+      {connectError ? (
+        <div className="connect-toast">
+          <div className="note note-danger" role="alert">
+            <span className="connect-toast-copy">{connectError}</span>
+            <button
+              type="button"
+              className="window-close"
+              aria-label="Dismiss connection error"
+              title="Dismiss connection error"
+              onClick={clearConnectError}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </ConnectWalletContext.Provider>
   );
 }
 
 export function ConnectWalletButton({
   children,
+  connectedLabel,
   onClick,
   type = 'button',
+  disabled,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode }) {
-  const { openConnectWallet } = useConnectWallet();
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  children: ReactNode;
+  connectedLabel?: ReactNode;
+}) {
+  const { isConnected, connecting, connectOrOpenWallet } = useConnectWallet();
 
   return (
     <button
       {...props}
       type={type}
+      disabled={disabled || connecting}
+      aria-busy={connecting || undefined}
       onClick={(event) => {
         onClick?.(event);
-        openConnectWallet();
+        void connectOrOpenWallet();
       }}
     >
-      {children}
+      {isConnected && connectedLabel ? connectedLabel : children}
     </button>
   );
 }
@@ -158,7 +198,7 @@ function ConnectWalletDialog({ open, onClose }: { open: boolean; onClose: () => 
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Connect wallet"
+        aria-label="Wallet"
         className="wallet-dialog"
       >
         <WalletPanel embedded onClose={onClose} />

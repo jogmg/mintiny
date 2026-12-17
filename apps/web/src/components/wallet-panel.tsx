@@ -3,18 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CHAINS } from '@mintiny/chains';
 import { SiweMessage } from 'siwe';
-import {
-  ConnectorAlreadyConnectedError,
-  useAccount,
-  useChainId,
-  useConnect,
-  useDisconnect,
-  useSignMessage,
-} from 'wagmi';
+import { useAccount, useChainId, useDisconnect, useSignMessage } from 'wagmi';
 import { apiFetch } from '@/lib/api';
 import { sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
+import { disconnectInjectedWallet } from '@/lib/injected-wallet';
 import { resolveImportKey } from '@/lib/seed-phrase';
-import { wagmiConfig } from '@/lib/wagmi';
 import { ConfirmDialog } from './confirm-dialog';
 import { Note } from './ui';
 
@@ -155,7 +148,6 @@ export function WalletPanel({
 
   const { address, isConnected, chain } = useAccount();
   const chainId = useChainId();
-  const { connectors, connectAsync, isPending: connecting, error: connectError } = useConnect();
   const { disconnectAsync, isPending: disconnecting } = useDisconnect();
   const { signMessageAsync, isPending: signing } = useSignMessage();
 
@@ -187,45 +179,7 @@ export function WalletPanel({
   }, [loadMe]);
 
   async function hardDisconnect() {
-    try {
-      await disconnectAsync();
-    } catch {
-      // Some wallets refuse to revoke permissions. Force wagmi back to a clean
-      // state so the next connect does not fail with "Connector already connected".
-      wagmiConfig.setState((state) => ({
-        ...state,
-        connections: new Map(),
-        current: null,
-        status: 'disconnected',
-      }));
-    }
-  }
-
-  async function handleConnect() {
-    const connector = connectors[0];
-    if (!connector) return;
-    setError(null);
-
-    try {
-      await connectAsync({ connector });
-    } catch (cause) {
-      const alreadyConnected =
-        cause instanceof ConnectorAlreadyConnectedError ||
-        (cause instanceof Error && /already connected/i.test(cause.message));
-
-      if (!alreadyConnected) {
-        setError(errorMessage(cause));
-        return;
-      }
-
-      // Stale wagmi state: reset the connection, then retry once.
-      await hardDisconnect();
-      try {
-        await connectAsync({ connector });
-      } catch (retryCause) {
-        setError(errorMessage(retryCause));
-      }
-    }
+    await disconnectInjectedWallet(disconnectAsync);
   }
 
   async function signIn() {
@@ -529,11 +483,9 @@ export function WalletPanel({
 
   const connectionLabel = matchesSession
     ? 'Signed in'
-    : isConnected
-      ? me
-        ? 'Switch account'
-        : 'Ready to sign in'
-      : 'Connect a wallet';
+    : me
+      ? 'Switch account'
+      : 'Ready to sign in';
 
   return (
     <section className={`window${embedded ? '' : ' page-enter'}`} aria-label="Wallet console">
@@ -542,9 +494,7 @@ export function WalletPanel({
         <span className="window-bar-dot" aria-hidden="true" />
         <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
         <span className="window-bar-title">Wallet console</span>
-        <span className="window-bar-meta">
-          {matchesSession ? 'SIGNED IN' : isConnected ? 'CONNECTED' : 'OFFLINE'}
-        </span>
+        <span className="window-bar-meta">{matchesSession ? 'SIGNED IN' : 'CONNECTED'}</span>
         {onClose ? <WindowCloseButton onClose={onClose} /> : null}
       </div>
 
@@ -554,115 +504,85 @@ export function WalletPanel({
             <p className="eyebrow text-brand">Wallet</p>
             <h2 className="panel-title mt-1.5 text-[22px]">{connectionLabel}</h2>
           </div>
-          <span
-            className={`badge ${
-              matchesSession
-                ? 'badge-success'
-                : isConnected
-                  ? 'badge-warning'
-                  : 'badge-muted'
-            }`}
-          >
+          <span className={`badge ${matchesSession ? 'badge-success' : 'badge-warning'}`}>
             <span className="badge-dot" aria-hidden="true" />
-            {matchesSession ? 'Session active' : isConnected ? 'Wallet linked' : 'Not connected'}
+            {matchesSession ? 'Session active' : 'Wallet linked'}
           </span>
         </div>
 
-        {!isConnected ? (
-          <div className="form-stack mt-5">
-            <p className="body-copy text-sm">
-              Use an injected wallet such as MetaMask, Rabby, or a browser wallet. Connecting never
-              asks for a seed phrase or private key.
-            </p>
+        <div className="form-stack mt-5">
+          <div className="surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <p className="m-0 font-mono text-sm font-semibold">
+                {address ? shortAddress(address) : 'Unknown'}
+              </p>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                {chain?.name ?? 'Unknown network'}
+              </p>
+            </div>
             <button
               type="button"
-              className="btn btn-primary btn-block btn-lg"
-              disabled={connecting || connectors.length === 0}
-              onClick={() => void handleConnect()}
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={() => void signOut()}
             >
-              {connecting ? 'Connecting…' : 'Connect injected wallet'}
+              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
             </button>
-            {connectError ? (
-              <Note tone="danger" role="alert">
-                {connectError.message}
-              </Note>
-            ) : null}
           </div>
-        ) : (
-          <div className="form-stack mt-5">
-            <div className="surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+
+          {matchesSession && me ? (
+            <div className="surface flex flex-wrap items-center justify-between gap-3 border-dashed px-4 py-3">
               <div className="min-w-0">
-                <p className="m-0 font-mono text-sm font-semibold">
-                  {address ? shortAddress(address) : 'Unknown'}
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {chain?.name ?? 'Unknown network'}
+                <p className="data-label text-muted">Mintiny account</p>
+                <p className="mt-1 text-sm font-semibold">{displayName}</p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {vaultWallets.length} vault wallet{vaultWallets.length === 1 ? '' : 's'}
                 </p>
               </div>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-secondary btn-sm shrink-0"
                 disabled={busy}
                 onClick={() => void signOut()}
               >
-                {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+                {disconnecting ? 'Signing out…' : 'Sign out'}
               </button>
             </div>
-
-            {matchesSession && me ? (
-              <div className="surface flex flex-wrap items-center justify-between gap-3 border-dashed px-4 py-3">
-                <div className="min-w-0">
-                  <p className="data-label text-muted">Mintiny account</p>
-                  <p className="mt-1 text-sm font-semibold">{displayName}</p>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    {vaultWallets.length} vault wallet{vaultWallets.length === 1 ? '' : 's'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm shrink-0"
-                  disabled={busy}
-                  onClick={() => void signOut()}
-                >
-                  {disconnecting ? 'Signing out…' : 'Sign out'}
-                </button>
-              </div>
-            ) : (
-              <div className="form-stack">
-                {me && sessionAddress ? (
-                  <p className="body-copy text-sm">
-                    You are signed in as{' '}
-                    <span className="font-mono font-semibold text-[var(--text)]">
-                      {shortAddress(sessionAddress)}
-                    </span>
-                    . Sign in with{' '}
-                    <span className="font-mono font-semibold text-[var(--text)]">
-                      {shortAddress(connectedAddress ?? '')}
-                    </span>{' '}
-                    to switch accounts.
-                  </p>
-                ) : (
-                  <p className="body-copy text-sm">
-                    Sign a short message to prove you control this wallet. The signature cannot move
-                    funds.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-primary btn-block btn-lg"
-                  disabled={busy || loading}
-                  onClick={() => void signIn()}
-                >
-                  {signingInBusy
-                    ? 'Waiting for signature…'
-                    : loading
-                      ? 'Checking session…'
-                      : 'Sign in with Ethereum'}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+          ) : (
+            <div className="form-stack">
+              {me && sessionAddress ? (
+                <p className="body-copy text-sm">
+                  You are signed in as{' '}
+                  <span className="font-mono font-semibold text-[var(--text)]">
+                    {shortAddress(sessionAddress)}
+                  </span>
+                  . Sign in with{' '}
+                  <span className="font-mono font-semibold text-[var(--text)]">
+                    {shortAddress(connectedAddress ?? '')}
+                  </span>{' '}
+                  to switch accounts.
+                </p>
+              ) : (
+                <p className="body-copy text-sm">
+                  Sign a short message to prove you control this wallet. The signature cannot move
+                  funds.
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn-block btn-lg"
+                disabled={busy || loading}
+                onClick={() => void signIn()}
+              >
+                {signingInBusy
+                  ? 'Waiting for signature…'
+                  : loading
+                    ? 'Checking session…'
+                    : 'Sign in with Ethereum'}
+              </button>
+            </div>
+          )}
+        </div>
 
         {error ? (
           <Note tone="danger" role="alert" className="mt-4">

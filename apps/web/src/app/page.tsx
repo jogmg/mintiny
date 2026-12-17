@@ -46,11 +46,11 @@ const steps = [
   },
 ];
 
-const quickLinks: { href: string; label: string; connect?: boolean }[] = [
+const quickLinks: { href: string; label: string; connectedLabel?: string; connect?: boolean }[] = [
   { href: '/app/drop', label: 'Resolve a drop' },
   { href: '/app/jobs', label: 'Scheduled mints' },
   { href: '/app/notifications', label: 'Notifications' },
-  { href: '/connect', label: 'Connect wallet', connect: true },
+  { href: '/app', label: 'Connect wallet', connectedLabel: 'Connected', connect: true },
 ];
 
 const traceLines = [
@@ -152,7 +152,18 @@ export default function HomePage() {
             );
 
             return link.connect ? (
-              <ConnectWalletButton key={link.href} className="quick-link quick-link-button">
+              <ConnectWalletButton
+                key={link.href}
+                className="quick-link quick-link-button"
+                connectedLabel={
+                  <>
+                    <span>{link.connectedLabel ?? link.label}</span>
+                    <span className="quick-link-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </>
+                }
+              >
                 {content}
               </ConnectWalletButton>
             ) : (
