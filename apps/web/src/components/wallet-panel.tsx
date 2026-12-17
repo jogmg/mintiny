@@ -511,30 +511,14 @@ export function WalletPanel({
         </div>
 
         <div className="form-stack mt-5">
-          <div className="surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0">
-              <p className="m-0 font-mono text-sm font-semibold">
-                {address ? shortAddress(address) : 'Unknown'}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {chain?.name ?? 'Unknown network'}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy}
-              onClick={() => void signOut()}
-            >
-              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
-            </button>
-          </div>
-
           {matchesSession && me ? (
             <div className="surface flex flex-wrap items-center justify-between gap-3 border-dashed px-4 py-3">
               <div className="min-w-0">
                 <p className="data-label text-muted">Mintiny account</p>
                 <p className="mt-1 text-sm font-semibold">{displayName}</p>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {chain?.name ?? 'Unknown network'}
+                </p>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
                   {vaultWallets.length} vault wallet{vaultWallets.length === 1 ? '' : 's'}
                 </p>
@@ -549,38 +533,59 @@ export function WalletPanel({
               </button>
             </div>
           ) : (
-            <div className="form-stack">
-              {me && sessionAddress ? (
-                <p className="body-copy text-sm">
-                  You are signed in as{' '}
-                  <span className="font-mono font-semibold text-[var(--text)]">
-                    {shortAddress(sessionAddress)}
-                  </span>
-                  . Sign in with{' '}
-                  <span className="font-mono font-semibold text-[var(--text)]">
-                    {shortAddress(connectedAddress ?? '')}
-                  </span>{' '}
-                  to switch accounts.
-                </p>
-              ) : (
-                <p className="body-copy text-sm">
-                  Sign a short message to prove you control this wallet. The signature cannot move
-                  funds.
-                </p>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary btn-block btn-lg"
-                disabled={busy || loading}
-                onClick={() => void signIn()}
-              >
-                {signingInBusy
-                  ? 'Waiting for signature…'
-                  : loading
-                    ? 'Checking session…'
-                    : 'Sign in with Ethereum'}
-              </button>
-            </div>
+            <>
+              <div className="surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="m-0 font-mono text-sm font-semibold">
+                    {address ? shortAddress(address) : 'Unknown'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    {chain?.name ?? 'Unknown network'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => void signOut()}
+                >
+                  {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+                </button>
+              </div>
+
+              <div className="form-stack">
+                {me && sessionAddress ? (
+                  <p className="body-copy text-sm">
+                    You are signed in as{' '}
+                    <span className="font-mono font-semibold text-[var(--text)]">
+                      {shortAddress(sessionAddress)}
+                    </span>
+                    . Sign in with{' '}
+                    <span className="font-mono font-semibold text-[var(--text)]">
+                      {shortAddress(connectedAddress ?? '')}
+                    </span>{' '}
+                    to switch accounts.
+                  </p>
+                ) : (
+                  <p className="body-copy text-sm">
+                    Sign a short message to prove you control this wallet. The signature cannot move
+                    funds.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block btn-lg"
+                  disabled={busy || loading}
+                  onClick={() => void signIn()}
+                >
+                  {signingInBusy
+                    ? 'Waiting for signature…'
+                    : loading
+                      ? 'Checking session…'
+                      : 'Sign in with Ethereum'}
+                </button>
+              </div>
+            </>
           )}
         </div>
 
