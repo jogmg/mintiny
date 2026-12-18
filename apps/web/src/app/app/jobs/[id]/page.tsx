@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { LuArrowLeft } from 'react-icons/lu';
 import { SiteHeader } from '@/components/site-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
@@ -158,7 +159,7 @@ export default function JobDetailPage() {
       <AppShell>
         <div className="page-enter flex flex-wrap items-center justify-between gap-3">
           <Link className="back-link" href="/app/jobs">
-            <span aria-hidden="true">←</span> All scheduled mints
+            <LuArrowLeft aria-hidden="true" /> All scheduled mints
           </Link>
           <div className="flex flex-wrap items-center gap-3">
             <LiveStatusBadge status={realtimeStatus} />

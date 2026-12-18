@@ -9,6 +9,7 @@ import {
   WalletRequestEpoch,
   type WalletRequestToken,
 } from '@/lib/opensea-session';
+import { Note } from './ui';
 
 interface EligibilityResult {
   wallet: `0x${string}`;
@@ -228,29 +229,27 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
       </div>
 
       {!activeWallet ? (
-        <p className="note note-muted mt-3">
-          <span>Connect a wallet to check this drop.</span>
-        </p>
+        <Note tone="muted" className="mt-3">
+          Connect a wallet to check this drop.
+        </Note>
       ) : null}
 
       {needsOpenSea && !verifiedForActiveWallet ? (
-        <p className="note note-muted mt-3">
-          <span>
-            Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
-            connected wallet with OpenSea before checking its stage eligibility.
-          </span>
-        </p>
+        <Note tone="muted" className="mt-3">
+          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
+          connected wallet with OpenSea before checking its stage eligibility.
+        </Note>
       ) : null}
 
       {session?.error && !verifiedForActiveWallet ? (
-        <p className="note note-danger mt-3" role="alert">
-          <span>{session.error.message}</span>
-        </p>
+        <Note tone="danger" role="alert" className="mt-3">
+          {session.error.message}
+        </Note>
       ) : null}
       {error ? (
-        <p className="note note-danger mt-3" role="alert">
-          <span>{error}</span>
-        </p>
+        <Note tone="danger" role="alert" className="mt-3">
+          {error}
+        </Note>
       ) : null}
 
       {results.length ? (

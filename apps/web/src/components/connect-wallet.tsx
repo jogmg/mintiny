@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAccount } from 'wagmi';
+import { LuOctagonAlert, LuX } from 'react-icons/lu';
 import { useInjectedWallet } from '@/lib/injected-wallet';
 
 const WalletPanel = dynamic(() => import('./wallet-panel').then((module) => module.WalletPanel), {
@@ -74,6 +75,7 @@ export function ConnectWalletProvider({ children }: { children: ReactNode }) {
       {connectError ? (
         <div className="connect-toast">
           <div className="note note-danger" role="alert">
+            <LuOctagonAlert className="note-icon" aria-hidden="true" />
             <span className="connect-toast-copy">{connectError}</span>
             <button
               type="button"
@@ -82,7 +84,7 @@ export function ConnectWalletProvider({ children }: { children: ReactNode }) {
               title="Dismiss connection error"
               onClick={clearConnectError}
             >
-              <span aria-hidden="true">×</span>
+              <LuX aria-hidden="true" />
             </button>
           </div>
         </div>

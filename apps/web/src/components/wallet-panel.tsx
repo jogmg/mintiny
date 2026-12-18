@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { CHAINS } from '@mintiny/chains';
-import { SiweMessage } from 'siwe';
-import { useAccount, useChainId, useDisconnect, useSignMessage } from 'wagmi';
 import { apiFetch } from '@/lib/api';
 import { sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
 import { disconnectInjectedWallet } from '@/lib/injected-wallet';
 import { resolveImportKey } from '@/lib/seed-phrase';
+import { CHAINS } from '@mintiny/chains';
+import { useCallback, useEffect, useState } from 'react';
+import { LuX } from 'react-icons/lu';
+import { SiweMessage } from 'siwe';
+import { useAccount, useChainId, useDisconnect, useSignMessage } from 'wagmi';
 import { ConfirmDialog } from './confirm-dialog';
-import { Note } from './ui';
+import { InfoTip, Note } from './ui';
 
 interface NonceResponse {
   nonce: string;
@@ -41,11 +42,10 @@ interface MeResponse {
   session?: { address: string };
 }
 
-type WalletTab = 'manage' | 'create' | 'import';
+type WalletTab = 'manage' | 'generate' | 'import';
 
 type PendingConfirmation =
-  | { kind: 'rotate'; wallet: WalletSummary }
-  | { kind: 'delete'; wallet: WalletSummary };
+  { kind: 'rotate'; wallet: WalletSummary } | { kind: 'delete'; wallet: WalletSummary };
 
 function shortAddress(address: string): string {
   if (address.length <= 10) return address;
@@ -104,7 +104,7 @@ function WindowCloseButton({ onClose }: { onClose: () => void }) {
       title="Close wallet dialog"
       onClick={onClose}
     >
-      <span aria-hidden="true">×</span>
+      <LuX aria-hidden="true" />
     </button>
   );
 }
@@ -238,7 +238,7 @@ export function WalletPanel({
     }
   }
 
-  async function createVaultWallet() {
+  async function generateVaultWallet() {
     setCreating(true);
     setError(null);
     setNotice(null);
@@ -259,8 +259,8 @@ export function WalletPanel({
       setCreateBurnAfterMint(false);
       setNotice(
         created
-          ? `Created vault wallet ${shortAddress(created.address)}.`
-          : 'Created a new vault wallet.',
+          ? `Generated vault wallet ${shortAddress(created.address)}.`
+          : 'Generated a new vault wallet.',
       );
       setTab('manage');
       await loadMe(true);
@@ -481,11 +481,7 @@ export function WalletPanel({
         ? shortAddress(sessionAddress)
         : 'Mintiny account');
 
-  const connectionLabel = matchesSession
-    ? 'Signed in'
-    : me
-      ? 'Switch account'
-      : 'Ready to sign in';
+  const connectionLabel = matchesSession ? 'Signed in' : me ? 'Switch account' : 'Ready to sign in';
 
   return (
     <section className={`window${embedded ? '' : ' page-enter'}`} aria-label="Wallet console">
@@ -494,7 +490,6 @@ export function WalletPanel({
         <span className="window-bar-dot" aria-hidden="true" />
         <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
         <span className="window-bar-title">Wallet console</span>
-        <span className="window-bar-meta">{matchesSession ? 'SIGNED IN' : 'CONNECTED'}</span>
         {onClose ? <WindowCloseButton onClose={onClose} /> : null}
       </div>
 
@@ -520,7 +515,8 @@ export function WalletPanel({
                   {chain?.name ?? 'Unknown network'}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {vaultWallets.length} vault wallet{vaultWallets.length === 1 ? '' : 's'}
+                  {vaultWallets.length > 0 &&
+                    `${vaultWallets.length} vault wallet${vaultWallets.length === 1 ? '' : 's'}`}
                 </p>
               </div>
               <button
@@ -555,7 +551,7 @@ export function WalletPanel({
 
               <div className="form-stack">
                 {me && sessionAddress ? (
-                  <p className="body-copy text-sm">
+                  <p className="body-copy max-w-none! text-sm">
                     You are signed in as{' '}
                     <span className="font-mono font-semibold text-[var(--text)]">
                       {shortAddress(sessionAddress)}
@@ -567,7 +563,7 @@ export function WalletPanel({
                     to switch accounts.
                   </p>
                 ) : (
-                  <p className="body-copy text-sm">
+                  <p className="body-copy max-w-none! text-sm">
                     Sign a short message to prove you control this wallet. The signature cannot move
                     funds.
                   </p>
@@ -603,7 +599,16 @@ export function WalletPanel({
         {isConnected && me ? (
           <div className="mt-6 grid gap-3">
             <div className="flex items-center justify-between gap-3">
-              <p className="data-label m-0">Vault wallets</p>
+              <div className="flex items-start gap-2">
+                <p className="data-label m-0">Vault wallets</p>
+                <InfoTip label="About vault wallets" className="-mt-1">
+                  <p>
+                    Vault wallets are encrypted wallets held by Mintiny for scheduled jobs and
+                    mints. They can be generated here or imported, and you can export the key at
+                    any time.
+                  </p>
+                </InfoTip>
+              </div>
               <span className="panel-heading-meta">
                 {vaultWallets.length} wallet{vaultWallets.length === 1 ? '' : 's'}
               </span>
@@ -611,7 +616,11 @@ export function WalletPanel({
 
             <div className="surface overflow-hidden">
               <div className="border-b-2 border-[var(--border)] p-3">
-                <div className="segmented segmented-block" role="tablist" aria-label="Wallet management">
+                <div
+                  className="segmented segmented-block"
+                  role="tablist"
+                  aria-label="Wallet management"
+                >
                   <button
                     type="button"
                     role="tab"
@@ -624,11 +633,11 @@ export function WalletPanel({
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={tab === 'create'}
-                    className={tab === 'create' ? 'is-active' : ''}
-                    onClick={() => setTab('create')}
+                    aria-selected={tab === 'generate'}
+                    className={tab === 'generate' ? 'is-active' : ''}
+                    onClick={() => setTab('generate')}
                   >
-                    New vault wallet
+                    Generate wallet
                   </button>
                   <button
                     type="button"
@@ -656,9 +665,9 @@ export function WalletPanel({
                           type="button"
                           className="btn btn-primary btn-sm"
                           disabled={busy}
-                          onClick={() => setTab('create')}
+                          onClick={() => setTab('generate')}
                         >
-                          New vault wallet
+                          Generate wallet
                         </button>
                         <button
                           type="button"
@@ -685,19 +694,21 @@ export function WalletPanel({
                           <article key={wallet.id} className="card p-4">
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-col gap-1.5">
                                   <p className="m-0 text-sm font-bold">
                                     {wallet.label ?? 'Unlabeled vault wallet'}
                                   </p>
-                                  <span className="badge badge-muted">
-                                    {custodyLabel(wallet.custody)}
-                                  </span>
-                                  {wallet.burnAfterMint ? (
-                                    <span className="badge badge-warning">Burns after mint</span>
-                                  ) : null}
-                                  {wallet.ephemeralExpiresAt ? (
-                                    <span className="badge badge-warning">Auto-deletes soon</span>
-                                  ) : null}
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="badge badge-muted">
+                                      {custodyLabel(wallet.custody)}
+                                    </span>
+                                    {wallet.burnAfterMint ? (
+                                      <span className="badge badge-warning">Burns after mint</span>
+                                    ) : null}
+                                    {wallet.ephemeralExpiresAt ? (
+                                      <span className="badge badge-warning">Auto-deletes soon</span>
+                                    ) : null}
+                                  </div>
                                 </div>
                                 <p
                                   className="mt-1.5 break-all font-mono text-[11px] text-[var(--text-muted)]"
@@ -808,10 +819,12 @@ export function WalletPanel({
                                     value={editScope}
                                     onChange={(event) => setEditScope(event.target.value)}
                                   />
-                                  <p className="field-hint">
-                                    Comma-separated chain keys. Leave empty to allow every supported
-                                    chain.
-                                  </p>
+                                  <InfoTip label="About chain scope">
+                                    <p>
+                                      Enter comma-separated chain keys such as base, ethereum.
+                                      Leave empty to allow every supported chain.
+                                    </p>
+                                  </InfoTip>
                                 </div>
                                 <label className="check-row" htmlFor={`edit-burn-${wallet.id}`}>
                                   <input
@@ -824,7 +837,8 @@ export function WalletPanel({
                                 </label>
                                 {editBurnAfterMint ? (
                                   <p className="field-hint m-0">
-                                    The wallet is removed from the vault after its next confirmed mint
+                                    The wallet is removed from the vault after its next confirmed
+                                    mint
                                     {wallet.ephemeral
                                       ? ' (ephemeral keys get a 24-hour grace period).'
                                       : '.'}{' '}
@@ -857,12 +871,23 @@ export function WalletPanel({
                     </div>
                   )}
                 </div>
-              ) : tab === 'create' ? (
+              ) : tab === 'generate' ? (
                 <div className="p-4">
-                  <p className="body-copy text-sm">
-                    Create a new vault wallet for scheduled jobs and mints. Mintiny encrypts and
-                    holds the key; you can export it at any time.
-                  </p>
+                  <div className="flex items-start gap-2">
+                    <p className="body-copy m-0 text-sm">
+                      Generate a vault wallet for scheduled jobs and mints.
+                    </p>
+                    <InfoTip
+                      label="How generated wallets work"
+                      className="-mt-0.5 shrink-0"
+                    >
+                      <p>
+                        Mintiny generates the key in memory, encrypts it, and holds it for
+                        scheduled jobs and mints. The wallet can be exported at any time from
+                        Manage wallets.
+                      </p>
+                    </InfoTip>
+                  </div>
 
                   <div className="form-stack mt-4">
                     <div className="field">
@@ -889,9 +914,12 @@ export function WalletPanel({
                         value={createScope}
                         onChange={(event) => setCreateScope(event.target.value)}
                       />
-                      <p className="field-hint">
-                        Comma-separated chain keys. Leave empty to allow every supported chain.
-                      </p>
+                      <InfoTip label="About chain scope">
+                        <p>
+                          Enter comma-separated chain keys such as base, ethereum. Leave empty to
+                          allow every supported chain.
+                        </p>
+                      </InfoTip>
                     </div>
 
                     <label className="check-row" htmlFor="create-burn-after-mint">
@@ -914,23 +942,29 @@ export function WalletPanel({
                       type="button"
                       className="btn btn-primary btn-block"
                       disabled={creating}
-                      onClick={() => void createVaultWallet()}
+                      onClick={() => void generateVaultWallet()}
                     >
-                      {creating ? 'Creating…' : 'Create vault wallet'}
+                      {creating ? 'Generating…' : 'Generate wallet'}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="p-4">
-                  <p className="body-copy text-sm">
-                    Import an existing wallet to access its funds and Mintiny features.
-                  </p>
-                  <p className="field-hint mt-2">
-                    Your browser encrypts the key before sending it; Mintiny only stores it
-                    re-encrypted under its vault key. Seed phrases are validated and converted to
-                    the first Ethereum account (m/44&apos;/60&apos;/0&apos;/0/0) locally and never
-                    sent to Mintiny.
-                  </p>
+                  <div className="flex items-start gap-2">
+                    <p className="body-copy m-0 text-sm">
+                      Import an existing wallet to access its funds and Mintiny features.
+                    </p>
+                    <InfoTip label="How importing works" className="-mt-0.5 shrink-0">
+                      <p>
+                        Your browser encrypts the key before sending it; Mintiny only stores it
+                        re-encrypted under its vault key.
+                      </p>
+                      <p>
+                        Seed phrases are validated and converted to the first Ethereum account
+                        (m/44&apos;/60&apos;/0&apos;/0/0) locally and never sent to Mintiny.
+                      </p>
+                    </InfoTip>
+                  </div>
 
                   <div className="form-stack mt-4">
                     <div className="field">
@@ -970,9 +1004,12 @@ export function WalletPanel({
                         value={importScope}
                         onChange={(event) => setImportScope(event.target.value)}
                       />
-                      <p className="field-hint">
-                        Comma-separated chain keys. Leave empty to allow every supported chain.
-                      </p>
+                      <InfoTip label="About chain scope">
+                        <p>
+                          Enter comma-separated chain keys such as base, ethereum. Leave empty to
+                          allow every supported chain.
+                        </p>
+                      </InfoTip>
                     </div>
 
                     <label className="check-row" htmlFor="burn-after-mint">
@@ -987,8 +1024,9 @@ export function WalletPanel({
                     {importBurnAfterMint ? (
                       <>
                         <p className="field-hint m-0">
-                          Export the key first if you want to keep access. Imported keys are kept for
-                          24 hours after your last mint for receipts, then removed from the vault.
+                          Export the key first if you want to keep access. Imported keys are kept
+                          for 24 hours after your last mint for receipts, then removed from the
+                          vault.
                         </p>
                         <label className="check-row" htmlFor="delete-immediately">
                           <input
@@ -1016,13 +1054,6 @@ export function WalletPanel({
             </div>
           </div>
         ) : null}
-
-        <div className="mt-5 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-xs">
-          <p className="m-0 text-[var(--text-muted)]">
-            Session cookies are HttpOnly and host-only. In production they are Secure and
-            SameSite=Lax.
-          </p>
-        </div>
       </div>
 
       <ConfirmDialog

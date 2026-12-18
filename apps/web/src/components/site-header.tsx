@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { LuMenu, LuX } from 'react-icons/lu';
 import { ConnectWalletButton } from './connect-wallet';
 
 const PRIMARY_NAV = [
@@ -92,7 +93,7 @@ export function SiteHeader() {
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             onClick={() => setMenuOpen((value) => !value)}
           >
-            <span aria-hidden="true">{menuOpen ? '×' : '≡'}</span>
+            {menuOpen ? <LuX aria-hidden="true" /> : <LuMenu aria-hidden="true" />}
             <span>Menu</span>
           </button>
         </div>

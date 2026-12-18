@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { LuArrowLeft, LuArrowUpRight } from 'react-icons/lu';
 import { apiFetch } from '@/lib/api';
 import { SiteHeader } from '@/components/site-header';
 import { AppShell, Note, Window } from '@/components/ui';
@@ -66,7 +67,7 @@ export default function MintReceiptPage() {
 
       <AppShell narrow>
         <Link className="back-link page-enter" href="/app/drop">
-          <span aria-hidden="true">←</span> Back to drops
+          <LuArrowLeft aria-hidden="true" /> Back to drops
         </Link>
 
         <div className="page-enter mt-5">
@@ -136,7 +137,8 @@ export default function MintReceiptPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  View transaction in explorer <span aria-hidden="true">→</span>
+                  View transaction in explorer{' '}
+                  <LuArrowUpRight className="inline-icon" aria-hidden="true" />
                 </a>
               ) : null}
             </>

@@ -293,6 +293,11 @@ h4 {
   color: var(--text);
 }
 
+.window-close svg {
+  width: 13px;
+  height: 13px;
+}
+
 .window-body {
   padding: 20px 22px 22px;
 }
@@ -800,11 +805,12 @@ input[type='datetime-local'] {
   line-height: 1.55;
 }
 
-.note::before {
+.note-icon {
   flex: none;
-  font-family: var(--font-code);
-  font-weight: 700;
-  content: 'i';
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--primary);
 }
 
 .note-success {
@@ -812,8 +818,8 @@ input[type='datetime-local'] {
   color: var(--success);
 }
 
-.note-success::before {
-  content: '✓';
+.note-success .note-icon {
+  color: var(--success);
 }
 
 .note-warning {
@@ -822,9 +828,8 @@ input[type='datetime-local'] {
   color: var(--text);
 }
 
-.note-warning::before {
+.note-warning .note-icon {
   color: var(--warning);
-  content: '!';
 }
 
 .note-danger {
@@ -833,9 +838,8 @@ input[type='datetime-local'] {
   color: var(--text);
 }
 
-.note-danger::before {
+.note-danger .note-icon {
   color: var(--danger);
-  content: '×';
 }
 
 .note-muted {
@@ -843,8 +847,71 @@ input[type='datetime-local'] {
   color: var(--text-muted);
 }
 
-.note-muted::before {
-  content: '·';
+.note-muted .note-icon {
+  color: var(--text-muted);
+}
+
+/* Info disclosure: an accessible icon trigger and an in-flow details panel. */
+.info-tip {
+  display: block;
+}
+
+.info-tip-trigger {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 2px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+  transition:
+    border-color 100ms ease,
+    color 100ms ease,
+    background-color 100ms ease;
+}
+
+.info-tip-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.info-tip-trigger svg {
+  width: 12px;
+  height: 12px;
+}
+
+.info-tip-trigger:hover,
+.info-tip[open] > .info-tip-trigger {
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.info-tip-trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.info-tip-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 2px solid var(--border);
+  background: var(--surface-muted);
+  box-shadow: 3px 3px 0 var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.info-tip-panel p {
+  margin: 0;
+}
+
+.info-tip-panel p + p {
+  margin-top: 6px;
 }
 
 .empty-state {
@@ -1542,6 +1609,12 @@ input[type='datetime-local'] {
   text-underline-offset: 3px;
 }
 
+.back-link svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
 .section-head {
   display: flex;
   flex-wrap: wrap;
@@ -1667,12 +1740,38 @@ input[type='datetime-local'] {
 }
 
 .quick-link-arrow {
+  display: inline-flex;
   color: var(--text-muted);
-  font-family: var(--font-code);
+}
+
+.quick-link-arrow svg {
+  width: 14px;
+  height: 14px;
 }
 
 .quick-link:hover .quick-link-arrow {
   color: var(--accent);
+}
+
+/* Inline icon within text links and buttons keeps alignment consistent. */
+.inline-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  vertical-align: -0.12em;
+}
+
+.social-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.social-link svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 
 .surface-card {

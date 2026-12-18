@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { LuArrowRight } from 'react-icons/lu';
 import { apiFetch } from '@/lib/api';
 import type { CollectionResponse } from '@/lib/collections';
 import { Loader, Note } from './ui';
@@ -70,7 +71,7 @@ export function ResolveForm() {
               </>
             ) : (
               <>
-                Resolve drop <span aria-hidden="true">→</span>
+                Resolve drop <LuArrowRight className="inline-icon" aria-hidden="true" />
               </>
             )}
           </button>

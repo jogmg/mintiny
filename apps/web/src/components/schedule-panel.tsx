@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
 import { ConnectWalletButton } from '@/components/connect-wallet';
-import { Loader } from '@/components/ui';
+import { InfoTip, Loader, Note } from '@/components/ui';
 import {
   formatWhen,
   fundingStatusClass,
@@ -383,7 +383,7 @@ export function SchedulePanel({
           while you confirm in the browser.
         </p>
         <ConnectWalletButton className="btn btn-primary mt-1">
-          Create a vault wallet
+          Generate wallet
         </ConnectWalletButton>
       </div>
     );
@@ -444,17 +444,22 @@ export function SchedulePanel({
 
           {mode === 'open' ? (
             <div className="mt-3 grid gap-3">
-              <p className="field-hint m-0">
+              <div className="grid gap-1.5">
                 {selectedStage?.status === 'upcoming' && selectedStage.startTime ? (
-                  <>
-                    Opens in <Countdown targetSeconds={selectedStage.startTime} />.{' '}
-                  </>
-                ) : (
-                  'The stage is already open, so watching starts immediately. '
-                )}
-                The engine pre-warms at T-60s, enters the hot path at T-2s, and polls until the
-                watch window ends.
-              </p>
+                  <p className="field-hint m-0">
+                    Opens in <Countdown targetSeconds={selectedStage.startTime} />.
+                  </p>
+                ) : null}
+                <InfoTip label="About watch jobs">
+                  {selectedStage?.status !== 'upcoming' ? (
+                    <p>The stage is already open, so watching starts immediately.</p>
+                  ) : null}
+                  <p>
+                    The engine pre-warms at T-60s, enters the hot path at T-2s, and polls until the
+                    watch window ends.
+                  </p>
+                </InfoTip>
+              </div>
               <div className="field">
                 <label className="field-label" htmlFor="schedule-watch-window">
                   Watch window
@@ -622,11 +627,13 @@ export function SchedulePanel({
             />
           </div>
         </div>
-        <p className="field-hint m-0">
-          Leave the max price blank to auto-lock the price detected at run time. With Auto-lock, a
-          max price caps each NFT and aborts before sending if the price rises. Free only and Off
-          ignore a max price.
-        </p>
+        <InfoTip label="About protection and max price">
+          <p>
+            Leave the max price blank to auto-lock the price detected at run time. With Auto-lock,
+            a max price caps each NFT and aborts before sending if the price rises. Free only and
+            Off ignore a max price.
+          </p>
+        </InfoTip>
 
         {estimate ? (
           <div className="surface flex items-center justify-between gap-3 px-3 py-2 text-xs">
@@ -661,9 +668,9 @@ export function SchedulePanel({
       </div>
 
       {error ? (
-        <p className="note note-danger mt-3" role="alert">
-          <span>{error}</span>
-        </p>
+        <Note tone="danger" role="alert" className="mt-3">
+          {error}
+        </Note>
       ) : null}
 
       <div className="mt-6 grid gap-2 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
@@ -684,7 +691,7 @@ export function SchedulePanel({
 function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void }) {
   const deadline = jobDeadline(job);
   return (
-    <div className="note note-success mt-4" role="status">
+    <Note tone="success" role="status" className="mt-4">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="m-0 text-[13px] font-bold text-[var(--text)]">Job created</p>
@@ -717,7 +724,7 @@ function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void })
           </button>
         </div>
       </div>
-    </div>
+    </Note>
   );
 }
 

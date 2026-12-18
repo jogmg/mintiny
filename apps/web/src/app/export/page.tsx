@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { LuArrowLeft, LuArrowRight } from 'react-icons/lu';
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Note, Window } from '@/components/ui';
 
@@ -12,7 +13,7 @@ export default function ExportLandingPage() {
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
         <ConnectWalletButton className="connect-link back-link">
-          <span aria-hidden="true">←</span> Back to wallet
+          <LuArrowLeft aria-hidden="true" /> Back to wallet
         </ConnectWalletButton>
 
         <Window title="Key export" meta="ONE-TIME LINK" className="mt-5">
@@ -30,7 +31,7 @@ export default function ExportLandingPage() {
             key is cleared from the page after 60 seconds.
           </Note>
           <ConnectWalletButton className="btn btn-primary btn-block mt-5">
-            Go to wallet <span aria-hidden="true">→</span>
+            Go to wallet <LuArrowRight className="inline-icon" aria-hidden="true" />
           </ConnectWalletButton>
         </Window>
       </div>

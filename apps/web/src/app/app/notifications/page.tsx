@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { LuArrowRight } from 'react-icons/lu';
 import { SiteHeader } from '@/components/site-header';
 import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
@@ -150,7 +151,7 @@ export default function NotificationsPage() {
                             className="text-link text-[11px]"
                             href={`/app/jobs/${encodeURIComponent(jobId)}`}
                           >
-                            View job →
+                            View job <LuArrowRight className="inline-icon" aria-hidden="true" />
                           </Link>
                         ) : null}
                       </div>

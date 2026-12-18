@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { LuArrowRight } from 'react-icons/lu';
 import { formatUnits } from 'viem';
 import type { CollectionResponse } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
@@ -149,7 +150,7 @@ export default async function PublicShareCard({ params }: PageProps) {
               className="btn btn-primary btn-sm"
               href={`/app/drop/${encodeURIComponent(ref)}`}
             >
-              Open mint desk <span aria-hidden="true">→</span>
+              Open mint desk <LuArrowRight className="inline-icon" aria-hidden="true" />
             </Link>
           </div>
         </div>

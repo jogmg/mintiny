@@ -1,5 +1,13 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import {
+  LuArrowLeft,
+  LuCircleCheck,
+  LuCircleMinus,
+  LuInfo,
+  LuOctagonAlert,
+  LuTriangleAlert,
+} from 'react-icons/lu';
 
 type WindowTag = 'section' | 'article' | 'div' | 'aside' | 'main';
 
@@ -77,7 +85,7 @@ export function PageHeader({
     <header className={`page-enter ${className}`.trim()}>
       {back ? (
         <Link className="back-link" href={back.href}>
-          <span aria-hidden="true">←</span> {back.label}
+          <LuArrowLeft aria-hidden="true" /> {back.label}
         </Link>
       ) : null}
       <div className={`flex flex-wrap items-end justify-between gap-5 ${back ? 'mt-5' : ''}`.trim()}>
@@ -131,6 +139,14 @@ export function StatStrip({
 
 type NoteTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
+const NOTE_ICONS = {
+  info: LuInfo,
+  success: LuCircleCheck,
+  warning: LuTriangleAlert,
+  danger: LuOctagonAlert,
+  muted: LuCircleMinus,
+} as const;
+
 export function Note({
   tone = 'info',
   children,
@@ -143,10 +159,38 @@ export function Note({
   role?: 'alert' | 'status';
 }) {
   const suffix = tone === 'info' ? '' : `note-${tone}`;
+  const Icon = NOTE_ICONS[tone];
   return (
     <div role={role} className={`note ${suffix} ${className}`.trim()}>
+      <Icon className="note-icon" aria-hidden="true" />
       <div className="min-w-0">{children}</div>
     </div>
+  );
+}
+
+/**
+ * Compact, accessible disclosure for explanatory copy that would otherwise
+ * crowd the interface. Uses a native `<details>` element so it works without
+ * client JavaScript and keeps a generous target size for touch and keyboard.
+ */
+export function InfoTip({
+  label = 'More details',
+  children,
+  className = '',
+}: {
+  label?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <details className={`info-tip ${className}`.trim()}>
+      <summary className="info-tip-trigger" aria-label={label} title={label}>
+        <LuInfo aria-hidden="true" />
+      </summary>
+      <div className="info-tip-panel" role="note">
+        {children}
+      </div>
+    </details>
   );
 }
 

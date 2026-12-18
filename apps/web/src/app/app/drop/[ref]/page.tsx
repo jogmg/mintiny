@@ -1,6 +1,16 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cache } from 'react';
+import {
+  FaDiscord,
+  FaFacebookF,
+  FaInstagram,
+  FaLinkedinIn,
+  FaTelegram,
+  FaXTwitter,
+  FaYoutube,
+} from 'react-icons/fa6';
+import { LuArrowLeft, LuGlobe } from 'react-icons/lu';
 import { formatUnits } from 'viem';
 import { SiteHeader } from '@/components/site-header';
 import type { CollectionResponse, StageStatus, StageView } from '@/lib/collections';
@@ -61,7 +71,7 @@ export default async function DropPage({ params }: PageProps) {
         <SiteHeader />
         <AppShell narrow>
           <Link className="back-link" href="/app/drop">
-            <span aria-hidden="true">←</span> Try another drop
+            <LuArrowLeft aria-hidden="true" /> Try another drop
           </Link>
           <div className="mt-5">
             <p className="eyebrow text-brand">Drop lookup</p>
@@ -102,7 +112,7 @@ export default async function DropPage({ params }: PageProps) {
       <AppShell>
         <div className="page-enter flex flex-wrap items-center justify-between gap-3">
           <Link className="back-link" href="/app/drop">
-            <span aria-hidden="true">←</span> Resolve another drop
+            <LuArrowLeft aria-hidden="true" /> Resolve another drop
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -176,11 +186,12 @@ export default async function DropPage({ params }: PageProps) {
                   {socials.map(([key, value]) => (
                     <a
                       key={key}
-                      className="text-link text-xs"
+                      className="text-link social-link text-xs"
                       href={value}
                       target="_blank"
                       rel="noreferrer noopener"
                     >
+                      <SocialIcon kind={key} />
                       {socialLabel(key)}
                     </a>
                   ))}
@@ -374,7 +385,36 @@ function socialLabel(key: string): string {
       return 'Discord';
     case 'telegram':
       return 'Telegram';
+    case 'linkedin':
+      return 'LinkedIn';
+    case 'facebook':
+      return 'Facebook';
+    case 'instagram':
+      return 'Instagram';
+    case 'youtube':
+      return 'YouTube';
     default:
       return key;
+  }
+}
+
+function SocialIcon({ kind }: { kind: string }) {
+  switch (kind) {
+    case 'twitter':
+      return <FaXTwitter aria-hidden="true" />;
+    case 'discord':
+      return <FaDiscord aria-hidden="true" />;
+    case 'telegram':
+      return <FaTelegram aria-hidden="true" />;
+    case 'linkedin':
+      return <FaLinkedinIn aria-hidden="true" />;
+    case 'facebook':
+      return <FaFacebookF aria-hidden="true" />;
+    case 'instagram':
+      return <FaInstagram aria-hidden="true" />;
+    case 'youtube':
+      return <FaYoutube aria-hidden="true" />;
+    default:
+      return <LuGlobe aria-hidden="true" />;
   }
 }

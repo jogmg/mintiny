@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LuArrowRight } from 'react-icons/lu';
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { SiteHeader } from '@/components/site-header';
 import { Note, StatStrip, Window } from '@/components/ui';
@@ -87,7 +88,7 @@ export default function HomePage() {
 
             <div className="hero-actions mt-7">
               <Link className="btn btn-primary btn-lg" href="/app/drop">
-                Resolve a drop <span aria-hidden="true">→</span>
+                Resolve a drop <LuArrowRight className="inline-icon" aria-hidden="true" />
               </Link>
               <ConnectWalletButton className="btn btn-secondary btn-lg">
                 Connect and sign in
@@ -146,7 +147,7 @@ export default function HomePage() {
               <>
                 <span>{link.label}</span>
                 <span className="quick-link-arrow" aria-hidden="true">
-                  →
+                  <LuArrowRight />
                 </span>
               </>
             );
@@ -159,7 +160,7 @@ export default function HomePage() {
                   <>
                     <span>{link.connectedLabel ?? link.label}</span>
                     <span className="quick-link-arrow" aria-hidden="true">
-                      →
+                      <LuArrowRight />
                     </span>
                   </>
                 }

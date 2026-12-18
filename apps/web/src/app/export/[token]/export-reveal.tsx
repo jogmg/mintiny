@@ -2,9 +2,10 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LuArrowLeft, LuCheck, LuCopy } from 'react-icons/lu';
 import { apiFetch } from '@/lib/api';
 import { ConnectWalletButton } from '@/components/connect-wallet';
-import { EmptyState, Note } from '@/components/ui';
+import { EmptyState, InfoTip, Note } from '@/components/ui';
 
 interface ExportResult {
   walletId: string;
@@ -103,7 +104,7 @@ export function ExportReveal() {
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
         <ConnectWalletButton className="connect-link back-link">
-          <span aria-hidden="true">←</span> Back to wallet
+          <LuArrowLeft aria-hidden="true" /> Back to wallet
         </ConnectWalletButton>
 
         <div className="window mt-5">
@@ -180,17 +181,28 @@ export function ExportReveal() {
                     className="btn btn-primary flex-1"
                     onClick={() => void copyKey()}
                   >
-                    {copied ? 'Copied ✓' : 'Copy key'}
+                    {copied ? (
+                      <>
+                        <LuCheck className="inline-icon" aria-hidden="true" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <LuCopy className="inline-icon" aria-hidden="true" /> Copy key
+                      </>
+                    )}
                   </button>
                   <button type="button" className="btn btn-secondary flex-1" onClick={clearNow}>
                     Clear now
                   </button>
                 </div>
 
-                <p className="field-hint m-0">
-                  This page never stores the key. The key is removed from the page after 60 seconds
-                  or when you navigate away. Mintiny records an audit event for every export.
-                </p>
+                <InfoTip label="About key clearing">
+                  <p>
+                    This page never stores the key. The key is removed from the page after 60
+                    seconds or when you navigate away. Mintiny records an audit event for every
+                    export.
+                  </p>
+                </InfoTip>
               </div>
             ) : (
               <div className="mt-5 grid gap-4">

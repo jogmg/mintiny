@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { LuArrowRight } from 'react-icons/lu';
 import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 import { ConnectWalletButton } from './connect-wallet';
-import { Loader } from './ui';
+import { InfoTip, Loader, Note } from './ui';
 
 interface WalletSummary {
   id: string;
@@ -266,9 +267,7 @@ export function MintPanel({
         <span className="panel-heading-meta">Simulate → sign</span>
       </div>
       {stages.length === 0 ? (
-        <p className="note note-muted">
-          <span>No executable stage is available for this drop.</span>
-        </p>
+        <Note tone="muted">No executable stage is available for this drop.</Note>
       ) : (
         <div className="form-stack">
           <div className="field">
@@ -347,6 +346,13 @@ export function MintPanel({
                 <option value="free">Free only</option>
                 <option value="off">Off</option>
               </select>
+              <InfoTip label="About protection">
+                <p>
+                  Auto-lock quotes the current price and aborts if it rises beyond the lock before
+                  broadcast. Free only checks that the mint costs nothing; Off skips price
+                  protection.
+                </p>
+              </InfoTip>
             </div>
           </div>
 
@@ -385,17 +391,15 @@ export function MintPanel({
                 </div>
               </dl>
               {quote.prepared.approvalRequired && quote.prepared.approval ? (
-                <p className="note note-warning mt-3 text-[11px]">
-                  <span>
-                    This mint needs an ERC-20 approval for{' '}
-                    {formatWei(
-                      quote.prepared.approval.amount,
-                      quote.currency.decimals,
-                      quote.currency.symbol,
-                    )}{' '}
-                    before the mint can be broadcast.
-                  </span>
-                </p>
+                <Note tone="warning" className="mt-3 text-[11px]">
+                  This mint needs an ERC-20 approval for{' '}
+                  {formatWei(
+                    quote.prepared.approval.amount,
+                    quote.currency.decimals,
+                    quote.currency.symbol,
+                  )}{' '}
+                  before the mint can be broadcast.
+                </Note>
               ) : null}
               <p className="field-hint mt-3 mb-0">
                 Quote expires {new Date(quote.expiresAt).toLocaleTimeString()}
@@ -438,9 +442,9 @@ export function MintPanel({
 
       {execution ? <ReceiptSummary execution={execution} /> : null}
       {error ? (
-        <p className="note note-danger mt-3" role="alert">
-          <span>{error}</span>
-        </p>
+        <Note tone="danger" role="alert" className="mt-3">
+          {error}
+        </Note>
       ) : null}
 
       <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
@@ -487,15 +491,15 @@ function ReceiptSummary({ execution }: { execution: MintExecution }) {
         </div>
       ) : null}
       {execution.errorMessage ? (
-        <p className="note note-danger mt-3">
-          <span>{execution.errorMessage}</span>
-        </p>
+        <Note tone="danger" className="mt-3">
+          {execution.errorMessage}
+        </Note>
       ) : null}
       <Link
         className="btn btn-secondary btn-sm mt-3"
         href={`/app/mint/${execution.executionId}`}
       >
-        Open receipt <span aria-hidden="true">→</span>
+        Open receipt <LuArrowRight className="inline-icon" aria-hidden="true" />
       </Link>
     </div>
   );
