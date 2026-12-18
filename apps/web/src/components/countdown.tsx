@@ -22,13 +22,20 @@ function formatCountdown(targetSeconds: number): string {
 }
 
 export function Countdown({ targetSeconds }: CountdownProps) {
+  // Start from a deterministic placeholder so server markup and the first
+  // client render match, then fill in the live countdown after mount.
   const [label, setLabel] = useState(() =>
-    targetSeconds ? formatCountdown(targetSeconds) : 'No confirmed window',
+    targetSeconds ? '…' : 'No confirmed window',
   );
 
   useEffect(() => {
-    if (!targetSeconds) return;
-    const timer = window.setInterval(() => setLabel(formatCountdown(targetSeconds)), 1_000);
+    if (!targetSeconds) {
+      setLabel('No confirmed window');
+      return;
+    }
+    const update = () => setLabel(formatCountdown(targetSeconds));
+    update();
+    const timer = window.setInterval(update, 1_000);
     return () => window.clearInterval(timer);
   }, [targetSeconds]);
 
