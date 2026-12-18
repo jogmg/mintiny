@@ -879,7 +879,7 @@ export function WalletPanel({
                     </p>
                     <InfoTip
                       label="How generated wallets work"
-                      className="-mt-0.5 shrink-0"
+                      className="info-tip-end -mt-0.5 shrink-0"
                     >
                       <p>
                         Mintiny generates the key in memory, encrypts it, and holds it for
@@ -954,7 +954,10 @@ export function WalletPanel({
                     <p className="body-copy m-0 text-sm">
                       Import an existing wallet to access its funds and Mintiny features.
                     </p>
-                    <InfoTip label="How importing works" className="-mt-0.5 shrink-0">
+                    <InfoTip
+                      label="How importing works"
+                      className="info-tip-end -mt-0.5 shrink-0"
+                    >
                       <p>
                         Your browser encrypts the key before sending it; Mintiny only stores it
                         re-encrypted under its vault key.

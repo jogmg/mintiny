@@ -851,9 +851,12 @@ input[type='datetime-local'] {
   color: var(--text-muted);
 }
 
-/* Info disclosure: an accessible icon trigger and an in-flow details panel. */
+/* Info disclosure: the icon is the trigger, and the panel is anchored to it. */
 .info-tip {
-  display: block;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
 }
 
 .info-tip-trigger {
@@ -862,16 +865,12 @@ input[type='datetime-local'] {
   height: 22px;
   place-items: center;
   padding: 0;
-  border: 2px solid var(--border-soft);
-  border-radius: 999px;
-  background: var(--surface);
+  border: 0;
+  background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   list-style: none;
-  transition:
-    border-color 100ms ease,
-    color 100ms ease,
-    background-color 100ms ease;
+  transition: color 100ms ease;
 }
 
 .info-tip-trigger::-webkit-details-marker {
@@ -879,15 +878,13 @@ input[type='datetime-local'] {
 }
 
 .info-tip-trigger svg {
-  width: 12px;
-  height: 12px;
+  width: 15px;
+  height: 15px;
 }
 
 .info-tip-trigger:hover,
 .info-tip[open] > .info-tip-trigger {
-  border-color: var(--border);
-  background: var(--surface-muted);
-  color: var(--text);
+  color: var(--primary);
 }
 
 .info-tip-trigger:focus-visible {
@@ -896,14 +893,30 @@ input[type='datetime-local'] {
 }
 
 .info-tip-panel {
-  margin-top: 8px;
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 280px;
+  max-width: calc(100vw - 48px);
   padding: 10px 12px;
   border: 2px solid var(--border);
-  background: var(--surface-muted);
+  background: var(--surface);
   box-shadow: 3px 3px 0 var(--shadow);
   color: var(--text);
   font-size: 12px;
   line-height: 1.55;
+}
+
+/* Let the anchored panel escape panels that clip their children. */
+.window:has(.info-tip[open]),
+.surface:has(.info-tip[open]) {
+  overflow: visible;
+}
+
+.info-tip-end .info-tip-panel {
+  right: 0;
+  left: auto;
 }
 
 .info-tip-panel p {
