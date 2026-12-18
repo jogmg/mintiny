@@ -49,6 +49,10 @@
   box-sizing: border-box;
 }
 
+svg {
+  flex-shrink: 0;
+}
+
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 90px;
@@ -121,7 +125,7 @@ h4 {
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding-inline: 20px;
 }
 
 .page-wrap-narrow {
@@ -517,6 +521,22 @@ h4 {
   line-height: 1.5;
 }
 
+.warning-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--warning);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.warning-hint svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
 .input,
 .select,
 .textarea {
@@ -589,6 +609,158 @@ input[type='checkbox'] {
 
 input[type='datetime-local'] {
   color-scheme: light;
+}
+
+/* Chain scope token input and autocomplete */
+.chain-scope-input-area {
+  position: relative;
+}
+
+.chain-scope-error {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.chain-scope-control {
+  display: flex;
+  min-height: 42px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 2px 2px 0 var(--surface-muted);
+  cursor: text;
+  transition:
+    box-shadow 120ms ease,
+    border-color 120ms ease;
+}
+
+.chain-scope-control:focus-within {
+  border-color: var(--focus);
+  box-shadow:
+    inset 2px 2px 0 var(--surface-muted),
+    0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent);
+}
+
+.chain-scope-field {
+  min-width: 120px;
+  flex: 1 1 120px;
+  height: 26px;
+  padding: 0 3px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-code);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.chain-scope-field::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+}
+
+.chain-scope-chip {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px 2px 8px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-code);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.chain-scope-chip-remove {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chain-scope-chip-remove:hover {
+  color: var(--danger);
+}
+
+.chain-scope-chip-remove:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.chain-scope-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.chain-scope-suggestions {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  box-shadow: 3px 3px 0 var(--shadow);
+  list-style: none;
+}
+
+.chain-scope-suggestion {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.chain-scope-suggestion + .chain-scope-suggestion {
+  border-top: 1px dashed var(--border-soft);
+}
+
+.chain-scope-suggestion:hover,
+.chain-scope-suggestion.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.chain-scope-suggestion-key {
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.chain-scope-suggestion:hover .chain-scope-suggestion-key,
+.chain-scope-suggestion.is-active .chain-scope-suggestion-key {
+  color: inherit;
+  opacity: 0.8;
 }
 
 /* ------------------------------------------------------------------ */
@@ -908,9 +1080,11 @@ input[type='datetime-local'] {
   line-height: 1.55;
 }
 
-/* Let the anchored panel escape panels that clip their children. */
+/* Let anchored popovers escape panels that clip their children. */
 .window:has(.info-tip[open]),
-.surface:has(.info-tip[open]) {
+.window:has(.chain-scope-suggestions),
+.surface:has(.info-tip[open]),
+.surface:has(.chain-scope-suggestions) {
   overflow: visible;
 }
 

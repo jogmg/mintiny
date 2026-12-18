@@ -8,6 +8,7 @@ import {
   LuOctagonAlert,
   LuTriangleAlert,
 } from 'react-icons/lu';
+import { FiAlertTriangle } from 'react-icons/fi';
 
 type WindowTag = 'section' | 'article' | 'div' | 'aside' | 'main';
 
@@ -169,6 +170,25 @@ export function Note({
 }
 
 /**
+ * Inline warning for choices that carry risk. Pairs the alert icon with the
+ * shared warning color so it stands out without the weight of a full note.
+ */
+export function WarningHint({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p className={`warning-hint ${className}`.trim()}>
+      <FiAlertTriangle aria-hidden="true" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
+/**
  * Compact, accessible disclosure for explanatory copy that would otherwise
  * crowd the interface. Uses a native `<details>` element so it works without
  * client JavaScript and keeps a generous target size for touch and keyboard.
@@ -252,7 +272,7 @@ export function AppShell({
 }) {
   const width = narrow ? 'page-wrap-narrow' : wide ? 'page-wrap-wide' : '';
   return (
-    <div className={`page-wrap ${width} page-enter py-8 sm:py-12 ${className}`.trim()}>
+    <div className={`page-wrap ${width} page-enter py-10 sm:py-14 ${className}`.trim()}>
       {children}
     </div>
   );

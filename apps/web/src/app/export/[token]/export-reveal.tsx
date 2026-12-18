@@ -159,9 +159,17 @@ export function ExportReveal() {
 
                 <div className="field">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label htmlFor="exported-key" className="field-label">
-                      Private key
-                    </label>
+                    <div className="flex items-center gap-1">
+                      <label htmlFor="exported-key" className="field-label">
+                        Private key
+                      </label>
+                      <InfoTip label="About key clearing">
+                        <p>
+                          For your security, this key is only shown on this page for 60 seconds.
+                          Copy it somewhere safe before it clears or you leave.
+                        </p>
+                      </InfoTip>
+                    </div>
                     <span className="badge badge-warning tabular">Clears in {seconds}s</span>
                   </div>
                   <textarea
@@ -195,14 +203,6 @@ export function ExportReveal() {
                     Clear now
                   </button>
                 </div>
-
-                <InfoTip label="About key clearing">
-                  <p>
-                    This page never stores the key. The key is removed from the page after 60
-                    seconds or when you navigate away. Mintiny records an audit event for every
-                    export.
-                  </p>
-                </InfoTip>
               </div>
             ) : (
               <div className="mt-5 grid gap-4">

@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
 import { ConnectWalletButton } from '@/components/connect-wallet';
-import { InfoTip, Loader, Note } from '@/components/ui';
+import { InfoTip, Loader, Note, WarningHint } from '@/components/ui';
 import {
   formatWhen,
   fundingStatusClass,
@@ -422,7 +422,27 @@ export function SchedulePanel({
         </div>
 
         <div>
-          <p className="field-label mb-1.5">When</p>
+          <div className="mb-1.5 flex items-center gap-1">
+            <p className="field-label m-0">When</p>
+            <InfoTip label="About timing">
+              {mode === 'open' ? (
+                <>
+                  {selectedStage?.status !== 'upcoming' ? (
+                    <p>This drop is already open, so Mintiny starts watching right away.</p>
+                  ) : null}
+                  <p>
+                    Mintiny watches the drop for you and tries to mint as soon as it opens. Choose
+                    how long to keep trying after that.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Mintiny runs the mint once at the time you choose, as long as the drop is still
+                  open.
+                </p>
+              )}
+            </InfoTip>
+          </div>
           <div className="segmented segmented-block" role="group">
             <button
               type="button"
@@ -444,22 +464,11 @@ export function SchedulePanel({
 
           {mode === 'open' ? (
             <div className="mt-3 grid gap-3">
-              <div className="grid gap-1.5">
-                {selectedStage?.status === 'upcoming' && selectedStage.startTime ? (
-                  <p className="field-hint m-0">
-                    Opens in <Countdown targetSeconds={selectedStage.startTime} />.
-                  </p>
-                ) : null}
-                <InfoTip label="About watch jobs">
-                  {selectedStage?.status !== 'upcoming' ? (
-                    <p>The stage is already open, so watching starts immediately.</p>
-                  ) : null}
-                  <p>
-                    The engine pre-warms at T-60s, enters the hot path at T-2s, and polls until the
-                    watch window ends.
-                  </p>
-                </InfoTip>
-              </div>
+              {selectedStage?.status === 'upcoming' && selectedStage.startTime ? (
+                <p className="field-hint m-0">
+                  Opens in <Countdown targetSeconds={selectedStage.startTime} />.
+                </p>
+              ) : null}
               <div className="field">
                 <label className="field-label" htmlFor="schedule-watch-window">
                   Watch window
@@ -589,9 +598,22 @@ export function SchedulePanel({
 
         <div className="form-grid-2">
           <div className="field">
-            <label className="field-label" htmlFor="schedule-protection">
-              Protection
-            </label>
+            <div className="flex items-center gap-1">
+              <label className="field-label" htmlFor="schedule-protection">
+                Protection
+              </label>
+              <InfoTip label="About protection and max price">
+                <p>
+                  Protection helps prevent paying more than expected. Auto-lock watches the price
+                  and stops if it rises above your max price. Free only lets the mint proceed when
+                  it costs nothing, and Off skips protection.
+                </p>
+                <p>
+                  Max price only applies to Auto-lock. Leave it blank to use the price shown when
+                  the job runs.
+                </p>
+              </InfoTip>
+            </div>
             <select
               id="schedule-protection"
               className="select"
@@ -607,6 +629,12 @@ export function SchedulePanel({
               <option value="free">Free only</option>
               <option value="off">Off</option>
             </select>
+            {protection === 'off' ? (
+              <WarningHint>
+                Protection is off. Mintiny will not stop the job if the price is higher than
+                expected.
+              </WarningHint>
+            ) : null}
           </div>
           <div className="field">
             <label className="field-label" htmlFor="schedule-max-price">
@@ -627,13 +655,6 @@ export function SchedulePanel({
             />
           </div>
         </div>
-        <InfoTip label="About protection and max price">
-          <p>
-            Leave the max price blank to auto-lock the price detected at run time. With Auto-lock,
-            a max price caps each NFT and aborts before sending if the price rises. Free only and
-            Off ignore a max price.
-          </p>
-        </InfoTip>
 
         {estimate ? (
           <div className="surface flex items-center justify-between gap-3 px-3 py-2 text-xs">

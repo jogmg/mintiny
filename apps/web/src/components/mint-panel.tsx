@@ -8,7 +8,7 @@ import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 import { ConnectWalletButton } from './connect-wallet';
-import { InfoTip, Loader, Note } from './ui';
+import { InfoTip, Loader, Note, WarningHint } from './ui';
 
 interface WalletSummary {
   id: string;
@@ -330,9 +330,18 @@ export function MintPanel({
               />
             </div>
             <div className="field">
-              <label className="field-label" htmlFor="mint-protection">
-                Protection
-              </label>
+              <div className="flex items-center gap-1">
+                <label className="field-label" htmlFor="mint-protection">
+                  Protection
+                </label>
+                <InfoTip label="About protection">
+                  <p>
+                    Protection helps prevent paying more than expected. Auto-lock checks the price
+                    shown before you confirm and stops if it rises. Free only lets the mint proceed
+                    when it costs nothing, and Off skips protection.
+                  </p>
+                </InfoTip>
+              </div>
               <select
                 id="mint-protection"
                 className="select"
@@ -346,13 +355,12 @@ export function MintPanel({
                 <option value="free">Free only</option>
                 <option value="off">Off</option>
               </select>
-              <InfoTip label="About protection">
-                <p>
-                  Auto-lock quotes the current price and aborts if it rises beyond the lock before
-                  broadcast. Free only checks that the mint costs nothing; Off skips price
-                  protection.
-                </p>
-              </InfoTip>
+              {protection === 'off' ? (
+                <WarningHint>
+                  Protection is off. Mintiny will not stop the mint if the price is higher than
+                  expected.
+                </WarningHint>
+              ) : null}
             </div>
           </div>
 
