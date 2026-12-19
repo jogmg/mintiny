@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "turbo run dev --concurrency=24",
+    "dev": "node scripts/dev.mjs",
+    "dev:clean": "node scripts/dev.mjs --cleanup-only",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

@@ -13,7 +13,11 @@ async function bootstrap(): Promise<void> {
   const tracing = await startTracing(env);
   initSentry(env);
 
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    // Destroy open HTTP keep-alive and WebSocket connections during close().
+    forceCloseConnections: true,
+  });
   app.useLogger(app.get(Logger));
   app.use(cookieParser());
   app.useWebSocketAdapter(new WsAdapter(app));
@@ -33,7 +37,6 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix('v1', { exclude: ['health', 'metrics'] });
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.enableShutdownHooks();
 
   await app.listen(env.API_PORT, '0.0.0.0');
 
@@ -42,15 +45,36 @@ async function bootstrap(): Promise<void> {
   logger.log(`Public API base: ${env.API_URL}/v1`, 'Bootstrap');
   logger.log(`Scheduler host mode: ${env.SCHEDULER_HOST_MODE}`, 'Bootstrap');
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.log(`${signal} received; shutting down`, 'Bootstrap');
-    await tracing?.shutdown().catch(() => undefined);
-    await app.close();
-    process.exit(0);
+
+    const forceExit = setTimeout(() => {
+      logger.error('Shutdown timed out; forcing exit', 'Bootstrap');
+      server.closeAllConnections?.();
+      process.exit(1);
+    }, 10_000);
+    forceExit.unref();
+
+    try {
+      await app.close();
+      await tracing?.shutdown();
+    } catch (error) {
+      logger.error(
+        error instanceof Error ? (error.stack ?? error.message) : String(error),
+        undefined,
+        'Bootstrap',
+      );
+    } finally {
+      clearTimeout(forceExit);
+      process.exit(0);
+    }
   };
 
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 bootstrap().catch((error: unknown) => {
