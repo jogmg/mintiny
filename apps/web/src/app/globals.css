@@ -374,6 +374,13 @@ h4 {
   box-shadow: 3px 3px 0 var(--shadow);
 }
 
+.wallet-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .surface {
   border: 2px solid var(--border);
   border-radius: var(--radius);
@@ -503,6 +510,8 @@ h4 {
 
 .field {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
 }
 
@@ -1065,12 +1074,15 @@ input[type='datetime-local'] {
 }
 
 .info-tip-panel {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
+  position: fixed;
+  z-index: 100;
+  top: 0;
   left: 0;
-  width: 280px;
-  max-width: calc(100vw - 48px);
+  width: min(280px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 12px;
   border: 2px solid var(--border);
   background: var(--surface);
@@ -1080,17 +1092,10 @@ input[type='datetime-local'] {
   line-height: 1.55;
 }
 
-/* Let anchored popovers escape panels that clip their children. */
-.window:has(.info-tip[open]),
+/* Let chain suggestions escape panels that clip their children. */
 .window:has(.chain-scope-suggestions),
-.surface:has(.info-tip[open]),
 .surface:has(.chain-scope-suggestions) {
   overflow: visible;
-}
-
-.info-tip-end .info-tip-panel {
-  right: 0;
-  left: auto;
 }
 
 .info-tip-panel p {
@@ -1340,7 +1345,8 @@ input[type='datetime-local'] {
 }
 
 .menubar-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   min-height: 52px;
   align-items: center;
   gap: 18px;
@@ -1349,8 +1355,10 @@ input[type='datetime-local'] {
 
 .menubar-logo {
   display: inline-flex;
+  grid-column: 1;
   flex: none;
   align-items: center;
+  justify-self: start;
   gap: 9px;
   text-decoration: none;
 }
@@ -1378,13 +1386,17 @@ input[type='datetime-local'] {
 
 .menubar-nav {
   display: flex;
+  grid-column: 2;
   min-width: 0;
-  flex: 1;
   align-items: center;
+  justify-content: center;
   gap: 2px;
 }
 
 .menubar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 9px;
   border: 2px solid transparent;
   color: var(--text-muted);
@@ -1411,10 +1423,33 @@ input[type='datetime-local'] {
   color: var(--surface);
 }
 
-.menubar-actions {
-  display: flex;
+.unread-dot {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
   flex: none;
   align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 2px solid var(--border);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-code);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.menubar-actions {
+  display: flex;
+  grid-column: 3;
+  flex: none;
+  align-items: center;
+  justify-self: end;
   gap: 7px;
 }
 
@@ -1423,13 +1458,26 @@ input[type='datetime-local'] {
 }
 
 .mobile-nav-panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 50;
+  max-height: calc(100dvh - 50px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-top: 2px solid var(--border);
+  border-bottom: 2px solid var(--border);
   background: var(--surface);
+  box-shadow: 0 4px 0 var(--shadow);
   padding: 8px 12px 12px;
 }
 
 .mobile-nav-panel .menubar-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 10px 8px;
   border-top: 1px dashed var(--border-soft);
 }
@@ -1482,8 +1530,16 @@ input[type='datetime-local'] {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--border) 7%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--border) 7%, transparent) 1px, transparent 1px);
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--border) 7%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--border) 7%, transparent) 1px,
+      transparent 1px
+    );
   background-size: 42px 42px;
   content: '';
   mask-image: radial-gradient(ellipse 80% 80% at 60% 10%, #000 20%, transparent 75%);
@@ -1545,6 +1601,52 @@ input[type='datetime-local'] {
 .terminal-ok {
   color: var(--success);
   font-weight: 600;
+}
+
+.terminal-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success);
+  font-weight: 700;
+}
+
+.terminal-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--success);
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+.terminal-prompt {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px;
+}
+
+.terminal-prompt-mark {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.terminal-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  background: var(--primary);
+  animation: terminal-blink 1.05s steps(1) infinite;
+}
+
+.terminal-cursor-inline {
+  margin-left: 2px;
+  vertical-align: -2px;
+}
+
+@keyframes terminal-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 .hero-coin {
@@ -1610,7 +1712,8 @@ input[type='datetime-local'] {
 }
 
 .section-block {
-  padding: 56px 0;
+  padding-top: 56px;
+  padding-bottom: 56px;
 }
 
 .section-block + .section-block {
@@ -1704,7 +1807,8 @@ input[type='datetime-local'] {
   }
 
   .section-block {
-    padding: 40px 0;
+    padding-top: 40px;
+    padding-bottom: 40px;
   }
 }
 
@@ -1746,6 +1850,35 @@ input[type='datetime-local'] {
 
 .text-link:hover {
   color: var(--primary);
+}
+
+/* Status text utilities stay unlayered so they also override the base color
+   declared by component classes such as .btn. */
+.text-danger {
+  color: var(--danger);
+}
+
+.text-warning {
+  color: var(--warning);
+}
+
+.text-success {
+  color: var(--success);
+}
+
+.btn.text-danger,
+.btn.text-danger:hover {
+  color: var(--danger);
+}
+
+.btn.text-warning,
+.btn.text-warning:hover {
+  color: var(--warning);
+}
+
+.btn.text-success,
+.btn.text-success:hover {
+  color: var(--success);
 }
 
 .badge-dot {
@@ -1853,6 +1986,8 @@ input[type='datetime-local'] {
 
 .form-stack {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 13px;
 }
 
@@ -1903,7 +2038,6 @@ input[type='datetime-local'] {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
-  margin: 0;
   padding: 0;
   list-style: none;
   color: var(--text-muted);
@@ -2204,7 +2338,11 @@ input[type='datetime-local'] {
 
 @media (max-width: 560px) {
   .stat-strip {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat {
+    padding: 9px 12px;
   }
 
   .stat:nth-child(odd) {
@@ -2217,6 +2355,15 @@ input[type='datetime-local'] {
 
   .stat:nth-child(n + 3) {
     border-top: 2px solid var(--border);
+  }
+
+  .stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    border-left: 0;
+  }
+
+  .stat-value {
+    font-size: 20px;
   }
 
   .receipt-row {
@@ -2269,13 +2416,14 @@ input[type='datetime-local'] {
   }
 
   .segmented-block {
-    flex-wrap: wrap;
-    overflow-x: visible;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    overflow: visible;
   }
 
   .segmented-block > button,
   .segmented-block > a {
-    flex: 1 1 auto;
     min-width: 0;
     padding: 6px 5px;
     font-size: 9.5px;
@@ -2285,12 +2433,27 @@ input[type='datetime-local'] {
     white-space: normal;
   }
 
+  .wallet-card-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .wallet-card-actions .btn {
+    width: 100%;
+  }
+
+  .wallet-card-actions .btn-ghost {
+    border-color: var(--border);
+  }
+
   .hero-copy {
     font-size: 15px;
   }
 
   .hero-coin {
-    right: -2px;
+    right: -12px;
     bottom: -14px;
     width: 64px;
     height: 64px;
@@ -2310,5 +2473,10 @@ input[type='datetime-local'] {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .terminal-cursor,
+  .terminal-live-dot {
+    animation: none !important;
   }
 }

@@ -8,9 +8,9 @@ import type { CollectionResponse } from '@/lib/collections';
 import { Loader, Note } from './ui';
 
 const EXAMPLES = [
-  'OpenSea collection, asset, or item URL',
-  'Raw ERC-721/1155 contract, optionally with chain and quantity',
-  'Scatter, Zora, or Manifold URLs when the contract is known',
+  'An OpenSea collection, asset, or item link',
+  'A contract address, with its chain if needed',
+  'A Scatter, Zora, or Manifold drop link',
   'Examples: “0x… on base”, “toadlings”',
 ];
 
@@ -39,7 +39,11 @@ export function ResolveForm() {
           : `${data.collection.chain}:${data.collection.contract}`;
       router.push(`/app/drop/${encodeURIComponent(ref)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not resolve that link.');
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'We could not resolve that link. Check it and try again.',
+      );
       setLoading(false);
     }
   }
@@ -77,20 +81,27 @@ export function ResolveForm() {
           </button>
         </div>
         <p className="field-hint">
-          Paste any supported drop URL, a collection slug, or a contract address with its chain.
+          Paste a supported drop link, a collection name, or a contract address with its chain.
         </p>
       </div>
 
       {error ? (
         <Note tone="danger" role="alert" className="mt-4">
-          {error}
+          <strong>We could not resolve that drop.</strong>
+          <span className="mt-1 block">{error}</span>
         </Note>
       ) : null}
 
       <div className="mt-5 grid gap-x-6 gap-y-2 border-t-2 border-dashed border-[var(--border-soft)] pt-4 sm:grid-cols-2">
         {EXAMPLES.map((example, index) => (
-          <p key={example} className="m-0 flex items-start gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
-            <span className="font-mono text-[10px] font-semibold text-brand" aria-hidden="true">
+          <p
+            key={example}
+            className="m-0 flex items-start min-[369px]:items-center gap-2 text-xs leading-relaxed text-[var(--text-muted)]"
+          >
+            <span
+              className="mt-0.5 min-[369px]:mt-0 font-mono text-[10px] font-semibold text-brand"
+              aria-hidden="true"
+            >
               0{index + 1}
             </span>
             {example}

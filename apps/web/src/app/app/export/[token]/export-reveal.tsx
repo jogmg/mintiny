@@ -1,11 +1,13 @@
 'use client';
 
 import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LuArrowLeft, LuCheck, LuCopy } from 'react-icons/lu';
 import { apiFetch } from '@/lib/api';
 import { ConnectWalletButton } from '@/components/connect-wallet';
-import { EmptyState, InfoTip, Note } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
+import { EmptyState, Note } from '@/components/ui';
 
 interface ExportResult {
   walletId: string;
@@ -46,16 +48,17 @@ export function ExportReveal() {
         if (cancelled) return;
         setResult(response);
         setSeconds(CLEAR_SECONDS);
+        setError(null);
         setLoading(false);
         // Keep the one-time token out of the address bar and browser history.
-        window.history.replaceState({}, '', '/export');
+        window.history.replaceState({}, '', '/app/export');
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
         setError(
           cause instanceof Error
             ? cause.message
-            : 'This export link is invalid or has already been used.',
+            : 'This export link is no longer valid. It may have expired or already been used.',
         );
         setLoading(false);
       });
@@ -79,12 +82,14 @@ export function ExportReveal() {
     if (result && seconds <= 0) {
       setResult(null);
       setCopied(false);
+      setError(null);
     }
   }, [result, seconds]);
 
   const clearNow = useCallback(() => {
     setResult(null);
     setCopied(false);
+    setError(null);
     setSeconds(0);
   }, []);
 
@@ -93,36 +98,44 @@ export function ExportReveal() {
     try {
       await navigator.clipboard.writeText(result.privateKey);
       setCopied(true);
+      setError(null);
     } catch {
-      setError('Could not copy automatically. Select the key and copy it manually.');
+      setCopied(false);
+      setError(
+        'Your browser could not copy the key automatically. Select the key above and copy it manually.',
+      );
     }
   }
 
-  const meta = result ? `CLEARS IN ${seconds}S` : loading ? 'UNLOCKING' : 'CLOSED';
+  const meta = result
+    ? `CLEARS IN ${seconds}S`
+    : loading
+      ? 'OPENING'
+      : error
+        ? 'UNAVAILABLE'
+        : 'CLEARED';
 
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
-        <ConnectWalletButton className="connect-link back-link">
-          <LuArrowLeft aria-hidden="true" /> Back to wallet
-        </ConnectWalletButton>
+        <Link className="back-link" href="/app">
+          <LuArrowLeft aria-hidden="true" /> Back to app
+        </Link>
 
         <div className="window mt-5">
           <div className="window-bar">
             <span className="window-bar-dot" aria-hidden="true" />
             <span className="window-bar-dot" aria-hidden="true" />
             <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
-            <span className="window-bar-title">One-time export</span>
+            <span className="window-bar-title">Private key export</span>
             <span className="window-bar-meta">{meta}</span>
           </div>
           <div className="window-body">
             <p className="eyebrow text-brand">One-time export</p>
-            <h1 className="page-title mt-2 text-[clamp(24px,3.2vw,34px)]">
-              Your vault private key
-            </h1>
+            <h1 className="page-title mt-2 text-[clamp(24px,3.2vw,34px)]">Your private key</h1>
 
             {loading ? (
-              <div className="mt-5 grid gap-3" aria-busy="true" aria-label="Unlocking export link">
+              <div className="mt-5 grid gap-3" aria-busy="true" aria-label="Opening export link">
                 <span className="skeleton skeleton-line w-2/3" />
                 <span className="skeleton skeleton-block w-full" />
                 <p className="field-hint m-0">Unlocking this one-time link…</p>

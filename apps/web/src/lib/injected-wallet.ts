@@ -5,12 +5,11 @@ import { ConnectorAlreadyConnectedError, useConnect, useDisconnect } from 'wagmi
 import { wagmiConfig } from './wagmi';
 
 function errorMessage(cause: unknown): string {
-  if (!(cause instanceof Error)) return 'Something went wrong';
+  if (!(cause instanceof Error)) return 'Something went wrong while connecting your wallet.';
   if (/provider not found/i.test(cause.message)) {
-    return 'No injected wallet found. Install MetaMask, Rabby, or another browser wallet.';
+    return 'No browser wallet found. Install MetaMask, Rabby, or another browser wallet, then try again.';
   }
-  const code = (cause as Error & { code?: string }).code;
-  return code ? `${cause.message} (${code})` : cause.message;
+  return cause.message;
 }
 
 /**
@@ -53,7 +52,7 @@ export function useInjectedWallet() {
     const connector = connectors[0];
     if (!connector) {
       setConnectError(
-        'No injected wallet found. Install MetaMask, Rabby, or another browser wallet.',
+        'No browser wallet found. Install MetaMask, Rabby, or another browser wallet, then try again.',
       );
       return false;
     }

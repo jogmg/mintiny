@@ -83,9 +83,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       response = await send();
     }
   } catch {
-    throw new Error(
-      `Could not reach the API at ${apiUrl(path)}. Check your connection and try again.`,
-    );
+    throw new Error('Could not reach Mintiny. Check your internet connection and try again.');
   }
 
   const payload = (await response.json().catch(() => null)) as (T & ApiError) | null;
@@ -93,15 +91,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!response.ok) {
     const fallback =
       response.status === 401
-        ? 'Authentication is required. Sign in and try again.'
+        ? 'Please sign in and try again.'
         : response.status === 403
-          ? 'This action is not allowed for the current account.'
+          ? 'Your account does not have access to this action.'
           : response.status === 404
-            ? 'The requested resource was not found.'
+            ? 'We could not find what you were looking for.'
             : response.status === 429
-              ? 'Too many requests. Wait briefly and try again.'
+              ? 'Too many requests. Wait a moment and try again.'
               : response.status >= 500
-                ? `The API is temporarily unavailable (HTTP ${response.status}).`
+                ? `Mintiny is temporarily unavailable (HTTP ${response.status}).`
                 : `The request could not be completed (HTTP ${response.status}).`;
     const message = payload?.error?.message ?? fallback;
     const error = new Error(message);
@@ -110,7 +108,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   if (!payload) {
-    throw new Error(`The API returned an invalid response (HTTP ${response.status}).`);
+    throw new Error(`Mintiny returned an unexpected response (HTTP ${response.status}).`);
   }
 
   return payload as T;

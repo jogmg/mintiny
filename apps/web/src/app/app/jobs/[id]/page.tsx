@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { LuArrowLeft } from 'react-icons/lu';
-import { SiteHeader } from '@/components/site-header';
+import { AppHeader } from '@/components/app-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
 import { AppShell, EmptyState, Note, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
+import { refreshUnreadNotificationCount } from '@/lib/notifications';
 import {
   formatWhen,
+  eventTypeLabel,
   fundingStatusLabel,
   isActiveJob,
   isJobEvent,
@@ -50,7 +52,7 @@ export default function JobDetailPage() {
       setError(null);
       setUpdatedAt(Date.now());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load the job');
+      setError(cause instanceof Error ? cause.message : 'Could not load this scheduled mint');
     }
   }, [params.id]);
 
@@ -108,6 +110,10 @@ export default function JobDetailPage() {
 
   const { status: realtimeStatus } = useRealtimeEvents(
     (event) => {
+      if (event.type === 'notification') {
+        void refreshUnreadNotificationCount();
+        return;
+      }
       if (event.type === 'job.updated') {
         const update = parseJobUpdate(event.job);
         // Frames are per-user, so a retry or another tab can deliver updates
@@ -142,7 +148,13 @@ export default function JobDetailPage() {
       setJob((current) => (current ? { ...current, ...result } : result));
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not ${action} the job`);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : action === 'retry'
+            ? 'Could not retry this mint'
+            : 'Could not cancel this mint',
+      );
     } finally {
       setBusy(null);
     }
@@ -154,7 +166,7 @@ export default function JobDetailPage() {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader />
+      <AppHeader />
 
       <AppShell>
         <div className="page-enter flex flex-wrap items-center justify-between gap-3">
@@ -181,7 +193,7 @@ export default function JobDetailPage() {
         ) : null}
 
         {!job && !error ? (
-          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading job">
+          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading scheduled mint">
             <span className="skeleton h-8 w-1/2" />
             <span className="skeleton h-28 w-full" />
             <span className="skeleton h-44 w-full" />
@@ -193,16 +205,10 @@ export default function JobDetailPage() {
             <div className="page-enter mt-5 flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 max-w-3xl">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`badge ${statusBadgeClass(job.status)}`}
-                    aria-live="polite"
-                  >
+                  <span className={`badge ${statusBadgeClass(job.status)}`} aria-live="polite">
                     {statusLabel(job.status)}
                   </span>
                   <span className="badge badge-muted">{modeLabel(job.mode)}</span>
-                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                    {shortId(job.id)}
-                  </span>
                 </div>
                 <h1 className="page-title mt-3 text-[clamp(26px,3.4vw,42px)]">
                   {targetLabel(job.target)}
@@ -236,7 +242,7 @@ export default function JobDetailPage() {
                     disabled={busy !== null}
                     onClick={() => void act('cancel')}
                   >
-                    {busy === 'cancel' ? 'Cancelling…' : 'Cancel job'}
+                    {busy === 'cancel' ? 'Cancelling…' : 'Cancel mint'}
                   </button>
                 ) : null}
                 {['failed', 'partial', 'expired'].includes(job.status) ? (
@@ -246,35 +252,32 @@ export default function JobDetailPage() {
                     disabled={busy !== null}
                     onClick={() => void act('retry')}
                   >
-                    {busy === 'retry' ? 'Retrying…' : 'Retry now'}
+                    {busy === 'retry' ? 'Retrying…' : 'Retry mint'}
                   </button>
                 ) : null}
               </div>
             </div>
 
             <div className="mt-6 grid gap-5">
-              <Window title="Job record" meta={shortId(job.id)} className="page-enter">
+              <Window title="Scheduled mint details" meta={shortId(job.id)} className="page-enter">
                 <dl className="meta-grid m-0">
                   <Row label="Mode" value={modeLabel(job.mode)} />
                   <Row label="Run at" value={formatWhen(job.runAt)} />
                   {job.mode === 'open' ? (
                     <>
                       <Row label="Watch window" value={windowLabel(job.watchWindowSec)} />
-                      <Row label="Watch deadline" value={formatWhen(deadline)} />
+                      <Row label="Watch until" value={formatWhen(deadline)} />
                     </>
                   ) : null}
                   <Row label="Created" value={formatWhen(job.createdAt)} />
                   <Row label="Started" value={formatWhen(job.startedAt)} />
                   <Row label="Finished" value={formatWhen(job.finishedAt)} />
-                  <Row label="Gas preset" value={job.gasPreset} />
+                  <Row label="Gas speed" value={gasPresetLabel(job.gasPreset)} />
                   <Row label="Attempts" value={String(job.attempts)} />
-                  <Row label="Protection" value={protectionLabel(job)} />
+                  <Row label="Price protection" value={protectionLabel(job)} />
                 </dl>
                 {job.errorMessage ? (
                   <Note tone="danger" className="mt-4">
-                    <span className="font-semibold">
-                      {job.errorCode ? `${job.errorCode}: ` : ''}
-                    </span>
                     {job.errorMessage}
                   </Note>
                 ) : null}
@@ -290,29 +293,14 @@ export default function JobDetailPage() {
                     <p
                       className={`m-0 text-sm font-bold ${
                         job.funding.shortWalletIds.length > 0
-                          ? 'text-[var(--danger)]'
+                          ? 'text-danger'
                           : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
-                            ? 'text-[var(--warning)]'
-                            : 'text-[var(--success)]'
+                            ? 'text-warning'
+                            : 'text-success'
                       }`}
                     >
                       {job.funding.summary}
                     </p>
-                    <span
-                      className={`badge ${
-                        job.funding.shortWalletIds.length > 0
-                          ? 'badge-danger'
-                          : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
-                            ? 'badge-warning'
-                            : 'badge-success'
-                      }`}
-                    >
-                      {job.funding.shortWalletIds.length > 0
-                        ? 'Needs funds'
-                        : job.funding.wallets.some((wallet) => wallet.status === 'unknown')
-                          ? 'Unknown'
-                          : 'Funded'}
-                    </span>
                   </div>
                   <ul className="m-0 mt-3 grid list-none gap-2 p-0">
                     {job.funding.wallets.map((wallet) => (
@@ -337,7 +325,7 @@ export default function JobDetailPage() {
                   {!job.funding.gasKnown ? (
                     <p className="field-hint mt-3 mb-0">
                       Gas was not available when this check ran, so only the mint price was
-                      compared. It is estimated again at prewarm.
+                      compared. Mintiny will check gas again right before the mint starts.
                     </p>
                   ) : null}
                 </Window>
@@ -352,13 +340,13 @@ export default function JobDetailPage() {
                   <EmptyState
                     title={
                       isTerminalJob(job.status)
-                        ? 'No events recorded'
-                        : 'Waiting for the first event…'
+                        ? 'No activity recorded'
+                        : 'Waiting for the first update…'
                     }
                   >
                     {isTerminalJob(job.status)
-                      ? 'No events were recorded for this job.'
-                      : 'Live updates will appear here as the job moves through the scheduler.'}
+                      ? 'No updates were recorded for this mint.'
+                      : 'Live updates will appear here as this mint moves through each step.'}
                   </EmptyState>
                 ) : (
                   <ol className="timeline m-0 list-none">
@@ -368,14 +356,6 @@ export default function JobDetailPage() {
                   </ol>
                 )}
               </Window>
-            </div>
-
-            <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
-              <p className="m-0">
-                The timeline is durable: every transition is persisted with a sequence number, and a
-                reconnecting socket replays missed events after{' '}
-                <code className="mono-chip">lastEventId</code>.
-              </p>
             </div>
           </>
         ) : null}
@@ -413,9 +393,9 @@ function EventRow({ event }: { event: JobEventView }) {
   const detail = eventDetail(event);
   const tone =
     event.level === 'error'
-      ? 'text-[var(--danger)]'
+      ? 'text-danger'
       : event.level === 'warn'
-        ? 'text-[var(--warning)]'
+        ? 'text-warning'
         : 'text-[var(--text)]';
   const dot =
     event.level === 'error'
@@ -428,7 +408,7 @@ function EventRow({ event }: { event: JobEventView }) {
     <li className="timeline-item">
       <span className={dot} aria-hidden="true" />
       <div className="timeline-header">
-        <span className={`timeline-type ${tone}`}>{event.type}</span>
+        <span className={`timeline-type ${tone}`}>{eventTypeLabel(event.type)}</span>
         <span className="timeline-time">{formatWhen(event.createdAt)}</span>
       </div>
       {event.message ? <p className="timeline-message">{event.message}</p> : null}
@@ -442,10 +422,10 @@ function eventDetail(event: JobEventView): string | null {
   const data = event.data as Record<string, unknown>;
   const parts: string[] = [];
 
-  if (typeof data.deadline === 'string') parts.push(`deadline ${formatWhen(data.deadline)}`);
+  if (typeof data.deadline === 'string') parts.push(`due ${formatWhen(data.deadline)}`);
   if (typeof data.runAt === 'string') parts.push(`run at ${formatWhen(data.runAt)}`);
-  if (typeof data.prewarmed === 'number') parts.push(`${data.prewarmed} prewarmed`);
-  if (typeof data.submitted === 'number') parts.push(`${data.submitted} submitted`);
+  if (typeof data.prewarmed === 'number') parts.push(`${data.prewarmed} prepared`);
+  if (typeof data.submitted === 'number') parts.push(`${data.submitted} sent`);
   if (typeof data.successes === 'number') parts.push(`${data.successes} succeeded`);
   if (typeof data.failures === 'number') parts.push(`${data.failures} failed`);
 
@@ -454,13 +434,21 @@ function eventDetail(event: JobEventView): string | null {
 
 function protectionLabel(job: JobView): string {
   if (job.protection.mode === 'max-unit') {
-    return `max ${job.protection.maxPriceWei ?? '—'} wei / NFT`;
+    return `Max ${job.protection.maxPriceWei ?? '—'} wei per NFT`;
   }
   if (job.protection.mode === 'max-total') {
-    return `max ${job.protection.maxTotalWei ?? '—'} wei total`;
+    return `Max ${job.protection.maxTotalWei ?? '—'} wei total`;
   }
-  if (job.protection.mode === 'auto') return 'Auto-lock';
-  if (job.protection.mode === 'free') return 'Free only';
+  if (job.protection.mode === 'auto') return 'Automatic';
+  if (job.protection.mode === 'free') return 'Free mints only';
   if (job.protection.mode === 'off') return 'Off';
   return job.protection.mode;
+}
+
+function gasPresetLabel(preset: string): string {
+  if (preset === 'calm') return 'Low';
+  if (preset === 'standard') return 'Standard';
+  if (preset === 'fast') return 'Fast';
+  if (preset === 'aggressive') return 'Fastest';
+  return preset;
 }

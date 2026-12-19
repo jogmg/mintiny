@@ -78,6 +78,6 @@ describe('sealPrivateKey', () => {
     const { intent } = intentFor();
 
     expect(isValidPrivateKey('0x1234')).toBe(false);
-    await expect(sealPrivateKey(intent, 'not-a-key')).rejects.toThrow(/32-byte private key/);
+    await expect(sealPrivateKey(intent, 'not-a-key')).rejects.toThrow(/valid private key/);
   });
 });

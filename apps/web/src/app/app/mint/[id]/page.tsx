@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { LuArrowLeft, LuArrowUpRight } from 'react-icons/lu';
 import { apiFetch } from '@/lib/api';
-import { SiteHeader } from '@/components/site-header';
+import { AppHeader } from '@/components/app-header';
 import { AppShell, Note, Window } from '@/components/ui';
 
 interface MintExecution {
@@ -37,7 +37,8 @@ export default function MintReceiptPage() {
         setExecution(result);
         setError(null);
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : 'Could not load the receipt');
+        if (active)
+          setError(cause instanceof Error ? cause.message : 'Could not load this receipt');
       }
     }
 
@@ -63,10 +64,10 @@ export default function MintReceiptPage() {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader />
+      <AppHeader />
 
       <AppShell narrow>
-        <Link className="back-link page-enter" href="/app/drop">
+        <Link className="back-link page-enter" href="/app">
           <LuArrowLeft aria-hidden="true" /> Back to drops
         </Link>
 
@@ -75,14 +76,20 @@ export default function MintReceiptPage() {
           <h1 className="page-title mt-2">Mint receipt</h1>
           <p className="body-copy mt-3 text-sm">
             {pending
-              ? 'This receipt refreshes every two seconds until the execution reaches a final state.'
-              : 'Execution details are read from the mint engine. Open the explorer link to confirm the transaction on-chain.'}
+              ? 'This page updates every two seconds until the mint finishes.'
+              : 'Open the explorer link to confirm this transaction on-chain.'}
           </p>
         </div>
 
         <Window
-          title="Execution receipt"
-          meta={execution ? execution.status.toUpperCase() : error ? 'ERROR' : 'LOADING'}
+          title="Mint details"
+          meta={
+            execution
+              ? executionStatusLabel(execution.status).toUpperCase()
+              : error
+                ? 'ERROR'
+                : 'LOADING'
+          }
           className="page-enter mt-6"
         >
           {error ? (
@@ -106,13 +113,13 @@ export default function MintReceiptPage() {
                 <p className="m-0 text-sm font-bold">Transaction status</p>
                 <span className={`badge ${tone}`} aria-live="polite">
                   {pending ? <span className="badge-dot" aria-hidden="true" /> : null}
-                  {execution.status}
+                  {executionStatusLabel(execution.status)}
                 </span>
               </div>
               <dl className="m-0">
-                <ReceiptRow label="Status" value={execution.status} />
+                <ReceiptRow label="Status" value={executionStatusLabel(execution.status)} />
                 <ReceiptRow label="Chain" value={execution.chain} />
-                <ReceiptRow label="Execution ID" value={execution.executionId} mono />
+                <ReceiptRow label="Mint ID" value={execution.executionId} mono />
                 <ReceiptRow label="Quote ID" value={execution.quoteId} mono />
                 {execution.txHash ? (
                   <ReceiptRow label="Transaction" value={execution.txHash} mono />
@@ -123,11 +130,8 @@ export default function MintReceiptPage() {
                 {execution.gasUsed ? (
                   <ReceiptRow label="Gas used" value={execution.gasUsed} />
                 ) : null}
-                {execution.errorCode ? (
-                  <ReceiptRow
-                    label="Error"
-                    value={`${execution.errorCode}: ${execution.errorMessage ?? ''}`}
-                  />
+                {execution.errorMessage ? (
+                  <ReceiptRow label="Error" value={execution.errorMessage} />
                 ) : null}
               </dl>
               {execution.explorer ? (
@@ -137,8 +141,7 @@ export default function MintReceiptPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  View transaction in explorer{' '}
-                  <LuArrowUpRight className="inline-icon" aria-hidden="true" />
+                  View on explorer <LuArrowUpRight className="inline-icon" aria-hidden="true" />
                 </a>
               ) : null}
             </>
@@ -156,4 +159,21 @@ function ReceiptRow({ label, value, mono }: { label: string; value: string; mono
       <dd className={mono ? 'is-mono' : undefined}>{value}</dd>
     </div>
   );
+}
+
+function executionStatusLabel(status: MintExecution['status']): string {
+  switch (status) {
+    case 'preparing':
+      return 'Preparing';
+    case 'sent':
+      return 'Sent';
+    case 'confirmed':
+      return 'Confirmed';
+    case 'reverted':
+      return 'Reverted';
+    case 'failed':
+      return 'Failed';
+    default:
+      return status;
+  }
 }

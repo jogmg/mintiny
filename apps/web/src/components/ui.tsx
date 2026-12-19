@@ -41,14 +41,14 @@ export function Window({
   id,
   labelledBy,
 }: WindowProps) {
-  const body = flush ? 'window-body-flush' : tight ? 'window-body window-body-tight' : 'window-body';
+  const body = flush
+    ? 'window-body-flush'
+    : tight
+      ? 'window-body window-body-tight'
+      : 'window-body';
 
   return (
-    <Tag
-      id={id}
-      aria-labelledby={labelledBy}
-      className={`window ${className}`.trim()}
-    >
+    <Tag id={id} aria-labelledby={labelledBy} className={`window ${className}`.trim()}>
       {title || meta ? (
         <div className="window-bar">
           <span className="window-bar-dot" aria-hidden="true" />
@@ -89,7 +89,9 @@ export function PageHeader({
           <LuArrowLeft aria-hidden="true" /> {back.label}
         </Link>
       ) : null}
-      <div className={`flex flex-wrap items-end justify-between gap-5 ${back ? 'mt-5' : ''}`.trim()}>
+      <div
+        className={`flex flex-wrap items-end justify-between gap-5 ${back ? 'mt-5' : ''}`.trim()}
+      >
         <div className="min-w-0 max-w-3xl">
           {eyebrow ? <p className="eyebrow text-brand">{eyebrow}</p> : null}
           <h1 className="page-title mt-2">{title}</h1>
@@ -188,32 +190,6 @@ export function WarningHint({
   );
 }
 
-/**
- * Compact, accessible disclosure for explanatory copy that would otherwise
- * crowd the interface. Uses a native `<details>` element so it works without
- * client JavaScript and keeps a generous target size for touch and keyboard.
- */
-export function InfoTip({
-  label = 'More details',
-  children,
-  className = '',
-}: {
-  label?: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <details className={`info-tip ${className}`.trim()}>
-      <summary className="info-tip-trigger" aria-label={label} title={label}>
-        <LuInfo aria-hidden="true" />
-      </summary>
-      <div className="info-tip-panel" role="note">
-        {children}
-      </div>
-    </details>
-  );
-}
-
 export function EmptyState({
   title,
   children,
@@ -251,7 +227,8 @@ export function Badge({
   className = '',
 }: {
   children: ReactNode;
-  tone?: 'default' | 'live' | 'success' | 'upcoming' | 'brand' | 'warning' | 'danger' | 'muted' | 'soft';
+  tone?:
+    'default' | 'live' | 'success' | 'upcoming' | 'brand' | 'warning' | 'danger' | 'muted' | 'soft';
   className?: string;
 }) {
   const toneClass = tone === 'default' ? '' : `badge-${tone}`;

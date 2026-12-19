@@ -51,12 +51,14 @@ export async function sealPrivateKey(
 ): Promise<ImportEnvelope> {
   const key = privateKey.trim();
   if (!isValidPrivateKey(key)) {
-    throw new Error('Enter a valid 32-byte private key');
+    throw new Error('Enter a valid private key: 64 characters starting with 0x');
   }
 
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
-    throw new Error('This browser cannot encrypt the key; open Mintiny over HTTPS or localhost');
+    throw new Error(
+      'This browser cannot encrypt the key. Open Mintiny over a secure HTTPS connection and try again.',
+    );
   }
 
   const serverKey = await subtle.importKey(
@@ -101,7 +103,7 @@ export async function sealPrivateKey(
   );
   const epk = await subtle.exportKey('jwk', clientKeys.publicKey);
   if (!epk.x || !epk.y) {
-    throw new Error('The browser could not export an ephemeral import key');
+    throw new Error('Mintiny could not prepare secure encryption in this browser. Please try again.');
   }
 
   return {

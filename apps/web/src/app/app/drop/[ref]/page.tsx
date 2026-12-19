@@ -12,7 +12,7 @@ import {
 } from 'react-icons/fa6';
 import { LuArrowLeft, LuGlobe } from 'react-icons/lu';
 import { formatUnits } from 'viem';
-import { SiteHeader } from '@/components/site-header';
+import { AppHeader } from '@/components/app-header';
 import type { CollectionResponse, StageStatus, StageView } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
 import { Countdown } from '@/components/countdown';
@@ -48,7 +48,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   } catch {
     return {
       title: 'Drop not found',
-      description: 'This collection could not be resolved.',
+      description: 'This drop could not be loaded.',
     };
   }
 }
@@ -62,33 +62,34 @@ export default async function DropPage({ params }: PageProps) {
   try {
     data = await loadDrop(ref);
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : 'Could not resolve this drop.';
+    error = cause instanceof Error ? cause.message : 'We could not load this drop.';
   }
 
   if (!data) {
     return (
       <main className="min-h-screen">
-        <SiteHeader />
+        <AppHeader />
         <AppShell narrow>
-          <Link className="back-link" href="/app/drop">
-            <LuArrowLeft aria-hidden="true" /> Try another drop
+          <Link className="back-link" href="/app">
+            <LuArrowLeft aria-hidden="true" /> Resolve another drop
           </Link>
           <div className="mt-5">
             <p className="eyebrow text-brand">Drop lookup</p>
-            <h1 className="page-title mt-2">Could not resolve this drop</h1>
+            <h1 className="page-title mt-2">This drop could not be loaded</h1>
           </div>
-          <Window title="Resolver output" meta="ERROR" className="page-enter mt-6">
+          <Window title="Lookup result" meta="ERROR" className="page-enter mt-6">
             <Note tone="warning">{error ?? 'The collection was not found.'}</Note>
             <p className="body-copy mt-4 text-sm">
-              Check the link, or paste the contract address with its chain, for example{' '}
-              <code className="mono-chip">0x… on base</code>.
+              Check that the link or contract address is correct. If you are using a contract
+              address, include its chain, for example <code className="mono-chip">0x… on base</code>
+              .
             </p>
             <div className="mt-5 flex flex-wrap gap-2">
-              <Link className="btn btn-primary" href="/app/drop">
+              <Link className="btn btn-primary" href="/app">
                 Resolve another drop
               </Link>
               <Link className="btn btn-secondary" href="/">
-                Back to overview
+                Back to home
               </Link>
             </div>
           </Window>
@@ -107,17 +108,17 @@ export default async function DropPage({ params }: PageProps) {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader />
+      <AppHeader />
 
       <AppShell>
         <div className="page-enter flex flex-wrap items-center justify-between gap-3">
-          <Link className="back-link" href="/app/drop">
+          <Link className="back-link" href="/app">
             <LuArrowLeft aria-hidden="true" /> Resolve another drop
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               className="btn btn-secondary btn-sm"
-              href={`/share/drop/${encodeURIComponent(ref)}`}
+              href={`/app/share/drop/${encodeURIComponent(ref)}`}
             >
               Public share card
             </Link>
@@ -129,8 +130,9 @@ export default async function DropPage({ params }: PageProps) {
 
         {data.degraded ? (
           <Note tone="warning" className="mt-5">
-            <strong>Best-effort data.</strong> Some stage details come from on-chain probes or a
-            fallback source. Verify the price and window before minting.
+            <strong>Some details are best effort.</strong> Mintiny could not confirm every stage
+            directly from the collection, so some prices or times may be estimates. Double-check the
+            price and timing before you mint.
           </Note>
         ) : null}
 
@@ -197,7 +199,7 @@ export default async function DropPage({ params }: PageProps) {
                   ))}
                   {collection.deployer ? (
                     <span className="font-mono text-[10.5px]">
-                      Deployer {shortAddress(collection.deployer)}
+                      Contract creator {shortAddress(collection.deployer)}
                     </span>
                   ) : null}
                 </div>
@@ -232,12 +234,13 @@ export default async function DropPage({ params }: PageProps) {
 
             <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
               <p className="m-0 break-all">
-                <span className="data-label text-muted">Resolver input</span>
+                <span className="data-label text-muted">Looked up</span>
                 <br />
                 {data.input}
               </p>
               <p className="mt-2 mb-0">
-                Cache: {data.cached ? 'hit' : 'miss'} · capability: {data.capability}
+                {data.cached ? 'Recent lookup' : 'Fresh lookup'} ·{' '}
+                {capabilityLabel(data.capability)}
               </p>
             </div>
           </Window>
@@ -248,14 +251,14 @@ export default async function DropPage({ params }: PageProps) {
           meta={
             drop.stages.length === 0
               ? 'No stages detected'
-              : `${drop.stages.length} normalized · ${hasLiveStage ? 'LIVE NOW' : hasUpcomingStage ? 'UPCOMING' : 'CLOSED'}`
+              : `${drop.stages.length} stage${drop.stages.length === 1 ? '' : 's'} · ${hasLiveStage ? 'LIVE NOW' : hasUpcomingStage ? 'UPCOMING' : 'CLOSED'}`
           }
           className="page-enter mt-6"
         >
           {drop.stages.length === 0 ? (
-            <EmptyState title="No public stages detected">
-              This contract did not expose a public mint, allowlist, or gated stage. It may use a
-              custom mint function or a platform API that is not available yet.
+            <EmptyState title="No public stages found">
+              Mintiny could not find a public mint, allowlist, or gated stage for this collection.
+              It may use a custom mint setup or a platform Mintiny does not support yet.
             </EmptyState>
           ) : (
             <>
@@ -296,7 +299,7 @@ function StageRow({ stage }: { stage: StageView }) {
         <p className="tabular m-0 text-sm font-bold">{formatPrice(stage)}</p>
         {stage.maxPerWallet ? (
           <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--text-muted)] uppercase">
-            max {stage.maxPerWallet}
+            Max {stage.maxPerWallet} per wallet
           </p>
         ) : null}
       </div>
@@ -348,7 +351,7 @@ function formatPrice(stage: StageView): string {
     const trimmed = amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount;
     return `${trimmed} ${stage.currency.symbol}`;
   } catch {
-    return `${stage.priceWei} wei`;
+    return 'Price unavailable';
   }
 }
 
@@ -358,7 +361,7 @@ function stageMeta(stage: StageView): string {
   if (stage.startTime) parts.push(`opens ${formatTime(stage.startTime)}`);
   if (stage.endTime) parts.push(`closes ${formatTime(stage.endTime)}`);
   if (stage.supply) parts.push(`supply ${stage.supply}`);
-  if (parts.length === 0) parts.push('No on-chain window');
+  if (parts.length === 0) parts.push('No published time window');
 
   return parts.join(' · ');
 }

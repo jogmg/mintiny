@@ -10,19 +10,19 @@ const STATUS: Record<
     label: 'Live',
     dotClass: 'bg-[var(--surface)]',
     badgeClass: 'badge-live',
-    title: 'Updates stream over the authenticated WebSocket',
+    title: 'Updates are arriving live',
   },
   connecting: {
     label: 'Connecting…',
     dotClass: 'bg-[var(--warning)]',
     badgeClass: 'badge-warning',
-    title: 'Opening the live update socket',
+    title: 'Connecting to live updates',
   },
   offline: {
-    label: 'Polling',
+    label: 'Refreshing',
     dotClass: 'bg-[var(--text-muted)]',
     badgeClass: 'badge-muted',
-    title: 'Live updates are offline; the page refreshes on a timer',
+    title: 'Live updates are unavailable; this page refreshes automatically',
   },
 };
 

@@ -20,18 +20,19 @@ export default function RootError({
     <main className="min-h-screen">
       <SiteHeader />
       <AppShell narrow>
-        <Window title="System fault" meta="ERROR" className="page-enter mt-6 sm:mt-14">
+        <Window title="Something went wrong" meta="ERROR" className="page-enter mt-6 sm:mt-14">
           <p className="eyebrow text-brand">Error</p>
-          <h1 className="page-title mt-2">Something went wrong on this screen</h1>
+          <h1 className="page-title mt-2">This page could not load</h1>
           <p className="body-copy mt-3">
-            The page failed while rendering. Your session and scheduled jobs are unaffected. Try
-            again, or return to the mint desk.
+            This page ran into an unexpected problem. Your session and scheduled mints are still
+            safe. Try loading it again, or return to the overview.
           </p>
           <Note tone="danger" role="alert" className="mt-5">
-            {error.message || 'An unexpected error occurred.'}
+            <strong>What happened</strong>
+            <span className="mt-1 block">{error.message || 'An unexpected error occurred.'}</span>
             {error.digest ? (
               <span className="mt-1 block font-mono text-[10.5px] text-[var(--text-muted)]">
-                Digest {error.digest}
+                Reference: {error.digest}
               </span>
             ) : null}
           </Note>
@@ -40,9 +41,9 @@ export default function RootError({
               Try again
             </button>
             <Link className="btn btn-secondary" href="/">
-              Back to overview
+              Back to home
             </Link>
-            <Link className="btn btn-ghost" href="/app/drop">
+            <Link className="btn btn-ghost" href="/app">
               Resolve a drop
             </Link>
           </div>

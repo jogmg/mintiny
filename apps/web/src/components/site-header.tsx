@@ -2,28 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { LuMenu, LuX } from 'react-icons/lu';
-import { ConnectWalletButton } from './connect-wallet';
 
-const PRIMARY_NAV = [
-  { href: '/app/drop', label: 'Resolve drop' },
-  { href: '/app/jobs', label: 'Jobs' },
-  { href: '/app/notifications', label: 'Notifications' },
-];
-
-const SECONDARY_NAV = [
+const NAV = [
   { href: '/#surfaces', label: 'Surfaces' },
   { href: '/#how', label: 'How it works' },
 ];
-
-function isActive(pathname: string | null, href: string): boolean {
-  if (!pathname) return false;
-  if (href === '/app/drop') return pathname === '/app/drop' || pathname.startsWith('/app/drop/');
-  if (href === '/app/jobs') return pathname === '/app/jobs' || pathname.startsWith('/app/jobs/');
-  if (href === '/app/notifications') return pathname.startsWith('/app/notifications');
-  return pathname === href;
-}
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -50,41 +35,28 @@ export function SiteHeader() {
             M
           </span>
           <span className="logo-word">Mintiny</span>
-          <span className="badge badge-soft hidden xl:inline-flex">Mint desk</span>
         </Link>
 
         <nav className="menubar-nav" aria-label="Primary">
-          {PRIMARY_NAV.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`menubar-link ${active ? 'is-active' : ''}`.trim()}
-                aria-current={active ? 'page' : undefined}
-              >
+          {NAV.map((item, index) => (
+            <Fragment key={item.href}>
+              {index > 0 ? (
+                <span
+                  className="mx-2 hidden h-5 border-l-2 border-dashed border-[var(--border-soft)] lg:block"
+                  aria-hidden="true"
+                />
+              ) : null}
+              <Link href={item.href} className="menubar-link">
                 {item.label}
               </Link>
-            );
-          })}
-          <span
-            className="mx-2 hidden h-5 border-l-2 border-dashed border-[var(--border-soft)] lg:block"
-            aria-hidden="true"
-          />
-          {SECONDARY_NAV.map((item) => (
-            <Link key={item.href} href={item.href} className="menubar-link hidden lg:inline-flex">
-              {item.label}
-            </Link>
+            </Fragment>
           ))}
         </nav>
 
         <div className="menubar-actions">
-          <ConnectWalletButton
-            className="btn btn-primary btn-sm desktop-connect"
-            connectedLabel="Connected"
-          >
-            Connect wallet
-          </ConnectWalletButton>
+          <Link className="btn btn-primary btn-sm desktop-connect" href="/app">
+            Open app
+          </Link>
           <button
             type="button"
             className="btn btn-secondary btn-sm mobile-nav"
@@ -102,27 +74,23 @@ export function SiteHeader() {
       {menuOpen ? (
         <div id="mobile-nav-panel" className="mobile-nav-panel">
           <nav className="mx-auto flex w-full max-w-[1320px] flex-col" aria-label="Mobile">
-            {[...PRIMARY_NAV, ...SECONDARY_NAV].map((item) => {
-              const active = isActive(pathname, item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`menubar-link ${active ? 'is-active' : ''}`.trim()}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-            <ConnectWalletButton
+            {NAV.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="menubar-link"
+                onClick={() => setMenuOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ))}
+            <Link
               className="btn btn-primary btn-block mt-3"
-              connectedLabel="Connected"
+              href="/app"
               onClick={() => setMenuOpen(false)}
             >
-              Connect wallet
-            </ConnectWalletButton>
+              Open app
+            </Link>
           </nav>
         </div>
       ) : null}

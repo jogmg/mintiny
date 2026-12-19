@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { LuArrowLeft, LuArrowRight } from 'react-icons/lu';
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Note, Window } from '@/components/ui';
@@ -12,9 +13,9 @@ export default function ExportLandingPage() {
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
       <div className="page-enter w-full max-w-2xl">
-        <ConnectWalletButton className="connect-link back-link">
-          <LuArrowLeft aria-hidden="true" /> Back to wallet
-        </ConnectWalletButton>
+        <Link className="back-link" href="/app">
+          <LuArrowLeft aria-hidden="true" /> Back to app
+        </Link>
 
         <Window title="Key export" meta="ONE-TIME LINK" className="mt-5">
           <p className="eyebrow text-brand">Key export</p>

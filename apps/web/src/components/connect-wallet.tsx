@@ -124,12 +124,12 @@ export function ConnectWalletButton({
 
 function WalletDialogSkeleton() {
   return (
-    <section className="window" aria-busy="true" aria-label="Loading wallet console">
+    <section className="window" aria-busy="true" aria-label="Loading wallet">
       <div className="window-bar">
         <span className="window-bar-dot" aria-hidden="true" />
         <span className="window-bar-dot" aria-hidden="true" />
         <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
-        <span className="window-bar-title">Wallet console</span>
+        <span className="window-bar-title">Wallet</span>
         <span className="window-bar-meta">LOADING</span>
       </div>
       <div className="window-body grid gap-3">

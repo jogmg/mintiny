@@ -93,11 +93,7 @@ export default async function PublicShareCard({ params }: PageProps) {
 
         {data.collection.image ? (
           <div className="border-b-2 border-[var(--border)] bg-[var(--surface-muted)]">
-            <img
-              className="aspect-[2/1] w-full object-cover"
-              src={data.collection.image}
-              alt=""
-            />
+            <img className="aspect-[2/1] w-full object-cover" src={data.collection.image} alt="" />
           </div>
         ) : null}
 
@@ -109,9 +105,7 @@ export default async function PublicShareCard({ params }: PageProps) {
             ) : null}
           </div>
 
-          <h1 className="section-title mt-3 text-[clamp(26px,4vw,38px)]">
-            {data.collection.name}
-          </h1>
+          <h1 className="section-title mt-3 text-[clamp(26px,4vw,38px)]">{data.collection.name}</h1>
           <p className="m-0 mt-2 font-mono text-[11px] tracking-[0.04em] text-[var(--text-muted)] uppercase">
             {data.collection.chain} · {data.collection.platform}
           </p>
@@ -146,10 +140,7 @@ export default async function PublicShareCard({ params }: PageProps) {
             <p className="m-0 font-mono text-[10px] leading-relaxed text-[var(--text-muted)]">
               Shared from Mintiny · one mint engine, every surface.
             </p>
-            <Link
-              className="btn btn-primary btn-sm"
-              href={`/app/drop/${encodeURIComponent(ref)}`}
-            >
+            <Link className="btn btn-primary btn-sm" href={`/app/drop/${encodeURIComponent(ref)}`}>
               Open mint desk <LuArrowRight className="inline-icon" aria-hidden="true" />
             </Link>
           </div>

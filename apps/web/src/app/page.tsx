@@ -1,66 +1,57 @@
 import Link from 'next/link';
 import { LuArrowRight } from 'react-icons/lu';
-import { ConnectWalletButton } from '@/components/connect-wallet';
+import { HeroTerminal } from '@/components/hero-terminal';
 import { SiteHeader } from '@/components/site-header';
-import { Note, StatStrip, Window } from '@/components/ui';
+import { StatStrip, Window } from '@/components/ui';
 
 const surfaces = [
   {
     name: 'Web',
     tag: 'Primary',
     description:
-      'Paste a collection link, inspect every stage, quote the mint, and confirm with your own wallet or a vault wallet.',
-    points: ['Injected + WalletConnect', 'Stage timelines and eligibility', 'Live job progress'],
+      'Paste a collection link, review every stage, and mint with your own wallet or a vault wallet.',
+    points: ['Browser wallets', 'Stage timelines and wallet checks', 'Live job progress'],
   },
   {
     name: 'Discord',
-    tag: 'Gateway',
+    tag: 'Chat',
     description:
-      'Look up drops, check wallets, and schedule mints with slash commands. Secure links handle anything sensitive.',
-    points: ['Slash commands', 'Buttons and modals', 'DM receipts'],
+      'Look up drops, check wallets, and schedule mints with simple commands. Sensitive steps open through secure links.',
+    points: ['Simple slash commands', 'Buttons and forms', 'Direct-message receipts'],
   },
   {
     name: 'Telegram',
-    tag: 'Long poll',
+    tag: 'Chat',
     description:
-      'Send a bare collection link and get the same drop card. Inline keyboards keep the flow short.',
-    points: ['Bare-link detection', 'Inline keyboards', 'Deep-link onboarding'],
+      'Send a collection link and get the same drop card. Inline buttons keep the next step within reach.',
+    points: ['Share a link to start', 'Inline buttons', 'Guided setup links'],
   },
 ];
 
 const steps = [
   {
     title: 'Paste a link or contract',
-    body: 'OpenSea, Seadrop, Scatter, Manifold, Zora, or a plain ERC-721/1155 address — one parser handles the shapes.',
+    body: 'Paste an OpenSea, SeaDrop, Scatter, Manifold, or Zora link, or a contract address. Mintiny finds the drop and reads its stages.',
   },
   {
-    title: 'See the real stages',
-    body: 'Normalized drop and stage data, prices in wei, allowlist windows, supply, and a capability label when data is best effort.',
+    title: 'See each mint stage',
+    body: 'Review prices, allowlist windows, supply, and limits in one place. When data is incomplete, Mintiny says so clearly.',
   },
   {
-    title: 'Simulate before signing',
-    body: 'Every standard mint is simulated. A revert blocks the send, and price protection re-checks before broadcast.',
+    title: 'Check before you send',
+    body: 'Mintiny runs a practice mint first. If it would fail, the send is blocked; if the price changes, protection catches it before anything is sent.',
   },
   {
     title: 'Mint now or schedule',
-    body: 'Use an external wallet for mint-now, or a vault wallet for offline jobs. Jobs are durable and replay from MongoDB.',
+    body: 'Use your own wallet to mint now, or a vault wallet for scheduled mints that can run while you are offline. Scheduled mints keep their progress even if the app restarts.',
   },
 ];
 
-const quickLinks: { href: string; label: string; connectedLabel?: string; connect?: boolean }[] = [
-  { href: '/app/drop', label: 'Resolve a drop' },
-  { href: '/app/jobs', label: 'Scheduled mints' },
+const quickLinks = [
+  { href: '/app', label: 'Resolve drop' },
+  { href: '/app/jobs', label: 'Jobs' },
   { href: '/app/notifications', label: 'Notifications' },
-  { href: '/app', label: 'Connect wallet', connectedLabel: 'Connected', connect: true },
-];
-
-const traceLines = [
-  { time: '11:42:01', text: '$ resolve opensea.io/collection/…' },
-  { time: '11:42:02', text: '✓ 4 stages normalized', ok: true },
-  { time: '11:42:02', text: '$ simulate stage 2 · qty 1' },
-  { time: '11:42:03', text: '✓ simulation ok · no revert', ok: true },
-  { time: '11:42:03', text: '$ protect price · auto-lock' },
-  { time: '11:42:03', text: '✓ quote locked · dispatch ready', ok: true },
+  { href: '/#how', label: 'How it works' },
 ];
 
 export default function HomePage() {
@@ -71,10 +62,7 @@ export default function HomePage() {
       <section className="hero">
         <div className="page-wrap hero-grid">
           <div>
-            <span className="badge badge-soft hero-eyebrow">
-              <span className="badge-dot text-success" aria-hidden="true" />
-              Phase 0 foundations · sign-in live
-            </span>
+            <span className="badge badge-soft hero-eyebrow">Web · Discord · Telegram</span>
 
             <h1 className="display-title mt-6 text-balance">
               One mint engine.
@@ -82,58 +70,39 @@ export default function HomePage() {
             </h1>
 
             <p className="hero-copy mt-6">
-              Mintiny plans, simulates, and executes NFT mints from the web, Discord, and Telegram.
-              The same engine, wallet vault, and job scheduler sit behind every surface.
+              Mintiny helps you find a drop, review its stages, and mint from the web, Discord, or
+              Telegram. The same engine, wallet vault, and scheduler power every surface.
             </p>
 
             <div className="hero-actions mt-7">
-              <Link className="btn btn-primary btn-lg" href="/app/drop">
+              <Link className="btn btn-primary btn-lg" href="/app">
                 Resolve a drop <LuArrowRight className="inline-icon" aria-hidden="true" />
               </Link>
-              <ConnectWalletButton className="btn btn-secondary btn-lg">
-                Connect and sign in
-              </ConnectWalletButton>
-              <a className="btn btn-ghost btn-lg" href="#how">
-                See how it works
-              </a>
             </div>
 
-            <ul className="hero-points mt-7">
-              <li>One shared API</li>
-              <li>Simulation blocks reverts</li>
-              <li>No keys in chat</li>
+            <ul className="hero-points mt-5">
+              <li>One shared engine</li>
+              <li>Checks before every send</li>
+              <li>Private keys stay out of chat</li>
             </ul>
 
             <StatStrip
-              className="mt-9"
+              className="mt-5"
               items={[
-                { label: 'Chains', value: '12', title: '12 chains in the registry' },
-                { label: 'Shared engine', value: '1', title: 'One shared mint engine' },
-                { label: 'Surfaces', value: '3', title: 'Three surfaces at launch' },
-                { label: 'Keys in chat', value: '0', title: 'Zero private keys in chat' },
+                { label: 'Chains', value: '12', title: '12 supported chains' },
+                { label: 'Shared engine', value: '1', title: 'One engine behind every surface' },
+                { label: 'Surfaces', value: '3', title: 'Web, Discord, and Telegram' },
               ]}
             />
           </div>
 
           <div className="hero-art" aria-hidden="true">
             <div className="hero-terminal-wrap">
-              <Window
-                title="mint-engine.log"
-                meta="TRACE"
-                className="hero-terminal"
-                tight
-              >
-                {traceLines.map((line) => (
-                  <div className="terminal-line" key={`${line.time}-${line.text}`}>
-                    <span className="terminal-time">{line.time}</span>
-                    <span className={line.ok ? 'terminal-ok' : undefined}>{line.text}</span>
-                  </div>
-                ))}
-              </Window>
+              <HeroTerminal />
               <span className="hero-coin">
-                SIM
+                MINTED
                 <br />
-                OK
+                OUT
               </span>
             </div>
           </div>
@@ -142,37 +111,14 @@ export default function HomePage() {
 
       <div className="page-wrap pt-6">
         <nav className="quick-links" aria-label="Quick links">
-          {quickLinks.map((link) => {
-            const content = (
-              <>
-                <span>{link.label}</span>
-                <span className="quick-link-arrow" aria-hidden="true">
-                  <LuArrowRight />
-                </span>
-              </>
-            );
-
-            return link.connect ? (
-              <ConnectWalletButton
-                key={link.href}
-                className="quick-link quick-link-button"
-                connectedLabel={
-                  <>
-                    <span>{link.connectedLabel ?? link.label}</span>
-                    <span className="quick-link-arrow" aria-hidden="true">
-                      <LuArrowRight />
-                    </span>
-                  </>
-                }
-              >
-                {content}
-              </ConnectWalletButton>
-            ) : (
-              <Link key={link.href} className="quick-link" href={link.href}>
-                {content}
-              </Link>
-            );
-          })}
+          {quickLinks.map((link) => (
+            <Link key={link.href} className="quick-link" href={link.href}>
+              <span>{link.label}</span>
+              <span className="quick-link-arrow" aria-hidden="true">
+                <LuArrowRight />
+              </span>
+            </Link>
+          ))}
         </nav>
       </div>
 
@@ -182,10 +128,11 @@ export default function HomePage() {
             <p className="eyebrow text-brand">Surfaces</p>
             <h2 className="section-title mt-2">Start where you already are</h2>
             <p className="section-copy">
-              Web and bots share one API and one conversation layer. Only the renderer changes.
+              Web, Discord, and Telegram share one engine and one guided flow. Only the way it looks
+              changes.
             </p>
           </div>
-          <span className="badge badge-muted">3 renderers · 1 engine</span>
+          <span className="badge badge-muted">3 surfaces · 1 engine</span>
         </div>
 
         <div className="surface-grid">
@@ -214,14 +161,15 @@ export default function HomePage() {
         <div className="page-wrap section-block">
           <div className="section-head">
             <div>
-              <p className="eyebrow text-brand">Pipeline</p>
-              <h2 className="section-title mt-2">Simulation is not optional</h2>
+              <p className="eyebrow text-brand">How it works</p>
+              <h2 className="section-title mt-2">Every mint is checked before it is sent</h2>
               <p className="section-copy">
-                A failed simulation blocks the send. The engine also re-checks price and stage state
-                at build time, so a stale quote cannot quietly overpay.
+                Before sending a mint, Mintiny runs a practice mint. If it would fail, the send is
+                stopped. It also rechecks the price and stage before sending, so an old quote cannot
+                make you overpay.
               </p>
             </div>
-            <span className="badge badge-brand">4 checks before broadcast</span>
+            <span className="badge badge-brand">4 checks before sending</span>
           </div>
 
           <ol className="step-grid m-0 list-none p-0">
@@ -235,31 +183,22 @@ export default function HomePage() {
               </li>
             ))}
           </ol>
-
-          <Note tone="warning" className="mt-7">
-            <strong>Scheduling is host-bound.</strong> On the Instabox Free plan the machine pauses
-            when idle and caps each run, so long-lead jobs are labelled best effort. Real jobs need
-            an always-on host.
-          </Note>
         </div>
       </section>
 
       <section className="page-wrap section-block">
         <div className="cta-band">
           <div className="min-w-0 max-w-xl">
-            <p className="eyebrow text-brand">Open the desk</p>
-            <h2 className="section-title mt-2 text-[clamp(24px,3vw,34px)]">Try the foundations</h2>
+            <p className="eyebrow text-brand">Open the app</p>
+            <h2 className="section-title mt-2 text-[clamp(24px,3vw,34px)]">Ready to mint?</h2>
             <p className="section-copy mt-3">
-              Sign in with a wallet, confirm the session survives a refresh, and watch the API
-              report Mongo, Redis, and RPC health from one endpoint.
+              Open the app to resolve a drop and review its stages, price, and timing. Connect your
+              wallet there when you are ready to mint.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ConnectWalletButton className="btn btn-primary btn-lg">
-              Open wallet connect
-            </ConnectWalletButton>
-            <Link className="btn btn-secondary btn-lg" href="/app/drop">
-              Resolve a drop
+            <Link className="btn btn-primary btn-lg" href="/app">
+              Open the app <LuArrowRight className="inline-icon" aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -268,20 +207,7 @@ export default function HomePage() {
       <footer className="site-footer">
         <div className="page-wrap site-footer-inner">
           <p className="m-0">Mintiny · one mint engine, every surface.</p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link className="hover:text-[var(--text)]" href="/app/drop">
-              Resolve
-            </Link>
-            <Link className="hover:text-[var(--text)]" href="/app/jobs">
-              Jobs
-            </Link>
-            <ConnectWalletButton className="connect-link hover:text-[var(--text)]">
-              Wallet
-            </ConnectWalletButton>
-            <span>
-              API health: <code className="mono-chip">/api/health</code>
-            </span>
-          </div>
+          <p className="m-0">© {new Date().getFullYear()} Mintiny. All rights reserved.</p>
         </div>
       </footer>
     </main>

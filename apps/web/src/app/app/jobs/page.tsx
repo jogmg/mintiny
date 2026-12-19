@@ -1,13 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { SiteHeader } from '@/components/site-header';
-import { LiveStatusBadge } from '@/components/live-status';
-import { Countdown } from '@/components/countdown';
+import { AppHeader } from '@/components/app-header';
 import { ConnectWalletButton } from '@/components/connect-wallet';
+import { Countdown } from '@/components/countdown';
+import { LiveStatusBadge } from '@/components/live-status';
 import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
+import { refreshUnreadNotificationCount } from '@/lib/notifications';
 import {
   formatWhen,
   isActiveJob,
@@ -16,7 +15,6 @@ import {
   mergeJobUpdate,
   modeLabel,
   parseJobUpdate,
-  shortId,
   statusLabel,
   targetLabel,
   windowLabel,
@@ -24,6 +22,8 @@ import {
   type JobView,
 } from '@/lib/jobs';
 import { useRealtimeEvents } from '@/lib/use-realtime';
+import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type JobFilter = 'all' | 'active';
 
@@ -43,7 +43,7 @@ export default function JobsPage() {
       setError(null);
       setUpdatedAt(Date.now());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load jobs');
+      setError(cause instanceof Error ? cause.message : 'Could not load scheduled mints');
     }
   }, []);
 
@@ -76,6 +76,10 @@ export default function JobsPage() {
   );
 
   const { status: realtimeStatus } = useRealtimeEvents((event) => {
+    if (event.type === 'notification') {
+      void refreshUnreadNotificationCount();
+      return;
+    }
     if (event.type !== 'job.updated') return;
     const update = parseJobUpdate(event.job);
     if (!update) return;
@@ -126,7 +130,7 @@ export default function JobsPage() {
       await apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not cancel the job');
+      setError(cause instanceof Error ? cause.message : 'Could not cancel this scheduled mint');
       await refresh();
     } finally {
       setBusy(null);
@@ -135,20 +139,17 @@ export default function JobsPage() {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader />
+      <AppHeader />
 
       <AppShell>
         <PageHeader
-          back={{ href: '/app/drop', label: 'Back to drops' }}
-          eyebrow="Scheduler"
+          back={{ href: '/app', label: 'Back to drops' }}
+          eyebrow="Jobs"
           title="Scheduled mints"
-          description="Jobs are persisted before they are queued. Statuses update live over the authenticated WebSocket, with a fifteen-second polling fallback for worker-side changes."
+          description="Mintiny saves each scheduled mint before it starts, so it can keep going if you close this page. Statuses update live; if live updates are unavailable, this page refreshes every 15 seconds."
           actions={
             <>
-              <Link className="btn btn-secondary" href="/app/notifications">
-                Notifications
-              </Link>
-              <Link className="btn btn-primary" href="/app/drop">
+              <Link className="btn btn-primary" href="/app">
                 Schedule a mint
               </Link>
             </>
@@ -156,19 +157,19 @@ export default function JobsPage() {
         />
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="segmented" role="tablist" aria-label="Filter jobs">
-            <FilterButton
-              active={filter === 'active'}
-              label={`Active (${counts.active})`}
-              onClick={() => setFilter('active')}
-            />
+          <div className="segmented" role="tablist" aria-label="Filter scheduled mints">
             <FilterButton
               active={filter === 'all'}
               label={`All (${counts.all})`}
               onClick={() => setFilter('all')}
             />
+            <FilterButton
+              active={filter === 'active'}
+              label={`Active (${counts.active})`}
+              onClick={() => setFilter('active')}
+            />
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-row items-center sm:flex-col sm:items-end gap-2">
             <LiveStatusBadge status={realtimeStatus} />
             {updatedAt ? (
               <span
@@ -193,7 +194,7 @@ export default function JobsPage() {
         ) : null}
 
         {jobs === null && !error ? (
-          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading jobs">
+          <div className="mt-6 grid gap-3" aria-busy="true" aria-label="Loading scheduled mints">
             {[0, 1, 2].map((key) => (
               <div key={key} className="skeleton h-[104px] w-full" />
             ))}
@@ -201,18 +202,22 @@ export default function JobsPage() {
         ) : null}
 
         {jobs !== null && visibleJobs.length === 0 ? (
-          <Window title="Job queue" meta={filter === 'active' ? 'ACTIVE' : 'ALL'} className="mt-6">
+          <Window
+            title="Scheduled mints"
+            meta={filter === 'active' ? 'ACTIVE' : 'ALL'}
+            className="mt-6"
+          >
             <EmptyState
-              title={filter === 'active' ? 'No active jobs' : 'No scheduled mints yet'}
+              title={filter === 'active' ? 'No active mints' : 'No scheduled mints yet'}
               action={
-                <Link className="btn btn-primary" href="/app/drop">
+                <Link className="btn btn-primary" href="/app">
                   Resolve a drop
                 </Link>
               }
             >
               {filter === 'active'
-                ? 'Everything you scheduled has finished. Switch to All to review the history.'
-                : 'Open a drop and choose Schedule / watch to queue a job. Mint-now requests still appear on their receipt pages.'}
+                ? 'Everything you scheduled has finished. Switch to All to review your history.'
+                : 'Open a drop and choose Schedule / watch to schedule a mint. Mints you start now appear on their receipt pages.'}
             </EmptyState>
           </Window>
         ) : null}
@@ -280,37 +285,26 @@ function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCance
                 {statusLabel(job.status)}
               </span>
               <span className="badge badge-muted">{modeLabel(job.mode)}</span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                {shortId(job.id)}
-              </span>
             </div>
-            <Link
-              className="mt-2 block truncate text-[17px] leading-tight font-bold tracking-[-0.02em] hover:text-brand"
-              href={`/app/jobs/${encodeURIComponent(job.id)}`}
-            >
+            <p className="mt-2 block truncate text-[17px] leading-tight font-bold tracking-[-0.02em]">
               {targetLabel(job.target)}
-            </Link>
+            </p>
             <p className="m-0 mt-1 text-[13px] text-[var(--text-muted)]">
               {job.quantity} × {job.target?.chain ?? 'chain'} · {job.walletIds.length} wallet
               {job.walletIds.length === 1 ? '' : 's'}
-              {job.attempts > 0
-                ? ` · ${job.attempts} attempt${job.attempts === 1 ? '' : 's'}`
-                : ''}
+              {job.attempts > 0 ? ` · ${job.attempts} attempt${job.attempts === 1 ? '' : 's'}` : ''}
             </p>
             <p className="m-0 mt-1.5 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
               <JobTiming job={job} active={active} deadline={deadline} countdown={countdown} />
             </p>
             {job.funding && job.funding.shortWalletIds.length > 0 ? (
-              <p className="m-0 mt-2 text-xs font-semibold text-[var(--danger)]">
-                ! {job.funding.summary}
-                {job.funding.gasKnown ? '' : ' · gas is checked again at prewarm'}
+              <p className="m-0 mt-2 text-xs font-semibold text-danger">
+                {job.funding.summary}
+                {job.funding.gasKnown ? '' : ' · gas is checked again before the mint starts'}
               </p>
             ) : null}
             {job.errorMessage ? (
-              <p className="m-0 mt-2 text-[13px] text-[var(--danger)]">
-                {job.errorCode ? `${job.errorCode}: ` : ''}
-                {job.errorMessage}
-              </p>
+              <p className="m-0 mt-2 text-[13px] text-danger">{job.errorMessage}</p>
             ) : null}
           </div>
         </div>
@@ -325,7 +319,7 @@ function JobCard({ job, busy, onCancel }: { job: JobView; busy: boolean; onCance
           {active ? (
             <button
               type="button"
-              className="btn btn-ghost btn-sm text-[var(--danger)]"
+              className="btn btn-ghost btn-sm text-danger"
               disabled={busy}
               onClick={onCancel}
             >
@@ -381,7 +375,7 @@ function JobTiming({
             · opens in <Countdown targetSeconds={countdown} />
           </>
         ) : (
-          ' · polling now'
+          ' · checking now'
         )}
       </>
     );

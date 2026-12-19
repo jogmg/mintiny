@@ -11,7 +11,8 @@ import { SiweMessage } from 'siwe';
 import { useAccount, useChainId, useDisconnect, useSignMessage } from 'wagmi';
 import { ChainScopeInput } from './chain-scope-input';
 import { ConfirmDialog } from './confirm-dialog';
-import { InfoTip, Note, WarningHint } from './ui';
+import { InfoTip } from './info-tip';
+import { Note, WarningHint } from './ui';
 
 interface NonceResponse {
   nonce: string;
@@ -60,9 +61,7 @@ function walletDisplayName(wallet: WalletSummary): string {
 }
 
 function errorMessage(cause: unknown): string {
-  if (!(cause instanceof Error)) return 'Something went wrong';
-  const code = (cause as Error & { code?: string }).code;
-  return code ? `${cause.message} (${code})` : cause.message;
+  return cause instanceof Error ? cause.message : 'Something went wrong';
 }
 
 function isVaultWallet(wallet: WalletSummary): boolean {
@@ -340,7 +339,7 @@ export function WalletPanel({
         },
       );
 
-      window.location.assign(`/export/${encodeURIComponent(grant.token)}`);
+      window.location.assign(`/app/export/${encodeURIComponent(grant.token)}`);
     } catch (cause) {
       setError(errorMessage(cause));
       setExportingId(null);
@@ -502,7 +501,7 @@ export function WalletPanel({
             <div className="surface flex flex-wrap items-center justify-between gap-3 border-dashed px-4 py-3">
               <div className="min-w-0">
                 <p className="data-label text-muted">Mintiny account</p>
-                <p className="mt-1 text-sm font-semibold">{displayName}</p>
+                <p className="mt-1 text-sm font-semibold break-words">{displayName}</p>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
                   {chain?.name ?? 'Unknown network'}
                 </p>
@@ -679,11 +678,11 @@ export function WalletPanel({
                           (savingEdit && editingId !== wallet.id);
 
                         return (
-                          <article key={wallet.id} className="card p-4">
+                          <article key={wallet.id} className="card p-3 sm:p-4">
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <div className="flex flex-col gap-1.5">
-                                  <p className="m-0 text-sm font-bold">
+                                  <p className="m-0 text-sm font-bold break-words">
                                     {wallet.label ?? 'Unlabeled vault wallet'}
                                   </p>
                                   <div className="flex flex-wrap items-center gap-1">
@@ -705,7 +704,7 @@ export function WalletPanel({
                                   {wallet.address}
                                 </p>
                               </div>
-                              <div className="flex shrink-0 flex-wrap items-center gap-1">
+                              <div className="wallet-card-actions">
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
@@ -732,7 +731,7 @@ export function WalletPanel({
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn btn-ghost btn-sm text-[var(--danger)]"
+                                  className="btn btn-ghost btn-sm text-danger"
                                   disabled={busy || walletActionBusy}
                                   onClick={() => requestConfirmation({ kind: 'delete', wallet })}
                                 >
@@ -862,7 +861,7 @@ export function WalletPanel({
                   )}
                 </div>
               ) : tab === 'generate' ? (
-                <div className="p-4">
+                <div className="p-3 sm:p-4">
                   <div className="flex items-center gap-1">
                     <p className="body-copy m-0 text-sm">
                       Generate a wallet for scheduled jobs and mints.
@@ -936,7 +935,7 @@ export function WalletPanel({
                   </div>
                 </div>
               ) : (
-                <div className="p-4">
+                <div className="p-3 sm:p-4">
                   <div className="flex items-center gap-1">
                     <p className="body-copy m-0 text-sm">
                       Import an existing wallet for scheduled jobs and mints.

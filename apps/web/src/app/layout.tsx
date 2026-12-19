@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: '%s · Mintiny',
   },
   description:
-    'Plan, simulate, and execute NFT mints from the web, Discord, or Telegram with one shared engine.',
+    'Find an NFT drop, review its mint stages, and mint safely from the web, Discord, or Telegram.',
   metadataBase: new URL(origin),
   openGraph: {
     title: 'Mintiny',
@@ -41,7 +41,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${mono.variable}`}>
+    <html lang="en" className={`antialiased ${display.variable} ${mono.variable}`}>
       <body className="desk">
         <Providers>{children}</Providers>
       </body>

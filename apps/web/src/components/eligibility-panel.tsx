@@ -57,7 +57,7 @@ interface OpenSeaSessionStatus {
 }
 
 function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'Something went wrong';
+  return cause instanceof Error ? cause.message : 'Something went wrong. Please try again.';
 }
 
 export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?: string }) {
@@ -136,7 +136,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
 
   async function verifyOpenSea() {
     if (!activeWallet) {
-      setError('Connect the wallet you use for this drop before verifying with OpenSea');
+      setError('Connect the wallet you use for this drop, then verify it with OpenSea.');
       return;
     }
 
@@ -153,7 +153,7 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
 
       if (normalizeWallet(challenge.message.address) !== activeWallet) {
         throw new Error(
-          `Switch your connected wallet to ${shortAddress(challenge.message.address)} before verifying with OpenSea`,
+          `Switch your connected wallet to ${shortAddress(challenge.message.address)}, then verify with OpenSea again.`,
         );
       }
 
@@ -230,14 +230,14 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
 
       {!activeWallet ? (
         <Note tone="muted" className="mt-3">
-          Connect a wallet to check this drop.
+          Connect a wallet to check eligibility for this drop.
         </Note>
       ) : null}
 
       {needsOpenSea && !verifiedForActiveWallet ? (
         <Note tone="muted" className="mt-3">
-          Signed and GTD stages use OpenSea&apos;s authenticated eligibility endpoint. Verify this
-          connected wallet with OpenSea before checking its stage eligibility.
+          Some stages need a quick OpenSea check to see whether this wallet is on the list. Verify
+          the connected wallet with OpenSea, then check eligibility again.
         </Note>
       ) : null}
 
@@ -262,15 +262,15 @@ export function EligibilityPanel({ dropId, stageId }: { dropId: string; stageId?
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-bold capitalize">{item.stage}</span>
                 <span className={`badge ${resultClass(item.result)}`}>
-                  {item.result === 'entitlement_required' ? 'entitlement required' : item.result}
+                  {resultLabel(item.result)}
                 </span>
               </div>
               <p className="m-0 mt-1.5 text-[13px] leading-relaxed text-[var(--text-muted)]">
                 {item.reason}
               </p>
               <p className="m-0 mt-1.5 font-mono text-[10px] tracking-wide text-[var(--text-muted)] uppercase">
-                {item.confidence} ·{' '}
-                {item.publicFallback ? 'public fallback exists' : 'no public fallback'}
+                {confidenceLabel(item.confidence)} ·{' '}
+                {item.publicFallback ? 'public mint also available' : 'no public mint'}
               </p>
             </li>
           ))}
@@ -285,6 +285,34 @@ function resultClass(result: EligibilityResult['result']): string {
   if (result === 'ineligible') return 'badge-danger';
   if (result === 'entitlement_required') return 'badge-warning';
   return 'badge-warning';
+}
+
+function resultLabel(result: EligibilityResult['result']): string {
+  switch (result) {
+    case 'eligible':
+      return 'Eligible';
+    case 'ineligible':
+      return 'Not eligible';
+    case 'entitlement_required':
+      return 'Needs OpenSea verification';
+    case 'unknown':
+      return 'Needs review';
+    default:
+      return result;
+  }
+}
+
+function confidenceLabel(confidence: EligibilityResult['confidence']): string {
+  switch (confidence) {
+    case 'on-chain':
+      return 'Checked on-chain';
+    case 'authenticated':
+      return 'Checked with OpenSea';
+    case 'inferred':
+      return 'Estimated';
+    default:
+      return confidence;
+  }
 }
 
 function shortAddress(address: string): string {

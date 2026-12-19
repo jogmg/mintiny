@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { LuArrowRight } from 'react-icons/lu';
-import { SiteHeader } from '@/components/site-header';
+import { AppHeader } from '@/components/app-header';
 import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { formatWhen, type NotificationView } from '@/lib/jobs';
+import { setUnreadNotificationCount } from '@/lib/notifications';
 import { useRealtimeEvents } from '@/lib/use-realtime';
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { LuArrowRight } from 'react-icons/lu';
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationView[] | null>(null);
@@ -15,7 +16,7 @@ export default function NotificationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (quiet = false) => {
     try {
       const [rows, count] = await Promise.all([
         apiFetch<NotificationView[]>('/v1/notifications?limit=50'),
@@ -23,9 +24,12 @@ export default function NotificationsPage() {
       ]);
       setNotifications(rows);
       setUnread(count.count);
-      setError(null);
+      setUnreadNotificationCount(count.count);
+      if (!quiet) setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load notifications');
+      if (!quiet) {
+        setError(cause instanceof Error ? cause.message : 'Could not load notifications');
+      }
     }
   }, []);
 
@@ -42,13 +46,22 @@ export default function NotificationsPage() {
   async function markRead(notification: NotificationView) {
     if (notification.readAt) return;
     setBusy(notification.id);
+    const readAt = new Date().toISOString();
+    const nextUnread = Math.max(0, unread - 1);
+    setNotifications(
+      (current) =>
+        current?.map((row) => (row.id === notification.id ? { ...row, readAt } : row)) ?? current,
+    );
+    setUnread(nextUnread);
+    setUnreadNotificationCount(nextUnread);
     try {
       await apiFetch(`/v1/notifications/${encodeURIComponent(notification.id)}/read`, {
         method: 'POST',
       });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark it as read');
+      setError(cause instanceof Error ? cause.message : 'Could not mark this notification as read');
+      await refresh(true);
     } finally {
       setBusy(null);
     }
@@ -56,11 +69,18 @@ export default function NotificationsPage() {
 
   async function markAllRead() {
     setBusy('all');
+    const readAt = new Date().toISOString();
+    setNotifications(
+      (current) => current?.map((row) => (row.readAt ? row : { ...row, readAt })) ?? current,
+    );
+    setUnread(0);
+    setUnreadNotificationCount(0);
     try {
       await apiFetch('/v1/notifications/read-all', { method: 'POST' });
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark everything as read');
+      setError(cause instanceof Error ? cause.message : 'Could not mark all notifications as read');
+      await refresh(true);
     } finally {
       setBusy(null);
     }
@@ -68,24 +88,19 @@ export default function NotificationsPage() {
 
   return (
     <main className="min-h-screen">
-      <SiteHeader />
+      <AppHeader />
 
       <AppShell narrow>
         <PageHeader
-          back={{ href: '/app/jobs', label: 'Scheduled mints' }}
-          eyebrow="In-app"
+          back={{ href: '/app/jobs', label: 'Back to jobs' }}
+          eyebrow="Updates"
           title="Notifications"
-          description={
-            <>
-              {unread > 0 ? `${unread} unread` : 'You are all caught up'} · updates arrive live
-              over the authenticated WebSocket.
-            </>
-          }
+          description={<>New updates appear here as they happen.</>}
           actions={
             unread > 0 ? (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-primary"
                 disabled={busy !== null}
                 onClick={() => void markAllRead()}
               >
@@ -112,7 +127,7 @@ export default function NotificationsPage() {
         {notifications && notifications.length === 0 ? (
           <Window title="Notification feed" meta="0 UNREAD" className="mt-6">
             <EmptyState title="Nothing here yet">
-              Scheduling a mint, a confirmed execution, and an expiry all show up here.
+              When you schedule a mint, or a mint completes or expires, updates will show up here.
             </EmptyState>
           </Window>
         ) : null}
@@ -151,7 +166,8 @@ export default function NotificationsPage() {
                             className="text-link text-[11px]"
                             href={`/app/jobs/${encodeURIComponent(jobId)}`}
                           >
-                            View job <LuArrowRight className="inline-icon" aria-hidden="true" />
+                            View scheduled mint{' '}
+                            <LuArrowRight className="inline-icon" aria-hidden="true" />
                           </Link>
                         ) : null}
                       </div>

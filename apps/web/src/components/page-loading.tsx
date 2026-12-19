@@ -1,3 +1,4 @@
+import { AppHeader } from './app-header';
 import { SiteHeader } from './site-header';
 import { AppShell } from './ui';
 
@@ -6,10 +7,16 @@ import { AppShell } from './ui';
  * Mirrors the site header and desk chrome so transitions do not flash a short
  * panel or drop the navigation before the page's own skeleton mounts.
  */
-export function PageLoading({ label = 'Loading page' }: { label?: string }) {
+export function PageLoading({
+  label = 'Loading page',
+  app = false,
+}: {
+  label?: string;
+  app?: boolean;
+}) {
   return (
     <main className="flex min-h-dvh flex-col">
-      <SiteHeader />
+      {app ? <AppHeader /> : <SiteHeader />}
       <AppShell className="flex flex-1 flex-col">
         <div className="window flex flex-1 flex-col" aria-busy="true" aria-label={label}>
           <div className="window-bar">

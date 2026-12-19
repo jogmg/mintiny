@@ -7,7 +7,8 @@ import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { Countdown } from '@/components/countdown';
 import { ConnectWalletButton } from '@/components/connect-wallet';
-import { InfoTip, Loader, Note, WarningHint } from '@/components/ui';
+import { InfoTip } from '@/components/info-tip';
+import { Loader, Note, WarningHint } from '@/components/ui';
 import {
   formatWhen,
   fundingStatusClass,
@@ -382,9 +383,7 @@ export function SchedulePanel({
           Scheduling requires a vault wallet on {collectionChain}. External wallets can only mint
           while you confirm in the browser.
         </p>
-        <ConnectWalletButton className="btn btn-primary mt-1">
-          Generate wallet
-        </ConnectWalletButton>
+        <ConnectWalletButton className="btn btn-primary mt-1">Generate wallet</ConnectWalletButton>
       </div>
     );
   }
@@ -700,9 +699,8 @@ export function SchedulePanel({
           only mint now.
         </p>
         <p className="m-0">
-          Jobs run while Mintiny&apos;s scheduler is online. On a best-effort host a missed job
-          expires with <span className="mono-chip">HOST_OFFLINE</span> and never reports a fake
-          success.
+          Jobs run while Mintiny&apos;s scheduler is online. On a best-effort host, a missed job
+          expires without reporting a fake success.
         </p>
       </div>
     </div>
@@ -731,10 +729,7 @@ function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void })
             : `Runs ${formatWhen(job.runAt)}`}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Link
-            className="btn btn-primary btn-sm"
-            href={`/app/jobs/${encodeURIComponent(job.id)}`}
-          >
+          <Link className="btn btn-primary btn-sm" href={`/app/jobs/${encodeURIComponent(job.id)}`}>
             Open job
           </Link>
           <Link className="btn btn-secondary btn-sm" href="/app/jobs">
@@ -775,9 +770,7 @@ function FundingPreview({
           </span>
         ) : (
           <>
-            <p className="m-0 font-semibold text-[var(--warning)]">
-              Wallet funding could not be checked
-            </p>
+            <p className="m-0 font-semibold text-warning">Wallet funding could not be checked</p>
             <p className="m-0 mt-1 text-[var(--text-muted)]">
               Scheduling still works; each wallet is checked again when a quote is built.
             </p>

@@ -113,19 +113,19 @@ export function statusLabel(status: JobStatus): string {
     case 'scheduled':
       return 'Scheduled';
     case 'warming':
-      return 'Warming';
+      return 'Getting ready';
     case 'waiting':
       return 'Waiting';
     case 'hot':
-      return 'Hot';
+      return 'Ready';
     case 'firing':
-      return 'Firing';
+      return 'Sending';
     case 'confirming':
       return 'Confirming';
     case 'succeeded':
       return 'Succeeded';
     case 'partial':
-      return 'Partial';
+      return 'Partly done';
     case 'failed':
       return 'Failed';
     case 'cancelled':
@@ -134,6 +134,27 @@ export function statusLabel(status: JobStatus): string {
       return 'Expired';
     default:
       return status;
+  }
+}
+
+export function eventTypeLabel(type: string): string {
+  switch (type) {
+    case 'job.created':
+      return 'Scheduled mint created';
+    case 'job.prewarmed':
+      return 'Prepared mint';
+    case 'job.hot':
+      return 'Ready to send';
+    case 'job.funding':
+      return 'Funding check';
+    case 'job.note':
+      return 'Note';
+    default: {
+      const prefix = 'job.';
+      if (!type.startsWith(prefix)) return type;
+      const status = type.slice(prefix.length) as JobStatus;
+      return isActiveJob(status) || isTerminalJob(status) ? statusLabel(status) : type;
+    }
   }
 }
 
@@ -154,7 +175,7 @@ export function shortId(id: string): string {
 export function fundingStatusLabel(status: WalletFundingStatus): string {
   if (status === 'ok') return 'Funded';
   if (status === 'short') return 'Needs funds';
-  return 'Unknown';
+  return 'Could not check';
 }
 
 export function fundingStatusClass(status: WalletFundingStatus): string {
@@ -188,7 +209,7 @@ export function modeLabel(mode: JobMode): string {
     case 'at':
       return 'At a set time';
     case 'open':
-      return 'Watch for open';
+      return 'Watch for opening';
     default:
       return mode;
   }

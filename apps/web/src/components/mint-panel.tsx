@@ -8,7 +8,8 @@ import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 import { ConnectWalletButton } from './connect-wallet';
-import { InfoTip, Loader, Note, WarningHint } from './ui';
+import { InfoTip } from './info-tip';
+import { Loader, Note, WarningHint } from './ui';
 
 interface WalletSummary {
   id: string;
@@ -503,10 +504,7 @@ function ReceiptSummary({ execution }: { execution: MintExecution }) {
           {execution.errorMessage}
         </Note>
       ) : null}
-      <Link
-        className="btn btn-secondary btn-sm mt-3"
-        href={`/app/mint/${execution.executionId}`}
-      >
+      <Link className="btn btn-secondary btn-sm mt-3" href={`/app/mint/${execution.executionId}`}>
         Open receipt <LuArrowRight className="inline-icon" aria-hidden="true" />
       </Link>
     </div>

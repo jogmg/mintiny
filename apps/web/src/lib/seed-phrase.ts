@@ -53,7 +53,7 @@ export function derivePrivateKeyFromSeedPhrase(value: string): Hex {
   const account = mnemonicToAccount(normalized, { path: DEFAULT_DERIVATION_PATH });
   const privateKey = account.getHdKey().privateKey;
   if (!privateKey || privateKey.length !== 32) {
-    throw new Error('Could not derive a wallet from the seed phrase');
+    throw new Error('Could not create a wallet from that seed phrase. Check the words and try again.');
   }
   return `0x${Array.from(privateKey, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
