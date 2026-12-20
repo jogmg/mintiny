@@ -11,7 +11,7 @@ const EXAMPLES = [
   'An OpenSea collection, asset, or item link',
   'A contract address, with its chain if needed',
   'A Scatter, Zora, or Manifold drop link',
-  'Examples: “0x… on base”, “toadlings”',
+  'Examples: “https://opensea.io/collection/toadlings”, “0x… on base”',
 ];
 
 export function ResolveForm() {
@@ -81,7 +81,7 @@ export function ResolveForm() {
           </button>
         </div>
         <p className="field-hint">
-          Paste a supported drop link, a collection name, or a contract address with its chain.
+          Paste a supported drop link or a contract address with its chain.
         </p>
       </div>
 
