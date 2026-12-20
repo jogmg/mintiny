@@ -27,11 +27,56 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type JobFilter = 'all' | 'active';
 
+type JobOutcome = 'any' | 'succeeded' | 'partial' | 'failed' | 'cancelled' | 'expired';
+
+const OUTCOME_FILTERS: { value: JobOutcome; label: string }[] = [
+  { value: 'any', label: 'All statuses' },
+  { value: 'succeeded', label: 'Succeeded' },
+  { value: 'partial', label: 'Partly done' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'expired', label: 'Expired' },
+];
+
+/** Lower ranks sort first; running jobs outrank warm ones, which outrank waits. */
+const ACTIVE_STATUS_RANK: Partial<Record<JobStatus, number>> = {
+  firing: 0,
+  confirming: 0,
+  warming: 1,
+  hot: 1,
+  queued: 2,
+  scheduled: 2,
+  waiting: 2,
+};
+
+function timestamp(iso?: string): number {
+  if (!iso) return 0;
+  const value = new Date(iso).getTime();
+  return Number.isNaN(value) ? 0 : value;
+}
+
+function sortJobs(rows: JobView[]): JobView[] {
+  return rows.slice().sort((a, b) => {
+    const aActive = isActiveJob(a.status);
+    const bActive = isActiveJob(b.status);
+    if (aActive !== bActive) return aActive ? -1 : 1;
+
+    if (aActive) {
+      const rank = (ACTIVE_STATUS_RANK[a.status] ?? 2) - (ACTIVE_STATUS_RANK[b.status] ?? 2);
+      if (rank !== 0) return rank;
+      return timestamp(a.runAt ?? a.createdAt) - timestamp(b.runAt ?? b.createdAt);
+    }
+
+    return timestamp(b.finishedAt ?? b.createdAt) - timestamp(a.finishedAt ?? a.createdAt);
+  });
+}
+
 export default function JobsPage() {
   const [jobs, setJobs] = useState<JobView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<JobFilter>('all');
+  const [outcome, setOutcome] = useState<JobOutcome>('any');
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const jobsRef = useRef<JobView[] | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
@@ -98,24 +143,27 @@ export default function JobsPage() {
 
   const counts = useMemo(() => {
     const rows = jobs ?? [];
+    const byStatus = new Map<JobStatus, number>();
+    for (const job of rows) byStatus.set(job.status, (byStatus.get(job.status) ?? 0) + 1);
     return {
       all: rows.length,
       active: rows.filter((job) => isActiveJob(job.status)).length,
+      succeeded: byStatus.get('succeeded') ?? 0,
+      partial: byStatus.get('partial') ?? 0,
+      failed: byStatus.get('failed') ?? 0,
+      cancelled: byStatus.get('cancelled') ?? 0,
+      expired: byStatus.get('expired') ?? 0,
     };
   }, [jobs]);
 
   const visibleJobs = useMemo(() => {
-    const rows = [...(jobs ?? [])];
-    rows.sort((a, b) => {
-      const aActive = isActiveJob(a.status);
-      const bActive = isActiveJob(b.status);
-      if (aActive !== bActive) return aActive ? -1 : 1;
-      const aTime = new Date(a.runAt ?? a.createdAt).getTime();
-      const bTime = new Date(b.runAt ?? b.createdAt).getTime();
-      return aActive ? aTime - bTime : bTime - aTime;
-    });
-    return filter === 'active' ? rows.filter((job) => isActiveJob(job.status)) : rows;
-  }, [jobs, filter]);
+    const rows = sortJobs(jobs ?? []);
+    if (filter === 'active') return rows.filter((job) => isActiveJob(job.status));
+    if (outcome === 'any') return rows;
+    return rows.filter((job) => job.status === outcome);
+  }, [jobs, filter, outcome]);
+
+  const outcomeLabel = OUTCOME_FILTERS.find((option) => option.value === outcome)?.label ?? 'All';
 
   async function cancelJob(jobId: string) {
     setBusy(jobId);
@@ -159,11 +207,13 @@ export default function JobsPage() {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <div className="segmented" role="tablist" aria-label="Filter scheduled mints">
             <FilterButton
+              tab
               active={filter === 'all'}
               label={`All (${counts.all})`}
               onClick={() => setFilter('all')}
             />
             <FilterButton
+              tab
               active={filter === 'active'}
               label={`Active (${counts.active})`}
               onClick={() => setFilter('active')}
@@ -181,6 +231,31 @@ export default function JobsPage() {
             ) : null}
           </div>
         </div>
+
+        {filter === 'all' ? (
+          <div className="card mt-3 w-fit max-w-full p-3">
+            <div className="field min-w-[220px]">
+              <label className="field-label" htmlFor="jobs-status-filter">
+                Status
+              </label>
+              <select
+                id="jobs-status-filter"
+                className="select"
+                value={outcome}
+                onChange={(event) => setOutcome(event.target.value as JobOutcome)}
+              >
+                {OUTCOME_FILTERS.map((option) => {
+                  const count = option.value === 'any' ? counts.all : counts[option.value];
+                  return (
+                    <option key={option.value} value={option.value}>
+                      {option.label} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          </div>
+        ) : null}
 
         {error ? (
           <Note tone="danger" role="alert" className="mt-5">
@@ -204,21 +279,55 @@ export default function JobsPage() {
         {jobs !== null && visibleJobs.length === 0 ? (
           <Window
             title="Scheduled mints"
-            meta={filter === 'active' ? 'ACTIVE' : 'ALL'}
+            meta={
+              filter === 'active'
+                ? 'ACTIVE'
+                : outcome === 'any'
+                  ? 'ALL'
+                  : `ALL · ${outcomeLabel.toUpperCase()}`
+            }
             className="mt-6"
           >
-            <EmptyState
-              title={filter === 'active' ? 'No active mints' : 'No scheduled mints yet'}
-              action={
-                <Link className="btn btn-primary" href="/app">
-                  Resolve a drop
-                </Link>
-              }
-            >
-              {filter === 'active'
-                ? 'Everything you scheduled has finished. Switch to All to review your history.'
-                : 'Open a drop and choose Schedule / watch to schedule a mint. Mints you start now appear on their receipt pages.'}
-            </EmptyState>
+            {filter === 'active' ? (
+              <EmptyState
+                title="No active mints"
+                action={
+                  <Link className="btn btn-primary" href="/app">
+                    Resolve a drop
+                  </Link>
+                }
+              >
+                Everything you scheduled has finished. Switch to All to review your history.
+              </EmptyState>
+            ) : outcome !== 'any' ? (
+              <EmptyState
+                title={`No ${outcomeLabel.toLowerCase()} mints`}
+                action={
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setOutcome('any')}
+                  >
+                    Show all mints
+                  </button>
+                }
+              >
+                No scheduled mints have finished with this status yet. Show all mints to review the
+                rest of your history.
+              </EmptyState>
+            ) : (
+              <EmptyState
+                title="No scheduled mints yet"
+                action={
+                  <Link className="btn btn-primary" href="/app">
+                    Resolve a drop
+                  </Link>
+                }
+              >
+                Open a drop and choose Schedule / watch to schedule a mint. Mints you start now
+                appear on their receipt pages.
+              </EmptyState>
+            )}
           </Window>
         ) : null}
 
@@ -241,16 +350,19 @@ function FilterButton({
   active,
   label,
   onClick,
+  tab = false,
 }: {
   active: boolean;
   label: string;
   onClick: () => void;
+  tab?: boolean;
 }) {
   return (
     <button
       type="button"
-      role="tab"
-      aria-selected={active}
+      role={tab ? 'tab' : undefined}
+      aria-selected={tab ? active : undefined}
+      aria-pressed={tab ? undefined : active}
       className={active ? 'is-active' : ''}
       onClick={onClick}
     >
