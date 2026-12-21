@@ -85,11 +85,7 @@ export function ConfirmDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/60"
-        aria-hidden="true"
-        onClick={onCancel}
-      />
+      <div className="absolute inset-0 bg-black/60" aria-hidden="true" onClick={onCancel} />
       <div
         ref={dialogRef}
         role="dialog"
@@ -101,7 +97,10 @@ export function ConfirmDialog({
         <div className="window-bar">
           <span className="window-bar-dot" aria-hidden="true" />
           <span className="window-bar-dot" aria-hidden="true" />
-          <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
+          <span
+            className={`window-bar-dot ${tone === 'danger' ? 'window-bar-dot-error' : 'window-bar-dot-accent'}`}
+            aria-hidden="true"
+          />
           <span className="window-bar-title">Confirm action</span>
           <span className="window-bar-meta">{tone === 'danger' ? 'DANGER' : 'CONFIRM'}</span>
         </div>

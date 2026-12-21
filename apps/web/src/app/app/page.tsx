@@ -20,7 +20,7 @@ const features = [
   },
   {
     title: 'Clear confidence labels',
-    body: 'Every result shows whether its data is verified, best effort, or experimental, so an estimate never looks certain.',
+    body: 'When details are limited or estimated, Mintiny says so, so an estimate never looks certain.',
   },
 ];
 

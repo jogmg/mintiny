@@ -9,6 +9,12 @@ export interface Socials {
   telegram?: string;
 }
 
+export interface FloorView {
+  amount: string;
+  symbol: string;
+  confidence: 'verified' | 'reported';
+}
+
 export interface CollectionView {
   id: string;
   chain: string;
@@ -22,6 +28,7 @@ export interface CollectionView {
   verified: boolean;
   maxSupply?: string;
   totalSupply?: string;
+  floorPrice?: FloorView;
   socials: Socials;
   deployer?: string;
   capability: AdapterCapability;

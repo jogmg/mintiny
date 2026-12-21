@@ -20,7 +20,12 @@ export default function RootError({
     <main className="min-h-screen">
       <SiteHeader />
       <AppShell narrow>
-        <Window title="Something went wrong" meta="ERROR" className="page-enter mt-6 sm:mt-14">
+        <Window
+          title="Something went wrong"
+          meta="ERROR"
+          tone="error"
+          className="page-enter mt-6 sm:mt-14"
+        >
           <p className="eyebrow text-brand">Error</p>
           <h1 className="page-title mt-2">This page could not load</h1>
           <p className="body-copy mt-3">

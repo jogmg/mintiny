@@ -23,6 +23,7 @@ interface WindowProps {
   as?: WindowTag;
   id?: string;
   labelledBy?: string;
+  tone?: 'default' | 'error';
 }
 
 /**
@@ -40,6 +41,7 @@ export function Window({
   as: Tag = 'section',
   id,
   labelledBy,
+  tone = 'default',
 }: WindowProps) {
   const body = flush
     ? 'window-body-flush'
@@ -53,7 +55,10 @@ export function Window({
         <div className="window-bar">
           <span className="window-bar-dot" aria-hidden="true" />
           <span className="window-bar-dot" aria-hidden="true" />
-          <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
+          <span
+            className={`window-bar-dot ${tone === 'error' ? 'window-bar-dot-error' : 'window-bar-dot-accent'}`}
+            aria-hidden="true"
+          />
           <span className="window-bar-title">{title}</span>
           {meta ? <span className="window-bar-meta">{meta}</span> : null}
         </div>

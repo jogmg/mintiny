@@ -5,7 +5,18 @@ export function apiUrl(path: string): string {
 }
 
 export interface ApiError {
-  error?: { code?: string; message?: string; requestId?: string };
+  error?: {
+    code?: string;
+    message?: string;
+    details?: Record<string, unknown>;
+    requestId?: string;
+  };
+}
+
+export interface ApiRequestError extends Error {
+  code?: string;
+  status?: number;
+  details?: Record<string, unknown>;
 }
 
 /** Auth calls that must never trigger a refresh-and-retry loop. */
@@ -102,8 +113,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
                 ? `Mintiny is temporarily unavailable (HTTP ${response.status}).`
                 : `The request could not be completed (HTTP ${response.status}).`;
     const message = payload?.error?.message ?? fallback;
-    const error = new Error(message);
-    (error as Error & { code?: string }).code = payload?.error?.code;
+    const error = new Error(message) as ApiRequestError;
+    error.code = payload?.error?.code;
+    error.status = response.status;
+    error.details = payload?.error?.details;
     throw error;
   }
 

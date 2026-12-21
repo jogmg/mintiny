@@ -1,14 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { formatUnits, parseUnits } from 'viem';
-import { apiFetch } from '@/lib/api';
-import type { StageView } from '@/lib/collections';
-import { Countdown } from '@/components/countdown';
 import { ConnectWalletButton } from '@/components/connect-wallet';
+import { Countdown } from '@/components/countdown';
 import { InfoTip } from '@/components/info-tip';
 import { Loader, Note, WarningHint } from '@/components/ui';
+import { apiFetch } from '@/lib/api';
+import type { StageView } from '@/lib/collections';
 import {
   formatWhen,
   fundingStatusClass,
@@ -21,6 +18,9 @@ import {
   type JobMode,
   type JobView,
 } from '@/lib/jobs';
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import { formatUnits, parseUnits } from 'viem';
 
 interface WalletSummary {
   id: string;
@@ -55,10 +55,6 @@ function isVaultWallet(wallet: WalletSummary): boolean {
 function eligibleForChain(wallet: WalletSummary, chain: string): boolean {
   if (!isVaultWallet(wallet)) return false;
   return wallet.chainScope.length === 0 || wallet.chainScope.includes(chain);
-}
-
-function recommendedMode(stage?: StageView): JobMode {
-  return stage?.status === 'upcoming' ? 'open' : 'at';
 }
 
 function toLocalInput(date: Date): string {
@@ -117,7 +113,7 @@ export function SchedulePanel({
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [me, setMe] = useState<MeResponse | null>(null);
   const [stageId, setStageId] = useState(stages[0]?.id ?? '');
-  const [mode, setMode] = useState<JobMode>(recommendedMode(stages[0]));
+  const [mode, setMode] = useState<JobMode>('open');
   // The datetime-local value depends on the viewer's timezone, so fill it in
   // after mount to keep server and client markup identical.
   const [runAt, setRunAt] = useState('');
@@ -161,7 +157,7 @@ export function SchedulePanel({
 
   useEffect(() => {
     const stage = stages.find((item) => item.id === stageId) ?? stages[0];
-    setMode(recommendedMode(stage));
+    setMode('open');
     setRunAt(defaultRunAt(stage));
     setCreated(null);
     setError(null);
@@ -392,11 +388,10 @@ export function SchedulePanel({
     <div>
       <div className="panel-heading">
         <h2 className="panel-heading-title">Schedule a mint</h2>
-        <span className="panel-heading-meta">Server-side job</span>
       </div>
       <p className="body-copy text-[13px]">
-        Jobs are persisted before they run and execute server-side. Choose a stage, wallets, and
-        either a run time or watch-on-open.
+        Pick a stage and the wallets you want to mint with, then choose when Mintiny should start.
+        It runs automatically in the background, so you don&apos;t need to keep this page open.
       </p>
 
       {created ? <CreatedJob job={created} onAnother={() => setCreated(null)} /> : null}
@@ -429,10 +424,7 @@ export function SchedulePanel({
                   {selectedStage?.status !== 'upcoming' ? (
                     <p>This drop is already open, so Mintiny starts watching right away.</p>
                   ) : null}
-                  <p>
-                    Mintiny watches the drop for you and tries to mint as soon as it opens. Choose
-                    how long to keep trying after that.
-                  </p>
+                  <p>Mintiny watches the drop for you and tries to mint as soon as it opens.</p>
                 </>
               ) : (
                 <p>
@@ -469,9 +461,17 @@ export function SchedulePanel({
                 </p>
               ) : null}
               <div className="field">
-                <label className="field-label" htmlFor="schedule-watch-window">
-                  Watch window
-                </label>
+                <div className="flex items-center gap-1">
+                  <label className="field-label" htmlFor="schedule-watch-window">
+                    Watch window
+                  </label>
+                  <InfoTip label="About the watch window">
+                    <p>
+                      How long Mintiny keeps trying to mint after the drop opens. If it can&apos;t
+                      mint within this window, the attempt stops.
+                    </p>
+                  </InfoTip>
+                </div>
                 <select
                   id="schedule-watch-window"
                   className="select"
@@ -491,9 +491,17 @@ export function SchedulePanel({
             </div>
           ) : (
             <div className="field mt-3">
-              <label className="field-label" htmlFor="schedule-run-at">
-                Run at (your local time)
-              </label>
+              <div className="flex items-center gap-1">
+                <label className="field-label" htmlFor="schedule-run-at">
+                  Run at (your local time)
+                </label>
+                <InfoTip label="About the run time">
+                  <p>
+                    Mintiny gets ready about a minute before and runs the mint at the time you
+                    choose. You can pick any time in the next 30 days.
+                  </p>
+                </InfoTip>
+              </div>
               <input
                 id="schedule-run-at"
                 className="input"
@@ -504,9 +512,6 @@ export function SchedulePanel({
                   setCreated(null);
                 }}
               />
-              <span className="field-hint">
-                Within 30 days. The scheduler pre-warms 60 seconds before this time.
-              </span>
             </div>
           )}
         </div>
@@ -557,9 +562,11 @@ export function SchedulePanel({
 
         <div className="form-grid-2">
           <div className="field">
-            <label className="field-label" htmlFor="schedule-quantity">
-              Quantity per wallet
-            </label>
+            <div className="flex min-h-[22px] items-center gap-1">
+              <label className="field-label" htmlFor="schedule-quantity">
+                Quantity per wallet
+              </label>
+            </div>
             <input
               id="schedule-quantity"
               className="input"
@@ -574,9 +581,18 @@ export function SchedulePanel({
             />
           </div>
           <div className="field">
-            <label className="field-label" htmlFor="schedule-gas-preset">
-              Gas preset
-            </label>
+            <div className="flex min-h-[22px] items-center gap-1">
+              <label className="field-label" htmlFor="schedule-gas-preset">
+                Gas preset
+              </label>
+              <InfoTip label="About the gas preset">
+                <p>
+                  Sets how much the wallet pays in gas fees for the mint. Calm uses a lower fee,
+                  Standard uses the network estimate, and Fast or Aggressive pays more so the mint
+                  is picked up sooner.
+                </p>
+              </InfoTip>
+            </div>
             <select
               id="schedule-gas-preset"
               className="select"
@@ -597,19 +613,15 @@ export function SchedulePanel({
 
         <div className="form-grid-2">
           <div className="field">
-            <div className="flex items-center gap-1">
+            <div className="flex min-h-[22px] items-center gap-1">
               <label className="field-label" htmlFor="schedule-protection">
                 Protection
               </label>
-              <InfoTip label="About protection and max price">
+              <InfoTip label="About protection">
                 <p>
                   Protection helps prevent paying more than expected. Auto-lock watches the price
                   and stops if it rises above your max price. Free only lets the mint proceed when
                   it costs nothing, and Off skips protection.
-                </p>
-                <p>
-                  Max price only applies to Auto-lock. Leave it blank to use the price shown when
-                  the job runs.
                 </p>
               </InfoTip>
             </div>
@@ -636,9 +648,18 @@ export function SchedulePanel({
             ) : null}
           </div>
           <div className="field">
-            <label className="field-label" htmlFor="schedule-max-price">
-              Max price per NFT
-            </label>
+            <div className="flex min-h-[22px] items-center gap-1">
+              <label className="field-label" htmlFor="schedule-max-price">
+                Max price per NFT
+              </label>
+              <InfoTip label="About the max price">
+                <p>
+                  The most you&apos;ll pay per NFT. If the price goes higher, Mintiny stops the job
+                  instead of minting. Only applies to Auto-lock; leave it blank to use the price
+                  when the job runs.
+                </p>
+              </InfoTip>
+            </div>
             <input
               id="schedule-max-price"
               className="input"
@@ -692,17 +713,6 @@ export function SchedulePanel({
           {error}
         </Note>
       ) : null}
-
-      <div className="mt-6 grid gap-2 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
-        <p className="m-0">
-          Scheduled and watch jobs sign server-side with your vault wallet. External wallets can
-          only mint now.
-        </p>
-        <p className="m-0">
-          Jobs run while Mintiny&apos;s scheduler is online. On a best-effort host, a missed job
-          expires without reporting a fake success.
-        </p>
-      </div>
     </div>
   );
 }

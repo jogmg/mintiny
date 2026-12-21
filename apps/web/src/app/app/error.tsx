@@ -17,12 +17,12 @@ export default function AppError({
 
   return (
     <AppShell narrow>
-      <Window title="Something went wrong" meta="ERROR" className="page-enter mt-6">
+      <Window title="Something went wrong" meta="ERROR" tone="error" className="page-enter mt-6">
         <p className="eyebrow text-brand">Error</p>
         <h1 className="page-title mt-2">This page could not load</h1>
         <p className="body-copy mt-3">
-          This screen ran into an unexpected problem. Your session, wallets, and scheduled mints
-          are unaffected. Try loading it again, or return to a familiar page.
+          This screen ran into an unexpected problem. Your session, wallets, and scheduled mints are
+          unaffected. Try loading it again, or return to a familiar page.
         </p>
         <Note tone="danger" role="alert" className="mt-5">
           <strong>What happened</strong>

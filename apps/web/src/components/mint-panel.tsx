@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { LuArrowRight } from 'react-icons/lu';
-import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { LuArrowRight } from 'react-icons/lu';
+import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 import { ConnectWalletButton } from './connect-wallet';
 import { InfoTip } from './info-tip';
@@ -168,7 +168,7 @@ export function MintPanel({
       });
       setQuote(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not prepare the mint');
+      setError(cause instanceof Error ? cause.message : 'Could not get a quote');
     } finally {
       setBusy(false);
     }
@@ -226,7 +226,7 @@ export function MintPanel({
         setExecution(result);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Mint execution failed');
+      setError(cause instanceof Error ? cause.message : 'Could not complete the mint');
     } finally {
       setBusy(false);
     }
@@ -237,7 +237,7 @@ export function MintPanel({
       <div className="empty-state">
         <p className="empty-state-title">Mint now</p>
         <p className="empty-state-copy">
-          Sign in and select a vault wallet before building a quote.
+          Sign in and select a vault wallet before getting a quote.
         </p>
         <ConnectWalletButton className="btn btn-primary mt-1">
           Connect and sign in
@@ -265,7 +265,7 @@ export function MintPanel({
     <div>
       <div className="panel-heading">
         <h2 className="panel-heading-title">Mint now</h2>
-        <span className="panel-heading-meta">Simulate → sign</span>
+        <span className="panel-heading-meta">Quote → mint</span>
       </div>
       {stages.length === 0 ? (
         <Note tone="muted">No executable stage is available for this drop.</Note>
@@ -314,9 +314,11 @@ export function MintPanel({
           </div>
           <div className="form-grid-2">
             <div className="field">
-              <label className="field-label" htmlFor="mint-quantity">
-                Quantity
-              </label>
+              <div className="flex min-h-[22px] items-center gap-1">
+                <label className="field-label" htmlFor="mint-quantity">
+                  Quantity
+                </label>
+              </div>
               <input
                 id="mint-quantity"
                 className="input"
@@ -331,7 +333,7 @@ export function MintPanel({
               />
             </div>
             <div className="field">
-              <div className="flex items-center gap-1">
+              <div className="flex min-h-[22px] items-center gap-1">
                 <label className="field-label" htmlFor="mint-protection">
                   Protection
                 </label>
@@ -368,8 +370,8 @@ export function MintPanel({
           {quote ? (
             <div className="surface p-4">
               <div className="panel-heading mb-2">
-                <p className="panel-heading-title text-[13px]">Simulated quote</p>
-                <span className="badge badge-success">SIM OK</span>
+                <p className="panel-heading-title text-[13px]">Your quote</p>
+                <span className="badge badge-success">Ready</span>
               </div>
               <dl className="m-0 grid gap-2 text-xs">
                 <div className="flex justify-between gap-3">
@@ -407,7 +409,7 @@ export function MintPanel({
                     quote.currency.decimals,
                     quote.currency.symbol,
                   )}{' '}
-                  before the mint can be broadcast.
+                  before you can mint.
                 </Note>
               ) : null}
               <p className="field-hint mt-3 mb-0">
@@ -421,12 +423,15 @@ export function MintPanel({
               >
                 {busy ? (
                   <>
-                    <Loader /> Broadcasting…
+                    <Loader />{' '}
+                    {selectedWallet?.custody === 'external' && quote.prepared.approvalRequired
+                      ? 'Approving & minting…'
+                      : 'Minting…'}
                   </>
                 ) : selectedWallet?.custody === 'external' && quote.prepared.approvalRequired ? (
                   'Approve & mint'
                 ) : (
-                  'Confirm & mint'
+                  'Mint now'
                 )}
               </button>
             </div>
@@ -439,10 +444,10 @@ export function MintPanel({
             >
               {busy ? (
                 <>
-                  <Loader /> Simulating…
+                  <Loader /> Getting quote…
                 </>
               ) : (
-                'Build & simulate quote'
+                'Get quote'
               )}
             </button>
           )}
@@ -455,13 +460,6 @@ export function MintPanel({
           {error}
         </Note>
       ) : null}
-
-      <div className="mt-6 border-t-2 border-dashed border-[var(--border-soft)] pt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
-        <p className="m-0">
-          Execution signs with the selected connected or encrypted vault wallet. Reverted or failed
-          sends do not retry automatically.
-        </p>
-      </div>
     </div>
   );
 }

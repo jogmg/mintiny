@@ -29,11 +29,7 @@ export function MintActions({
 
   return (
     <div>
-      <div
-        className="segmented segmented-block"
-        role="tablist"
-        aria-label="Mint action"
-      >
+      <div className="segmented segmented-block" role="tablist" aria-label="Mint action">
         <button
           type="button"
           role="tab"
@@ -50,7 +46,7 @@ export function MintActions({
           className={tab === 'schedule' ? 'is-active' : ''}
           onClick={() => setTab('schedule')}
         >
-          Schedule / watch
+          Schedule
         </button>
       </div>
 

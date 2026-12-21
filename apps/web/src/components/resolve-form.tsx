@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { LuArrowRight } from 'react-icons/lu';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, type ApiRequestError } from '@/lib/api';
 import type { CollectionResponse } from '@/lib/collections';
 import { Loader, Note } from './ui';
 
@@ -39,6 +39,20 @@ export function ResolveForm() {
           : `${data.collection.chain}:${data.collection.contract}`;
       router.push(`/app/drop/${encodeURIComponent(ref)}`);
     } catch (cause) {
+      const requestError = cause as Partial<ApiRequestError>;
+      if (requestError.code === 'NOT_FOUND') {
+        // Send the lookup to the drop route so the app's 404 page renders for
+        // the missing chain/contract instead of leaving an inline form error.
+        const contract =
+          typeof requestError.details?.contract === 'string'
+            ? requestError.details.contract
+            : undefined;
+        const chain =
+          typeof requestError.details?.chain === 'string' ? requestError.details.chain : undefined;
+        const ref = contract ? (chain ? `${chain}:${contract}` : contract) : input.trim();
+        router.push(`/app/drop/${encodeURIComponent(ref)}`);
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
