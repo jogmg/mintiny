@@ -19,6 +19,9 @@ export function createViemReader(client: PublicClient): ChainReader {
       const result = await client.call({ to, data });
       return { data: result.data };
     },
+    async getCode(address) {
+      return client.getCode({ address });
+    },
     async getBlockTimestamp() {
       const block = await client.getBlock({ blockTag: 'latest' });
       return Number(block.timestamp);

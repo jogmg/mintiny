@@ -13,7 +13,7 @@ import type {
 import { MintPreflightError } from '../types';
 import { makeDrop, makeStage, nativeCurrency, unixToDate } from '../normalize';
 import { chainIdFor } from '../chain-id';
-import { readGenericMetadata } from '../generic/probe';
+import { hasContractCode, readGenericMetadata } from '../generic/probe';
 import { SEADROP_MINT_ABI, SEADROP_STANDARD_ADDRESS } from './abi';
 import { resolveAllowlistWallet } from './allowlist';
 import {
@@ -41,6 +41,7 @@ export class SeadropAdapter implements MintAdapter {
 
     const chain = hint.chain ?? 'ethereum';
     const reader = ctx.getReader(chain);
+    if (!(await hasContractCode(reader, hint.contract))) return null;
     const seaDrop = await resolveSeadropAddress(reader, hint.contract, this.seaDropAddress);
     if (!seaDrop) return null;
 
@@ -49,14 +50,18 @@ export class SeadropAdapter implements MintAdapter {
       readSeadropMintStats(reader, hint.contract).catch(() => null),
     ]);
 
+    const supply =
+      metadata.maxSupply ?? (stats && stats.maxSupply > 0n ? stats.maxSupply : undefined);
+    const totalSupply = stats ? stats.currentTotalSupply : metadata.totalSupply;
+
     return {
       chain,
       contract: hint.contract,
       platform: 'seadrop',
       name: metadata.name ?? 'Untitled collection',
       verified: false,
-      ...(stats && stats.maxSupply > 0n ? { maxSupply: stats.maxSupply.toString() } : {}),
-      ...(stats ? { totalSupply: stats.currentTotalSupply.toString() } : {}),
+      ...(supply !== undefined ? { maxSupply: supply.toString() } : {}),
+      ...(totalSupply !== undefined ? { totalSupply: totalSupply.toString() } : {}),
       socials: {},
       ...(metadata.owner ? { deployer: metadata.owner } : {}),
       capability: 'best-effort',
@@ -80,7 +85,8 @@ export class SeadropAdapter implements MintAdapter {
     ]);
 
     const currency = nativeCurrency(collection.chain);
-    const supply = stats && stats.maxSupply > 0n ? stats.maxSupply.toString() : undefined;
+    const supply =
+      stats && stats.maxSupply > 0n ? stats.maxSupply.toString() : collection.maxSupply;
     const priceWei = publicDrop?.mintPrice ?? 0n;
     const stages: NormalizedStage[] = [];
 

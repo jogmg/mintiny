@@ -103,6 +103,7 @@ function reader(options: ReaderOptions = {}): ChainReader {
       if (options.probe === 'revert') throw new Error('execution reverted');
       return { data: '0x' as const };
     }),
+    getCode: vi.fn(async () => '0x6000' as const),
     getBlockTimestamp: vi.fn(async () => options.blockTime ?? 0),
   };
 }

@@ -98,6 +98,7 @@ export interface ContractRead {
 export interface ChainReader {
   readContract(call: ContractRead): Promise<unknown>;
   call(input: { to: `0x${string}`; data: `0x${string}` }): Promise<{ data?: `0x${string}` }>;
+  getCode(address: `0x${string}`): Promise<`0x${string}` | undefined>;
   getBlockTimestamp(): Promise<number>;
 }
 

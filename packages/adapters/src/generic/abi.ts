@@ -140,12 +140,12 @@ export const PRICE_ABI = PRICE_FUNCTIONS.map((name) => ({
   outputs: [{ name: 'price', type: 'uint256' as const }],
 }));
 
-export const MAX_SUPPLY_ABI = [
-  {
-    type: 'function',
-    name: 'maxSupply',
-    stateMutability: 'view',
-    inputs: [],
-    outputs: [{ name: 'maxSupply', type: 'uint256' }],
-  },
-] as const;
+export const MAX_SUPPLY_FUNCTIONS = ['maxSupply', 'MAX_SUPPLY'] as const;
+
+export const MAX_SUPPLY_ABI = MAX_SUPPLY_FUNCTIONS.map((name) => ({
+  type: 'function' as const,
+  name,
+  stateMutability: 'view' as const,
+  inputs: [],
+  outputs: [{ name: 'maxSupply', type: 'uint256' as const }],
+}));

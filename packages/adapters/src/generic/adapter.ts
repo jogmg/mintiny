@@ -12,7 +12,7 @@ import type {
 import { makeDrop, makeStage, nativeCurrency } from '../normalize';
 import { chainIdFor } from '../chain-id';
 import { MINT_CANDIDATES } from './abi';
-import { probeGenericDrop, readGenericMetadata } from './probe';
+import { hasContractCode, probeGenericDrop, readGenericMetadata } from './probe';
 
 export class GenericAdapter implements MintAdapter {
   readonly platform = 'generic' as const;
@@ -27,6 +27,7 @@ export class GenericAdapter implements MintAdapter {
 
     const chain = hint.chain ?? 'ethereum';
     const reader = ctx.getReader(chain);
+    if (!(await hasContractCode(reader, hint.contract))) return null;
     const metadata = await readGenericMetadata(reader, hint.contract);
 
     return {

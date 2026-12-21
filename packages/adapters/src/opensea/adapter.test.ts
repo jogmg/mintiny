@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AdapterContext, MintAdapter, NormalizedDrop, ResolvedCollection } from '../types';
+import type {
+  AdapterContext,
+  ChainReader,
+  MintAdapter,
+  NormalizedDrop,
+  ResolvedCollection,
+} from '../types';
 import type { OpenSeaClient, OpenSeaDropPayload } from './client';
 import { OpenSeaAdapter } from './adapter';
 
@@ -98,6 +104,114 @@ function fakeGeneric(
     fetchDrop: vi.fn(async () => genericDrop),
   } as unknown as MintAdapter;
 }
+
+function supplyContext(overrides: {
+  maxSupply?: bigint;
+  mintStats?: readonly unknown[];
+}): AdapterContext {
+  const reader: ChainReader = {
+    async readContract({ functionName }) {
+      switch (functionName) {
+        case 'totalSupply':
+          return 5n;
+        case 'maxSupply':
+          if (overrides.maxSupply === undefined) throw new Error('missing maxSupply');
+          return overrides.maxSupply;
+        case 'getMintStats':
+          if (overrides.mintStats === undefined) throw new Error('not a SeaDrop collection');
+          return overrides.mintStats;
+        default:
+          throw new Error(`unexpected call ${functionName}`);
+      }
+    },
+    async call() {
+      return { data: '0x' };
+    },
+    async getCode() {
+      return '0x6000';
+    },
+    async getBlockTimestamp() {
+      return 1_000;
+    },
+  };
+
+  return {
+    getReader: () => reader,
+    fetch: (() => Promise.reject(new Error('no fetch in this test'))) as unknown as typeof fetch,
+    now: () => new Date(),
+    opensea: { apiUrl: 'https://api.opensea.io/api/v2', apiKey: 'test-key' },
+  };
+}
+
+function lookupClient(payload: {
+  name: string;
+  total_supply?: number;
+  contracts: { address: string; chain: string }[];
+}) {
+  return {
+    getCollectionBySlug: vi.fn(async () => ({
+      source: 'api' as const,
+      payload: { collection: 'koi-no-yokan', ...payload },
+    })),
+  } as unknown as OpenSeaClient;
+}
+
+describe('OpenSeaAdapter.resolve', () => {
+  it('enriches the collection with on-chain max supply', async () => {
+    const client = lookupClient({
+      name: 'Koi No Yokan',
+      total_supply: 5,
+      contracts: [{ address: CONTRACT, chain: 'base' }],
+    });
+
+    const resolved = await new OpenSeaAdapter(client, fakeSeadrop(), fakeGeneric()).resolve(
+      { platform: 'opensea', slug: 'koi-no-yokan' },
+      supplyContext({ maxSupply: 169n }),
+    );
+
+    expect(resolved).toMatchObject({
+      chain: 'base',
+      contract: CONTRACT,
+      platform: 'opensea',
+      slug: 'koi-no-yokan',
+      maxSupply: '169',
+      totalSupply: '5',
+    });
+  });
+
+  it('falls back to SeaDrop mint stats when no generic maxSupply getter exists', async () => {
+    const client = lookupClient({
+      name: 'Koi No Yokan',
+      contracts: [{ address: CONTRACT, chain: 'base' }],
+    });
+
+    const resolved = await new OpenSeaAdapter(client, fakeSeadrop(), fakeGeneric()).resolve(
+      { platform: 'opensea', slug: 'koi-no-yokan' },
+      supplyContext({ mintStats: [0n, 7n, 169n] }),
+    );
+
+    expect(resolved).toMatchObject({ maxSupply: '169', totalSupply: '7' });
+  });
+
+  it('still resolves when on-chain supply reads fail', async () => {
+    const client = lookupClient({
+      name: 'Koi No Yokan',
+      total_supply: 5,
+      contracts: [{ address: CONTRACT, chain: 'base' }],
+    });
+
+    const resolved = await new OpenSeaAdapter(client, fakeSeadrop(), fakeGeneric()).resolve(
+      { platform: 'opensea', slug: 'koi-no-yokan' },
+      supplyContext({}),
+    );
+
+    expect(resolved).toMatchObject({
+      slug: 'koi-no-yokan',
+      totalSupply: '5',
+    });
+    expect(resolved?.maxSupply).toBeUndefined();
+  });
+});
 
 describe('OpenSeaAdapter.buildMint', () => {
   it('delegates NFT community allowlists to the SeaDrop signed stage', async () => {

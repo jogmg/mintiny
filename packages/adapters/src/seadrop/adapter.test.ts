@@ -17,6 +17,7 @@ function makeContext(
     tokenGated?: string[];
     allowedFeeRecipients?: string[];
     publicDrop?: readonly unknown[];
+    mintStats?: readonly unknown[];
     blockTime?: number;
   } = {},
 ): AdapterContext {
@@ -24,7 +25,7 @@ function makeContext(
     async readContract({ functionName }) {
       switch (functionName) {
         case 'getMintStats':
-          return [0n, 100n, 10000n];
+          return overrides.mintStats ?? [0n, 100n, 10000n];
         case 'getPublicDrop':
           return overrides.publicDrop ?? [300000000000000n, 1000, 2000, 20, 0, false];
         case 'getAllowListMerkleRoot':
@@ -51,6 +52,9 @@ function makeContext(
     },
     async call() {
       return { data: '0x' };
+    },
+    async getCode() {
+      return '0x6000';
     },
     async getBlockTimestamp() {
       return overrides.blockTime ?? 1_000;
@@ -81,6 +85,16 @@ describe('SeadropAdapter', () => {
       totalSupply: '100',
       deployer: OWNER,
     });
+  });
+
+  it('falls back to ERC-721 metadata when SeaDrop mint stats have no max supply', async () => {
+    const adapter = new SeadropAdapter();
+    const collection = await adapter.resolve(
+      { input: CONTRACT, chain: 'base', contract: CONTRACT },
+      makeContext({ mintStats: [0n, 100n, 0n] }),
+    );
+
+    expect(collection).toMatchObject({ maxSupply: '10000', totalSupply: '100' });
   });
 
   it('normalizes the public stage, price, supply, and window', async () => {

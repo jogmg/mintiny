@@ -12,7 +12,9 @@ import type {
 } from '../types';
 import { MintPreflightError } from '../types';
 import { GenericAdapter } from '../generic/adapter';
+import { readGenericSupply, type GenericSupply } from '../generic/probe';
 import { SeadropAdapter } from '../seadrop/adapter';
+import { readSeadropMintStats } from '../seadrop/reads';
 import {
   OpenSeaClient,
   normalizeOpenSeaChain,
@@ -23,6 +25,7 @@ import {
 import { mapOpenSeaDrop } from './drop';
 
 const CONTRACT_RE = /^0x[0-9a-fA-F]{40}$/;
+const SUPPLY_LOOKUP_TIMEOUT_MS = 4_000;
 
 export class OpenSeaAdapter implements MintAdapter {
   readonly platform = 'opensea' as const;
@@ -53,7 +56,7 @@ export class OpenSeaAdapter implements MintAdapter {
       normalizeOpenSeaChain(payload.contracts?.[0]?.chain) ??
       'ethereum';
 
-    return {
+    const collection: ResolvedCollection = {
       chain,
       contract: contract.toLowerCase() as `0x${string}`,
       platform: 'opensea',
@@ -69,6 +72,8 @@ export class OpenSeaAdapter implements MintAdapter {
       capability: lookup.source === 'api' ? 'best-effort' : 'experimental',
       raw: { source: lookup.source, payload },
     };
+
+    return enrichSupply(collection, ctx);
   }
 
   async fetchDrop(collection: ResolvedCollection, ctx: AdapterContext): Promise<NormalizedDrop> {
@@ -291,6 +296,79 @@ function matchStage(
     stages.find((stage) => stage.type === requested.type) ??
     stages.find((stage) => stage.index === requested.index)
   );
+}
+
+/**
+ * OpenSea's collection payload does not include max supply. Probe the contract
+ * on-chain (SeaDrop `getMintStats` first, then common ERC-721 supply getters)
+ * so the collection card can show a real cap instead of an em dash. RPC reads
+ * are best effort and bounded so an unavailable node never delays resolution.
+ */
+async function enrichSupply(
+  collection: ResolvedCollection,
+  ctx: AdapterContext,
+): Promise<ResolvedCollection> {
+  if (collection.maxSupply !== undefined) return collection;
+
+  let reader: ReturnType<AdapterContext['getReader']>;
+  try {
+    reader = ctx.getReader(collection.chain);
+  } catch {
+    return collection;
+  }
+
+  const supply = await withTimeout(
+    loadSupply(reader, collection.contract),
+    SUPPLY_LOOKUP_TIMEOUT_MS,
+  );
+  if (!supply) return collection;
+
+  return {
+    ...collection,
+    ...(supply.maxSupply ? { maxSupply: supply.maxSupply } : {}),
+    ...(collection.totalSupply === undefined && supply.totalSupply !== undefined
+      ? { totalSupply: supply.totalSupply }
+      : {}),
+  };
+}
+
+async function loadSupply(
+  reader: ReturnType<AdapterContext['getReader']>,
+  contract: `0x${string}`,
+): Promise<{ maxSupply?: string; totalSupply?: string }> {
+  const [generic, stats] = await Promise.all([
+    readGenericSupply(reader, contract).catch((): GenericSupply => ({})),
+    readSeadropMintStats(reader, contract).catch(() => null),
+  ]);
+
+  const maxSupply =
+    stats && stats.maxSupply > 0n
+      ? stats.maxSupply.toString()
+      : generic.maxSupply !== undefined
+        ? generic.maxSupply.toString()
+        : undefined;
+  const totalSupply = stats ? stats.currentTotalSupply.toString() : generic.totalSupply?.toString();
+
+  return {
+    ...(maxSupply ? { maxSupply } : {}),
+    ...(totalSupply !== undefined ? { totalSupply } : {}),
+  };
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), timeoutMs);
+      }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function socialsFor(payload: OpenSeaCollectionPayload): Socials {

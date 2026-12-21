@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { toFunctionSelector } from 'viem';
 import type { AdapterContext, ChainReader } from '../types';
 import { GenericAdapter } from './adapter';
-import { detectMintFunction, probeGenericDrop, readMintPrice, revertData } from './probe';
+import {
+  detectMintFunction,
+  probeGenericDrop,
+  readGenericSupply,
+  readMintPrice,
+  revertData,
+} from './probe';
 
 const CONTRACT = '0x0000000000000000000000000000000000000002' as const;
 const OWNER = '0x00000000000000000000000000000000000000aa' as const;
@@ -15,6 +21,7 @@ function makeReader(
     detected?: string;
     price?: bigint;
     revertWithDataFor?: string;
+    hasCode?: boolean;
   } = {},
 ): ChainReader {
   const detected = options.detected ?? 'mint(uint256)';
@@ -50,6 +57,9 @@ function makeReader(
 
       throw new Error('execution reverted');
     },
+    async getCode() {
+      return options.hasCode === false ? '0x' : '0x6000';
+    },
     async getBlockTimestamp() {
       return 1_000;
     },
@@ -68,6 +78,36 @@ describe('generic probes', () => {
   it('detects the first present mint signature', async () => {
     const candidate = await detectMintFunction(makeReader(), CONTRACT);
     expect(candidate?.id).toBe('mint(uint256)');
+  });
+
+  it('falls back to MAX_SUPPLY when maxSupply is unavailable', async () => {
+    const base = makeReader();
+    const reader: ChainReader = {
+      ...base,
+      async readContract(call) {
+        if (call.functionName === 'maxSupply') throw new Error('missing maxSupply');
+        if (call.functionName === 'MAX_SUPPLY') return 123n;
+        return base.readContract(call);
+      },
+    };
+
+    await expect(readGenericSupply(reader, CONTRACT)).resolves.toEqual({
+      totalSupply: 5n,
+      maxSupply: 123n,
+    });
+  });
+
+  it('does not surface a zero max supply as a cap', async () => {
+    const base = makeReader();
+    const reader: ChainReader = {
+      ...base,
+      async readContract(call) {
+        if (call.functionName === 'maxSupply' || call.functionName === 'MAX_SUPPLY') return 0n;
+        return base.readContract(call);
+      },
+    };
+
+    await expect(readGenericSupply(reader, CONTRACT)).resolves.toEqual({ totalSupply: 5n });
   });
 
   it('treats a revert with data as a present function', async () => {
@@ -210,6 +250,15 @@ describe('generic probes', () => {
 
     expect(drop.stages).toHaveLength(1);
     expect(drop.capability).toBe('experimental');
+  });
+
+  it('returns null when the address has no contract code on the chain', async () => {
+    const ctx = makeContext(makeReader({ hasCode: false }));
+    const adapter = new GenericAdapter();
+
+    expect(
+      await adapter.resolve({ input: CONTRACT, chain: 'base', contract: CONTRACT }, ctx),
+    ).toBeNull();
   });
 
   it('does not confuse the mint selector with other functions', async () => {

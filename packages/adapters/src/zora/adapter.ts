@@ -12,7 +12,7 @@ import type {
 } from '../types';
 import { makeDrop, makeStage, nativeCurrency, unixToDate } from '../normalize';
 import { chainIdFor } from '../chain-id';
-import { readGenericMetadata, probeGenericDrop } from '../generic/probe';
+import { hasContractCode, readGenericMetadata, probeGenericDrop } from '../generic/probe';
 
 /**
  * Zora's fixed-price sale strategy. The address is deployed deterministically
@@ -105,6 +105,7 @@ export class ZoraAdapter implements MintAdapter {
     if (!hint.contract) return null;
     const chain = hint.chain ?? 'zora';
     const reader = ctx.getReader(chain);
+    if (!(await hasContractCode(reader, hint.contract))) return null;
     const metadata = await readGenericMetadata(reader, hint.contract);
 
     return {

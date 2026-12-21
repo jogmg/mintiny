@@ -44,11 +44,15 @@ export {
   normalizeOpenSeaChain,
   type OpenSeaClientOptions,
   type OpenSeaCollectionPayload,
+  type OpenSeaCollectionStatsPayload,
   type OpenSeaContract,
   type OpenSeaDropPayload,
   type OpenSeaDropStagePayload,
+  type OpenSeaListingPayload,
   type OpenSeaLookup,
+  type OpenSeaPricePayload,
 } from './opensea/client';
+export { readOpenSeaFloor, type OpenSeaFloorQuote, type OpenSeaFloorTarget } from './opensea/floor';
 export {
   mapOpenSeaDrop,
   openSeaPriceWei,
@@ -109,10 +113,12 @@ export {
   detectMintFunction,
   probeGenericDrop,
   readGenericMetadata,
+  readGenericSupply,
   readMintPrice,
   revertData,
   type GenericMetadata,
   type GenericProbe,
+  type GenericSupply,
 } from './generic/probe';
 export { MINT_CANDIDATES, PRICE_FUNCTIONS, type MintCandidate } from './generic/abi';
 export { createViemReader } from './viem-reader';

@@ -3,17 +3,21 @@ import { ERC721_METADATA_ABI } from '../common-abi';
 import type { ChainReader } from '../types';
 import {
   MAX_SUPPLY_ABI,
+  MAX_SUPPLY_FUNCTIONS,
   MINT_CANDIDATES,
   PRICE_ABI,
   PRICE_FUNCTIONS,
   type MintCandidate,
 } from './abi';
 
-export interface GenericMetadata {
-  name?: string;
-  symbol?: string;
+export interface GenericSupply {
   totalSupply?: bigint;
   maxSupply?: bigint;
+}
+
+export interface GenericMetadata extends GenericSupply {
+  name?: string;
+  symbol?: string;
   owner?: `0x${string}`;
 }
 
@@ -67,11 +71,70 @@ export function revertData(error: unknown): `0x${string}` | undefined {
   return undefined;
 }
 
+/**
+ * Check whether an address actually has bytecode on the chain behind `reader`.
+ * RPC failures are treated as "unknown" so callers can fall through to their
+ * normal reads instead of reporting a missing contract.
+ */
+export async function hasContractCode(
+  reader: ChainReader,
+  contract: `0x${string}`,
+): Promise<boolean> {
+  try {
+    const code = await reader.getCode(contract);
+    return Boolean(code && !/^0x0*$/i.test(code));
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Read supply metadata from common NFT getters. `maxSupply` is the primary
+ * getter; contracts that only expose the Solidity-style `MAX_SUPPLY` constant
+ * are also supported. A zero max supply is treated as unset/uncapped so it is
+ * not displayed as a hard cap of zero.
+ */
+export async function readGenericSupply(
+  reader: ChainReader,
+  contract: `0x${string}`,
+): Promise<GenericSupply> {
+  const [totalSupply, maxSupply] = await Promise.all([
+    reader
+      .readContract({ address: contract, abi: ERC721_METADATA_ABI, functionName: 'totalSupply' })
+      .then(asBigInt)
+      .catch(() => undefined),
+    readMaxSupply(reader, contract),
+  ]);
+
+  return {
+    ...(totalSupply !== undefined ? { totalSupply } : {}),
+    ...(maxSupply !== undefined ? { maxSupply } : {}),
+  };
+}
+
+async function readMaxSupply(
+  reader: ChainReader,
+  contract: `0x${string}`,
+): Promise<bigint | undefined> {
+  for (const functionName of MAX_SUPPLY_FUNCTIONS) {
+    try {
+      const value = asBigInt(
+        await reader.readContract({ address: contract, abi: MAX_SUPPLY_ABI, functionName }),
+      );
+      if (value !== undefined && value > 0n) return value;
+    } catch {
+      // Try the next max-supply getter.
+    }
+  }
+
+  return undefined;
+}
+
 export async function readGenericMetadata(
   reader: ChainReader,
   contract: `0x${string}`,
 ): Promise<GenericMetadata> {
-  const [name, symbol, totalSupply, maxSupply, owner] = await Promise.all([
+  const [name, symbol, supply, owner] = await Promise.all([
     reader
       .readContract({ address: contract, abi: ERC721_METADATA_ABI, functionName: 'name' })
       .then(asString)
@@ -80,21 +143,14 @@ export async function readGenericMetadata(
       .readContract({ address: contract, abi: ERC721_METADATA_ABI, functionName: 'symbol' })
       .then(asString)
       .catch(() => undefined),
-    reader
-      .readContract({ address: contract, abi: ERC721_METADATA_ABI, functionName: 'totalSupply' })
-      .then(asBigInt)
-      .catch(() => undefined),
-    reader
-      .readContract({ address: contract, abi: MAX_SUPPLY_ABI, functionName: 'maxSupply' })
-      .then(asBigInt)
-      .catch(() => undefined),
+    readGenericSupply(reader, contract),
     reader
       .readContract({ address: contract, abi: ERC721_METADATA_ABI, functionName: 'owner' })
       .then(asAddress)
       .catch(() => undefined),
   ]);
 
-  return { name, symbol, totalSupply, maxSupply, owner };
+  return { name, symbol, ...supply, owner };
 }
 
 export async function detectMintFunction(

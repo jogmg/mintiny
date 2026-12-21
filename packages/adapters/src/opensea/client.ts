@@ -60,6 +60,29 @@ export interface OpenSeaLookup {
   source: 'api' | 'html';
 }
 
+export interface OpenSeaPricePayload {
+  currency?: string;
+  decimals?: number;
+  value?: string;
+}
+
+export interface OpenSeaListingPayload {
+  chain?: string;
+  status?: string;
+  type?: string;
+  asset?: { contract?: string; identifier?: string | null } | null;
+  price?: { current?: OpenSeaPricePayload };
+  price_per_item?: OpenSeaPricePayload;
+  remaining_quantity?: number;
+}
+
+export interface OpenSeaCollectionStatsPayload {
+  total?: {
+    floor_price?: number;
+    floor_price_symbol?: string;
+  };
+}
+
 export interface OpenSeaClientOptions {
   apiKey?: string;
   apiUrl: string;
@@ -158,6 +181,40 @@ export class OpenSeaClient {
         )}`,
       ),
     );
+  }
+
+  /**
+   * Fetch collection statistics, including OpenSea's reported floor price.
+   * The stats endpoint requires an API key, so skip the request when none is
+   * configured and let callers render the floor as unavailable.
+   */
+  async getCollectionStats(slug: string): Promise<OpenSeaCollectionStatsPayload | null> {
+    if (!this.apiKey) return null;
+    const key = `opensea:stats:${slug.toLowerCase()}`;
+    return this.cached(key, async () => {
+      const payload = await this.requestJson<OpenSeaCollectionStatsPayload>(
+        `${this.apiUrl}/collections/${encodeURIComponent(slug)}/stats`,
+      );
+      return payload && typeof payload === 'object' && payload.total ? payload : null;
+    });
+  }
+
+  /**
+   * Fetch the cheapest active listings for a collection. Listings include the
+   * exact base-unit price plus the asset contract and chain used to validate
+   * that the quote belongs to the resolved collection.
+   */
+  async getBestListings(slug: string, limit = 20): Promise<OpenSeaListingPayload[] | null> {
+    if (!this.apiKey) return null;
+    const key = `opensea:listings:${slug.toLowerCase()}:${limit}`;
+    return this.cached(key, async () => {
+      const payload = await this.requestJson<{ listings?: unknown }>(
+        `${this.apiUrl}/listings/collection/${encodeURIComponent(slug)}/best?limit=${limit}`,
+      );
+      return Array.isArray(payload?.listings)
+        ? (payload.listings as OpenSeaListingPayload[])
+        : null;
+    });
   }
 
   /**

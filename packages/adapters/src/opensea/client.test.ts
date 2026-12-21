@@ -49,6 +49,56 @@ describe('OpenSeaClient', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/collections/toadlings');
   });
 
+  it('skips stats and listing requests when no API key is configured', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}));
+    const client = new OpenSeaClient({
+      apiUrl: 'https://api.opensea.io/api/v2',
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.getCollectionStats('toadlings')).resolves.toBeNull();
+    await expect(client.getBestListings('toadlings')).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fetches collection stats and best listings with the API key', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/stats')) {
+        return jsonResponse({ total: { floor_price: 0.42, floor_price_symbol: 'ETH' } });
+      }
+      return jsonResponse({
+        listings: [
+          {
+            chain: 'base',
+            status: 'ACTIVE',
+            asset: { contract: CONTRACT },
+            price_per_item: { currency: 'ETH', decimals: 18, value: '420000000000000000' },
+          },
+        ],
+      });
+    });
+    const client = new OpenSeaClient({
+      apiUrl: 'https://api.opensea.io/api/v2',
+      apiKey: 'test-key',
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+
+    const stats = await client.getCollectionStats('toadlings');
+    const listings = await client.getBestListings('toadlings');
+
+    expect(stats?.total?.floor_price).toBe(0.42);
+    expect(listings?.[0]?.price_per_item?.value).toBe('420000000000000000');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/collections/toadlings/stats');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
+      '/listings/collection/toadlings/best?limit=20',
+    );
+    for (const call of fetchMock.mock.calls) {
+      const init = call[1] as RequestInit;
+      expect((init.headers as Record<string, string>)['x-api-key']).toBe('test-key');
+    }
+  });
+
   it('queries by chain and contract', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({
