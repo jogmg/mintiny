@@ -4,6 +4,7 @@ import { LuArrowRight } from 'react-icons/lu';
 import { formatUnits } from 'viem';
 import type { CollectionResponse } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
+import { ShareCardActions } from '@/components/share-card-actions';
 import { EmptyState, StatStrip } from '@/components/ui';
 
 interface PageProps {
@@ -80,72 +81,92 @@ export default async function PublicShareCard({ params }: PageProps) {
         ? 'Next stage'
         : 'Stage';
 
+  const fileSlug =
+    data.collection.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'drop';
+
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10 sm:py-14">
-      <article className="window page-enter w-full max-w-xl overflow-hidden">
-        <div className="window-bar">
-          <span className="window-bar-dot" aria-hidden="true" />
-          <span className="window-bar-dot" aria-hidden="true" />
-          <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
-          <span className="window-bar-title">Mintiny drop card</span>
-          <span className="window-bar-meta">{data.collection.chain.toUpperCase()}</span>
-        </div>
-
-        {data.collection.image ? (
-          <div className="border-b-2 border-[var(--border)] bg-[var(--surface-muted)]">
-            <img className="aspect-[2/1] w-full object-cover" src={data.collection.image} alt="" />
+      <div id="share-card" className="w-full max-w-[592px] bg-[var(--bg)] p-2">
+        <article className="window page-enter w-full overflow-hidden">
+          <div className="window-bar">
+            <span className="window-bar-dot" aria-hidden="true" />
+            <span className="window-bar-dot" aria-hidden="true" />
+            <span className="window-bar-dot window-bar-dot-accent" aria-hidden="true" />
+            <span className="window-bar-title">Mintiny drop card</span>
+            <span className="window-bar-meta">{data.collection.chain.toUpperCase()}</span>
           </div>
-        ) : null}
 
-        <div className="window-body">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="badge badge-brand">Mintiny drop</span>
-            {data.collection.verified ? (
-              <span className="badge badge-success">Verified</span>
+          {data.collection.image ? (
+            <div className="border-b-2 border-[var(--border)] bg-[var(--surface-muted)]">
+              <img
+                className="aspect-[2/1] w-full object-cover"
+                src={data.collection.image}
+                alt=""
+              />
+            </div>
+          ) : null}
+
+          <div className="window-body">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="badge badge-brand">Mintiny drop</span>
+              {data.collection.verified ? (
+                <span className="badge badge-success">Verified</span>
+              ) : null}
+            </div>
+
+            <h1 className="section-title mt-3 text-[clamp(26px,4vw,38px)]">
+              {data.collection.name}
+            </h1>
+            <p className="m-0 mt-2 font-mono text-[11px] tracking-[0.04em] text-[var(--text-muted)] uppercase">
+              {data.collection.chain} · {data.collection.platform}
+            </p>
+
+            {data.collection.description ? (
+              <p className="clamp-3 mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
+                {data.collection.description}
+              </p>
             ) : null}
+
+            {liveStage ? (
+              <StatStrip
+                className="mt-6"
+                items={[
+                  { label: stageLabel, value: liveStage.label },
+                  {
+                    label: 'Price',
+                    value: formatSharePrice(
+                      liveStage.priceWei,
+                      liveStage.currency.decimals,
+                      liveStage.currency.symbol,
+                    ),
+                  },
+                  ...(liveStage.maxPerWallet
+                    ? [{ label: 'Max per wallet', value: String(liveStage.maxPerWallet) }]
+                    : []),
+                ]}
+              />
+            ) : null}
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t-2 border-dashed border-[var(--border-soft)] pt-4">
+              <p className="m-0 font-mono text-[10px] leading-relaxed text-[var(--text-muted)]">
+                Shared from Mintiny · one mint engine, every surface.
+              </p>
+              <ShareCardActions cardId="share-card" fileName={`mintiny-${fileSlug}-card.png`}>
+                <Link
+                  className="btn btn-primary btn-sm"
+                  href={`/app/drop/${encodeURIComponent(ref)}`}
+                >
+                  Open mint desk <LuArrowRight className="inline-icon" aria-hidden="true" />
+                </Link>
+              </ShareCardActions>
+            </div>
           </div>
-
-          <h1 className="section-title mt-3 text-[clamp(26px,4vw,38px)]">{data.collection.name}</h1>
-          <p className="m-0 mt-2 font-mono text-[11px] tracking-[0.04em] text-[var(--text-muted)] uppercase">
-            {data.collection.chain} · {data.collection.platform}
-          </p>
-
-          {data.collection.description ? (
-            <p className="clamp-3 mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
-              {data.collection.description}
-            </p>
-          ) : null}
-
-          {liveStage ? (
-            <StatStrip
-              className="mt-6"
-              items={[
-                { label: stageLabel, value: liveStage.label },
-                {
-                  label: 'Price',
-                  value: formatSharePrice(
-                    liveStage.priceWei,
-                    liveStage.currency.decimals,
-                    liveStage.currency.symbol,
-                  ),
-                },
-                ...(liveStage.maxPerWallet
-                  ? [{ label: 'Max per wallet', value: String(liveStage.maxPerWallet) }]
-                  : []),
-              ]}
-            />
-          ) : null}
-
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t-2 border-dashed border-[var(--border-soft)] pt-4">
-            <p className="m-0 font-mono text-[10px] leading-relaxed text-[var(--text-muted)]">
-              Shared from Mintiny · one mint engine, every surface.
-            </p>
-            <Link className="btn btn-primary btn-sm" href={`/app/drop/${encodeURIComponent(ref)}`}>
-              Open mint desk <LuArrowRight className="inline-icon" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-      </article>
+        </article>
+      </div>
     </main>
   );
 }
