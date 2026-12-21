@@ -133,9 +133,23 @@ export class OpenSeaSessionService {
       cookies: nonce.cookies,
     };
 
-    await this.redis
-      .set(challengeKey(scope, normalized), JSON.stringify(pending), 'EX', CHALLENGE_TTL_SECONDS)
-      .catch(() => undefined);
+    try {
+      await this.redis.set(
+        challengeKey(scope, normalized),
+        JSON.stringify(pending),
+        'EX',
+        CHALLENGE_TTL_SECONDS,
+      );
+    } catch (error) {
+      this.logger.warn('Could not store the OpenSea sign-in challenge', {
+        error: String(error),
+      });
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'OpenSea sign-in is temporarily unavailable; try again',
+        { cause: error },
+      );
+    }
 
     return challenge;
   }
@@ -377,7 +391,17 @@ export class OpenSeaSessionService {
   }
 
   private async readSession(userId: string, address: string): Promise<StoredSession | null> {
-    const sealed = await this.redis.get(sessionKey(userId, address)).catch(() => null);
+    let sealed: string | null;
+    try {
+      sealed = await this.redis.get(sessionKey(userId, address));
+    } catch (error) {
+      this.logger.warn('Could not read an OpenSea session', { address, error: String(error) });
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'OpenSea session storage is temporarily unavailable; try again',
+        { cause: error },
+      );
+    }
     if (!sealed) return null;
     try {
       const plaintext = await this.secretCipher().decrypt(sealed, envelopeAad(userId, address));
@@ -449,7 +473,17 @@ export class OpenSeaSessionService {
   }
 
   private async readJson<T>(key: string): Promise<T | null> {
-    const raw = await this.redis.get(key).catch(() => null);
+    let raw: string | null;
+    try {
+      raw = await this.redis.get(key);
+    } catch (error) {
+      this.logger.warn('Could not read OpenSea sign-in state', { error: String(error) });
+      throw new AppError(
+        'DEPENDENCY_UNAVAILABLE',
+        'OpenSea sign-in is temporarily unavailable; try again',
+        { cause: error },
+      );
+    }
     if (!raw) return null;
     try {
       return JSON.parse(raw) as T;

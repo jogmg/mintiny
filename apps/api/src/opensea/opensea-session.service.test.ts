@@ -210,6 +210,45 @@ describe('OpenSeaSessionService', () => {
     });
   });
 
+  it('fails loudly when the sign-in challenge cannot be stored', async () => {
+    const redis = fakeRedis();
+    redis.set.mockRejectedValueOnce(
+      new Error("Stream isn't writeable and enableOfflineQueue options is false"),
+    );
+    const { instance } = service(redis);
+
+    await expect(instance.challenge(USER, WALLET)).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'OpenSea sign-in is temporarily unavailable; try again',
+    });
+  });
+
+  it('reports sign-in storage failures instead of an unknown challenge on verify', async () => {
+    const { instance, redis } = service();
+    const challenge = await instance.challenge(USER, WALLET);
+    redis.get.mockRejectedValueOnce(new Error('redis unavailable'));
+
+    await expect(
+      instance.verify(USER, WALLET, {
+        message: challenge.message,
+        signature: '0x1234567890abcdef',
+      }),
+    ).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'OpenSea sign-in is temporarily unavailable; try again',
+    });
+  });
+
+  it('reports session storage failures instead of treating the wallet as unverified', async () => {
+    const { instance, redis } = service();
+    redis.get.mockRejectedValueOnce(new Error('redis unavailable'));
+
+    await expect(instance.status(USER, WALLET)).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'OpenSea session storage is temporarily unavailable; try again',
+    });
+  });
+
   it('requires the signed-in account before using any session', async () => {
     const { instance } = service();
     await expect(instance.status('', WALLET)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
