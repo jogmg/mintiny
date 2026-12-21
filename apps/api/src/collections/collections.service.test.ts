@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NormalizedDrop, ResolvedCollection } from '@mintiny/adapters';
 import type { Env } from '@mintiny/config';
 import type { DropDoc, NftCollectionDoc, StageDoc } from '@mintiny/db';
@@ -47,6 +47,11 @@ const env = {
   FEATURE_OPENSEA_ADAPTER: true,
   FEATURE_SCATTER_ADAPTER: true,
   RPC_TIMEOUT_MS: 15_000,
+} as unknown as Env;
+
+const floorEnv = {
+  ...env,
+  OPENSEA_API_KEY: 'test-key',
 } as unknown as Env;
 
 const redis = {
@@ -162,7 +167,7 @@ function cachedResponse(): CollectionResponse {
       stages: [],
     },
     capability: drop.capability,
-    degraded: true,
+    degraded: false,
     cached: false,
   };
 }
@@ -189,6 +194,17 @@ beforeEach(() => {
 
 function service(): CollectionsService {
   return new CollectionsService(env, redis);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function jsonResponse(payload: unknown): Response {
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 describe('CollectionsService', () => {
@@ -220,7 +236,7 @@ describe('CollectionsService', () => {
       maxPerWallet: 2,
       status: 'live',
     });
-    expect(result.degraded).toBe(true);
+    expect(result.degraded).toBe(false);
     expect(result.cached).toBe(false);
 
     expect(mocks.models.NftCollection.findOneAndUpdate).toHaveBeenCalledWith(
@@ -268,6 +284,28 @@ describe('CollectionsService', () => {
     });
   });
 
+  it('returns NOT_FOUND when a contract is not deployed on the given chain', async () => {
+    mocks.registry.resolve.mockResolvedValue(null);
+
+    await expect(service().resolve({ input: `${CONTRACT} on base` })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      httpStatus: 404,
+      message: expect.stringContaining(`No collection was found at ${CONTRACT} on base`),
+    });
+  });
+
+  it('marks results as degraded when little or no collection detail is available', async () => {
+    const collection = resolvedCollection();
+    const drop = { ...resolvedDrop(), stages: [] };
+    mocks.registry.resolve.mockResolvedValue({ collection, drop, adapter });
+    mocks.models.Stage.insertMany.mockResolvedValue([]);
+
+    const result = await service().resolve({ input: `${CONTRACT} on base` });
+
+    expect(result.drop.stages).toHaveLength(0);
+    expect(result.degraded).toBe(true);
+  });
+
   it('reads a collection from MongoDB when the cache is empty', async () => {
     const collection = resolvedCollection();
     const drop = resolvedDrop();
@@ -296,6 +334,83 @@ describe('CollectionsService', () => {
     await expect(service().getCollection('solana', CONTRACT)).rejects.toMatchObject({
       code: 'UNSUPPORTED_PLATFORM',
     });
+  });
+
+  it('attaches a validated OpenSea floor without caching it in the collection response', async () => {
+    const collection: ResolvedCollection = {
+      ...resolvedCollection(),
+      platform: 'opensea',
+      slug: 'toadlings',
+      capability: 'best-effort',
+    };
+    const drop = { ...resolvedDrop(), platform: 'opensea' as const };
+    mocks.registry.resolve.mockResolvedValue({ collection, drop, adapter });
+    mocks.models.NftCollection.findOneAndUpdate.mockResolvedValue(collectionDoc(collection));
+    mocks.models.Drop.findOneAndUpdate.mockResolvedValue(dropDoc(drop));
+
+    const fetchMock = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/collections/toadlings/stats')) {
+        return jsonResponse({ total: { floor_price: 0.42, floor_price_symbol: 'ETH' } });
+      }
+      if (url.includes('/listings/collection/toadlings/best')) {
+        return jsonResponse({
+          listings: [
+            {
+              chain: 'base',
+              status: 'ACTIVE',
+              asset: { contract: CONTRACT },
+              price_per_item: {
+                currency: 'ETH',
+                decimals: 18,
+                value: '420000000000000000',
+              },
+              remaining_quantity: 1,
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await new CollectionsService(floorEnv, redis).resolve({
+      input: 'https://opensea.io/collection/toadlings',
+    });
+
+    expect(result.collection.floorPrice).toEqual({
+      amount: '0.42',
+      symbol: 'ETH',
+      confidence: 'verified',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      const init = call[1] as RequestInit;
+      expect((init.headers as Record<string, string>)['x-api-key']).toBe('test-key');
+    }
+
+    const setCalls = (redis.set as ReturnType<typeof vi.fn>).mock.calls;
+    const responseCacheCall = setCalls.find(([key]) => String(key).startsWith('resolve:v2:'));
+    expect(JSON.parse(String(responseCacheCall?.[1])).collection.floorPrice).toBeUndefined();
+    const floorCacheCall = setCalls.find(([key]) => String(key).startsWith('opensea:stats:'));
+    expect(floorCacheCall?.[3]).toBe(45);
+  });
+
+  it('leaves the floor unavailable when no OpenSea API key is configured', async () => {
+    const collection: ResolvedCollection = {
+      ...resolvedCollection(),
+      platform: 'opensea',
+      slug: 'toadlings',
+      capability: 'best-effort',
+    };
+    mocks.registry.resolve.mockResolvedValue({ collection, drop: resolvedDrop(), adapter });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await service().resolve({ input: 'https://opensea.io/collection/toadlings' });
+
+    expect(result.collection.floorPrice).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('uses a short-lived memory cache on repeated resolution', async () => {

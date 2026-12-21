@@ -3,6 +3,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   createDefaultRegistry,
   createViemReader,
+  OpenSeaClient,
+  readOpenSeaFloor,
   type AdapterCapability,
   type AdapterContext,
   type ChainReader,
@@ -32,6 +34,16 @@ import type { ResolveInput } from './collections.schemas';
 
 const RESOLVE_TTL_SECONDS = 300;
 const COLLECTION_TTL_SECONDS = 120;
+const FLOOR_CACHE_TTL_SECONDS = 45;
+
+export interface FloorView {
+  /** Human-readable amount, e.g. "0.42". */
+  amount: string;
+  /** Currency symbol, e.g. "ETH". */
+  symbol: string;
+  /** `verified` when a validated active listing agrees with OpenSea stats. */
+  confidence: 'verified' | 'reported';
+}
 
 export interface CollectionView {
   id: string;
@@ -46,6 +58,7 @@ export interface CollectionView {
   verified: boolean;
   maxSupply?: string;
   totalSupply?: string;
+  floorPrice?: FloorView;
   socials: Socials;
   deployer?: string;
   capability: AdapterCapability;
@@ -102,6 +115,7 @@ export class CollectionsService {
     string,
     { expiresAt: number; response: CollectionResponse }
   >();
+  private floorClientInstance?: OpenSeaClient;
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -110,19 +124,19 @@ export class CollectionsService {
 
   async resolve(input: ResolveInput): Promise<CollectionResponse> {
     const parsed = parseTarget(input.input);
-    const cacheKey = `resolve:v1:${hash(parsed.input)}`;
+    const cacheKey = `resolve:v2:${hash(parsed.input)}`;
 
     if (!input.refresh) {
       const memoryCached = this.memoryCache.get(cacheKey);
       if (memoryCached && memoryCached.expiresAt > Date.now()) {
-        return refreshStatuses({ ...memoryCached.response, cached: true });
+        return refreshStatuses(await this.attachFloor({ ...memoryCached.response, cached: true }));
       }
       this.memoryCache.delete(cacheKey);
 
       const cached = await this.readCache<CollectionResponse>(cacheKey);
       if (cached) {
         this.writeMemoryCache(cacheKey, cached);
-        return refreshStatuses({ ...cached, cached: true });
+        return refreshStatuses(await this.attachFloor({ ...cached, cached: true }));
       }
 
       if (parsed.chain && parsed.contract) {
@@ -131,7 +145,7 @@ export class CollectionsService {
         );
         if (byContract) {
           this.writeMemoryCache(cacheKey, byContract);
-          return refreshStatuses({ ...byContract, cached: true });
+          return refreshStatuses(await this.attachFloor({ ...byContract, cached: true }));
         }
       }
     }
@@ -154,7 +168,7 @@ export class CollectionsService {
     );
     this.writeMemoryCache(cacheKey, response);
 
-    return refreshStatuses(response);
+    return refreshStatuses(await this.attachFloor(response));
   }
 
   async getCollection(chain: string, address: string): Promise<CollectionResponse> {
@@ -163,7 +177,7 @@ export class CollectionsService {
     const cacheKey = contractCacheKey(chain, contract);
 
     const cached = await this.readCache<CollectionResponse>(cacheKey);
-    if (cached) return refreshStatuses({ ...cached, cached: true });
+    if (cached) return refreshStatuses(await this.attachFloor({ ...cached, cached: true }));
 
     const collectionDoc = await NftCollection.findOne({ chain, contract });
     if (!collectionDoc) {
@@ -190,7 +204,7 @@ export class CollectionsService {
     });
 
     await this.writeCache(cacheKey, response, COLLECTION_TTL_SECONDS);
-    return refreshStatuses({ ...response, cached: true });
+    return refreshStatuses(await this.attachFloor({ ...response, cached: true }));
   }
 
   async refresh(chain: string, address: string): Promise<CollectionResponse> {
@@ -309,9 +323,54 @@ export class CollectionsService {
       collection,
       drop,
       capability: drop.capability,
-      degraded: collection.capability !== 'verified' || drop.capability !== 'verified',
+      degraded: hasLimitedDetails(collection, stages),
       cached: false,
     };
+  }
+
+  /**
+   * Overlay the floor quote on a response without handing the 30-60s quote to
+   * the longer-lived collection response cache. OpenSea floor lookups use
+   * their own short-lived cache inside the client, and any failure degrades to
+   * an omitted floor so the UI shows an em dash.
+   */
+  private async attachFloor(response: CollectionResponse): Promise<CollectionResponse> {
+    const collection = { ...response.collection };
+    delete collection.floorPrice;
+
+    if (!collection.slug || !this.env.OPENSEA_API_KEY) {
+      return { ...response, collection };
+    }
+
+    try {
+      const floor = await readOpenSeaFloor(this.floorClient(), {
+        slug: collection.slug,
+        chain: collection.chain,
+        contract: collection.contract,
+      });
+      return floor
+        ? { ...response, collection: { ...collection, floorPrice: { ...floor } } }
+        : { ...response, collection };
+    } catch (error) {
+      this.logger.debug(`Floor lookup failed for ${collection.slug}: ${errorMessage(error)}`);
+      return { ...response, collection };
+    }
+  }
+
+  private floorClient(): OpenSeaClient {
+    if (!this.floorClientInstance) {
+      this.floorClientInstance = new OpenSeaClient({
+        apiUrl: this.env.OPENSEA_API_URL,
+        ...(this.env.OPENSEA_API_KEY ? { apiKey: this.env.OPENSEA_API_KEY } : {}),
+        cache: {
+          get: (key) => this.readCache(key),
+          set: (key, value, ttl) => this.writeCache(key, value, ttl),
+          del: (key) => this.deleteCache(key),
+        },
+        cacheTtlSeconds: FLOOR_CACHE_TTL_SECONDS,
+      });
+    }
+    return this.floorClientInstance;
   }
 
   private context(): AdapterContext {
@@ -439,15 +498,50 @@ function unresolvedError(parsed: ParsedTarget): AppError {
     );
   }
 
+  if (parsed.contract) {
+    return new AppError(
+      'NOT_FOUND',
+      `No collection was found at ${parsed.contract}${parsed.chain ? ` on ${parsed.chain}` : ''}. Check that the address and chain are correct, or paste the collection link instead.`,
+      {
+        details: {
+          input: parsed.input,
+          contract: parsed.contract,
+          ...(parsed.chain ? { chain: parsed.chain } : {}),
+        },
+      },
+    );
+  }
+
   return new AppError(
-    'RESOLVE_FAILED',
-    `Could not resolve "${parsed.input}". Check the link or paste the contract address.`,
+    'NOT_FOUND',
+    `No collection was found for "${parsed.input}". Check the link, or paste the contract address with its chain.`,
     { details: { input: parsed.input } },
   );
 }
 
+/**
+ * Flag a result as limited when it has neither a real collection profile nor
+ * any concrete stage timing, pricing, supply, or wallet limits to show. Rich
+ * best-effort results (for example OpenSea timelines or generic mints with a
+ * detected price) should not carry the "best effort" warning.
+ */
+function hasLimitedDetails(collection: CollectionView, stages: StageView[]): boolean {
+  const name = collection.name.trim();
+  const hasCollectionProfile = name.length > 0 && name !== 'Untitled collection';
+  const hasStageDetails = stages.some(
+    (stage) =>
+      stage.startTime !== undefined ||
+      stage.endTime !== undefined ||
+      stage.priceWei !== '0' ||
+      stage.supply !== undefined ||
+      stage.maxPerWallet !== undefined,
+  );
+
+  return !hasCollectionProfile || !hasStageDetails;
+}
+
 function contractCacheKey(chain: string, contract: string): string {
-  return `collection:v1:${chain.toLowerCase()}:${contract.toLowerCase()}`;
+  return `collection:v2:${chain.toLowerCase()}:${contract.toLowerCase()}`;
 }
 
 function hash(value: string): string {
