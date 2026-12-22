@@ -1,86 +1,95 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/app-header';
 import { AppShell, EmptyState, Note, PageHeader, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { formatWhen, type NotificationView } from '@/lib/jobs';
-import { setUnreadNotificationCount } from '@/lib/notifications';
+import { qk, useNotificationFeed, type NotificationFeed } from '@/lib/queries';
 import { useRealtimeEvents } from '@/lib/use-realtime';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { LuArrowRight } from 'react-icons/lu';
+import { toast } from 'sonner';
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<NotificationView[] | null>(null);
-  const [unread, setUnread] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
 
-  const refresh = useCallback(async (quiet = false) => {
-    try {
-      const [rows, count] = await Promise.all([
-        apiFetch<NotificationView[]>('/v1/notifications?limit=50'),
-        apiFetch<{ count: number }>('/v1/notifications/unread-count'),
-      ]);
-      setNotifications(rows);
-      setUnread(count.count);
-      setUnreadNotificationCount(count.count);
-      if (!quiet) setError(null);
-    } catch (cause) {
-      if (!quiet) {
-        setError(cause instanceof Error ? cause.message : 'Could not load notifications');
+  const { status: realtimeStatus } = useRealtimeEvents(
+    (event) => {
+      if (event.type === 'notification') {
+        void queryClient.invalidateQueries({ queryKey: qk.notifications });
       }
-    }
-  }, []);
+    },
+    {
+      onReconnect: () => {
+        void queryClient.invalidateQueries({ queryKey: qk.notifications });
+      },
+    },
+  );
 
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 15_000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  const feedQuery = useNotificationFeed(realtimeStatus);
+  const notifications = feedQuery.data?.notifications ?? null;
+  const unread = feedQuery.data?.unread ?? 0;
+  const error = feedQuery.error
+    ? feedQuery.error instanceof Error
+      ? feedQuery.error.message
+      : 'Could not load notifications'
+    : null;
 
-  useRealtimeEvents((event) => {
-    if (event.type === 'notification') void refresh();
-  });
+  function applyFeedUpdate(update: (feed: NotificationFeed) => NotificationFeed) {
+    queryClient.setQueryData<NotificationFeed>(qk.notifications, (current) =>
+      current ? update(current) : current,
+    );
+  }
 
   async function markRead(notification: NotificationView) {
     if (notification.readAt) return;
     setBusy(notification.id);
     const readAt = new Date().toISOString();
-    const nextUnread = Math.max(0, unread - 1);
-    setNotifications(
-      (current) =>
-        current?.map((row) => (row.id === notification.id ? { ...row, readAt } : row)) ?? current,
-    );
-    setUnread(nextUnread);
-    setUnreadNotificationCount(nextUnread);
+    applyFeedUpdate((current) => ({
+      notifications: current.notifications.map((row) =>
+        row.id === notification.id ? { ...row, readAt } : row,
+      ),
+      unread: Math.max(0, current.unread - 1),
+    }));
     try {
       await apiFetch(`/v1/notifications/${encodeURIComponent(notification.id)}/read`, {
         method: 'POST',
       });
-      await refresh();
+      await queryClient.invalidateQueries({ queryKey: qk.notifications });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark this notification as read');
-      await refresh(true);
+      toast.error('Could not mark notification as read', {
+        description:
+          cause instanceof Error ? cause.message : 'Could not mark this notification as read',
+      });
+      await queryClient.invalidateQueries({ queryKey: qk.notifications });
     } finally {
       setBusy(null);
     }
   }
 
   async function markAllRead() {
+    const count = unread;
     setBusy('all');
     const readAt = new Date().toISOString();
-    setNotifications(
-      (current) => current?.map((row) => (row.readAt ? row : { ...row, readAt })) ?? current,
-    );
-    setUnread(0);
-    setUnreadNotificationCount(0);
+    applyFeedUpdate((current) => ({
+      notifications: current.notifications.map((row) => (row.readAt ? row : { ...row, readAt })),
+      unread: 0,
+    }));
     try {
       await apiFetch('/v1/notifications/read-all', { method: 'POST' });
-      await refresh();
+      await queryClient.invalidateQueries({ queryKey: qk.notifications });
+      toast.success('Notifications marked as read', {
+        description: `Cleared ${count} unread notification${count === 1 ? '' : 's'}.`,
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not mark all notifications as read');
-      await refresh(true);
+      toast.error('Could not mark all notifications as read', {
+        description:
+          cause instanceof Error ? cause.message : 'Could not mark all notifications as read',
+      });
+      await queryClient.invalidateQueries({ queryKey: qk.notifications });
     } finally {
       setBusy(null);
     }

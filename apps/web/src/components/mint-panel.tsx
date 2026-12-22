@@ -1,29 +1,22 @@
 'use client';
 
+import { isChainKey, nativeCurrencyFor } from '@mintiny/chains';
+import { formatErrorMessage } from '@/lib/errors';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
+import { formatTokenAmount } from '@/lib/prices';
+import { useMe } from '@/lib/queries';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuArrowRight } from 'react-icons/lu';
-import { encodeFunctionData, erc20Abi, formatUnits, type Hex } from 'viem';
+import { toast } from 'sonner';
+import { encodeFunctionData, erc20Abi, type Hex } from 'viem';
 import { useAccount, usePublicClient, useSendTransaction, useSwitchChain } from 'wagmi';
 import { ConnectWalletButton } from './connect-wallet';
 import { InfoTip } from './info-tip';
+import { PriceValue } from './price-value';
 import { Loader, Note, WarningHint } from './ui';
-
-interface WalletSummary {
-  id: string;
-  address: string;
-  label?: string;
-  custody: 'generated' | 'imported' | 'external';
-  chainScope: string[];
-}
-
-interface MeResponse {
-  user: { id: string };
-  wallets: WalletSummary[];
-  session?: { address: string };
-}
 
 interface MintQuote {
   quoteId: string;
@@ -83,16 +76,16 @@ export function MintPanel({
   collectionChain: string;
   stages: StageView[];
 }) {
-  const vaultWallet = (wallet: WalletSummary) =>
-    (wallet.custody === 'generated' || wallet.custody === 'imported') &&
-    (wallet.chainScope.length === 0 || wallet.chainScope.includes(collectionChain));
-
   const { address: connectedAddress, isConnected } = useAccount();
   const { sendTransactionAsync } = useSendTransaction();
   const { switchChainAsync } = useSwitchChain();
   const publicClient = usePublicClient({ chainId: chainIds[collectionChain] });
+  const router = useRouter();
 
-  const [me, setMe] = useState<MeResponse | null>(null);
+  const { data: me = null, isPending: meLoading } = useMe();
+  const nativeCurrency = isChainKey(collectionChain)
+    ? nativeCurrencyFor(collectionChain)
+    : undefined;
   const [stageId, setStageId] = useState(stages[0]?.id ?? '');
   const [walletId, setWalletId] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -100,24 +93,37 @@ export function MintPanel({
   const [quote, setQuote] = useState<MintQuote | null>(null);
   const [execution, setExecution] = useState<MintExecution | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const pollErrorShownRef = useRef<string | null>(null);
+  const announcedStatusRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    void apiFetch<MeResponse>('/v1/auth/me')
-      .then((response) => {
-        setMe(response);
-        const eligible = response.wallets.filter(
-          (wallet) =>
-            vaultWallet(wallet) ||
-            (wallet.custody === 'external' &&
-              wallet.address.toLowerCase() === response.session?.address?.toLowerCase() &&
-              isConnected &&
-              connectedAddress?.toLowerCase() === response.session?.address?.toLowerCase()),
+  const eligibleWallets = useMemo(
+    () =>
+      me?.wallets.filter((wallet) => {
+        if (
+          (wallet.custody === 'generated' || wallet.custody === 'imported') &&
+          ((wallet.chainScope ?? []).length === 0 ||
+            (wallet.chainScope ?? []).includes(collectionChain))
+        ) {
+          return true;
+        }
+        return (
+          wallet.custody === 'external' &&
+          wallet.address.toLowerCase() === me.session?.address?.toLowerCase() &&
+          isConnected &&
+          connectedAddress?.toLowerCase() === me.session?.address?.toLowerCase()
         );
-        setWalletId(eligible[0]?.id ?? '');
-      })
-      .catch(() => setMe(null));
-  }, [collectionChain, connectedAddress, isConnected]);
+      }) ?? [],
+    [me, collectionChain, isConnected, connectedAddress],
+  );
+
+  // Keep the signing wallet valid as the connected wallet or vault list
+  // changes, including right after sign-in refreshes the shared account query.
+  useEffect(() => {
+    setWalletId((current) => {
+      if (current && eligibleWallets.some((wallet) => wallet.id === current)) return current;
+      return eligibleWallets[0]?.id ?? '';
+    });
+  }, [eligibleWallets]);
 
   useEffect(() => {
     if (!execution || ['confirmed', 'reverted', 'failed'].includes(execution.status)) return;
@@ -125,10 +131,16 @@ export function MintPanel({
     const timer = window.setInterval(async () => {
       try {
         const refreshed = await apiFetch<MintExecution>(`/v1/mints/${execution.executionId}`);
+        pollErrorShownRef.current = null;
         if (active) setExecution(refreshed);
       } catch (cause) {
-        if (active)
-          setError(cause instanceof Error ? cause.message : 'Could not refresh the receipt');
+        if (!active) return;
+        if (pollErrorShownRef.current !== execution.executionId) {
+          pollErrorShownRef.current = execution.executionId;
+          toast.error('Could not refresh receipt', {
+            description: formatErrorMessage(cause, 'Could not refresh the receipt'),
+          });
+        }
       }
     }, 2000);
     return () => {
@@ -137,22 +149,54 @@ export function MintPanel({
     };
   }, [execution?.executionId, execution?.status]);
 
+  // Announce each meaningful execution phase once, including updates that
+  // arrive from the receipt poller.
+  useEffect(() => {
+    if (!execution) return;
+    const key = `${execution.executionId}:${execution.status}`;
+    if (announcedStatusRef.current === key) return;
+    const receiptPath = `/app/mint/${encodeURIComponent(execution.executionId)}`;
+    const action = {
+      label: 'Open receipt',
+      onClick: () => router.push(receiptPath),
+    };
+
+    if (execution.status === 'sent') {
+      announcedStatusRef.current = key;
+      toast.success('Mint submitted', {
+        description: execution.txHash
+          ? `Tx ${shortAddress(execution.txHash)} on ${execution.chain}.`
+          : `Submitted on ${execution.chain}.`,
+        action,
+        duration: 8000,
+      });
+    } else if (execution.status === 'confirmed') {
+      announcedStatusRef.current = key;
+      toast.success('Mint confirmed', {
+        description: execution.txHash
+          ? `Confirmed on ${execution.chain} · ${shortAddress(execution.txHash)}.`
+          : `Confirmed on ${execution.chain}.`,
+        action,
+        duration: 8000,
+      });
+    } else if (execution.status === 'reverted' || execution.status === 'failed') {
+      announcedStatusRef.current = key;
+      toast.error(execution.status === 'reverted' ? 'Mint reverted' : 'Mint failed', {
+        description:
+          execution.errorMessage ??
+          `The transaction ${execution.status} on ${execution.chain}.`,
+        action,
+        duration: 8000,
+      });
+    }
+  }, [execution, router]);
+
   const selectedStage = stages.find((stage) => stage.id === stageId);
-  const eligibleWallets =
-    me?.wallets.filter(
-      (wallet) =>
-        vaultWallet(wallet) ||
-        (wallet.custody === 'external' &&
-          wallet.address.toLowerCase() === me.session?.address?.toLowerCase() &&
-          isConnected &&
-          connectedAddress?.toLowerCase() === me.session?.address?.toLowerCase()),
-    ) ?? [];
   const selectedWallet = eligibleWallets.find((wallet) => wallet.id === walletId);
 
   async function createQuote() {
     if (!selectedStage || !walletId) return;
     setBusy(true);
-    setError(null);
     setQuote(null);
     setExecution(null);
     try {
@@ -168,7 +212,9 @@ export function MintPanel({
       });
       setQuote(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not get a quote');
+      toast.error('Could not get a quote', {
+        description: formatErrorMessage(cause, 'Could not get a quote'),
+      });
     } finally {
       setBusy(false);
     }
@@ -177,7 +223,6 @@ export function MintPanel({
   async function executeMint() {
     if (!quote) return;
     setBusy(true);
-    setError(null);
     try {
       const wallet = eligibleWallets.find((item) => item.id === walletId);
       if (wallet?.custody === 'external') {
@@ -226,10 +271,29 @@ export function MintPanel({
         setExecution(result);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not complete the mint');
+      toast.error('Could not complete the mint', {
+        description: formatErrorMessage(cause, 'Could not complete the mint'),
+      });
     } finally {
       setBusy(false);
     }
+  }
+
+  if (meLoading) {
+    return (
+      <div>
+        <div className="panel-heading">
+          <h2 className="panel-heading-title">Mint now</h2>
+          <span className="panel-heading-meta">Loading</span>
+        </div>
+        <div className="grid gap-2" aria-busy="true">
+          <span className="skeleton skeleton-title w-2/3" />
+          <span className="skeleton skeleton-block" />
+          <span className="skeleton skeleton-line w-1/2" />
+        </div>
+        <p className="field-hint mt-3">Checking your session and vault wallets…</p>
+      </div>
+    );
   }
 
   if (!me) {
@@ -377,38 +441,68 @@ export function MintPanel({
                 <div className="flex justify-between gap-3">
                   <dt className="text-[var(--text-muted)]">Mint value</dt>
                   <dd className="tabular m-0 font-mono font-semibold">
-                    {formatWei(quote.totalPriceWei, quote.currency.decimals, quote.currency.symbol)}
+                    <PriceValue
+                      wei={quote.totalPriceWei}
+                      decimals={quote.currency.decimals}
+                      symbol={quote.currency.symbol}
+                      label={formatTokenAmount(
+                        quote.totalPriceWei,
+                        quote.currency.decimals,
+                        quote.currency.symbol,
+                      )}
+                      detail={`Mint price for ${quote.quantity} × ${quote.stage.label}.`}
+                    />
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-[var(--text-muted)]">Est. gas</dt>
                   <dd className="tabular m-0 font-mono font-semibold">
-                    {formatWei(
-                      quote.estimatedGasWei,
-                      quote.currency.decimals,
-                      quote.currency.symbol,
-                    )}
+                    <PriceValue
+                      wei={quote.estimatedGasWei}
+                      decimals={nativeCurrency?.decimals ?? quote.currency.decimals}
+                      symbol={nativeCurrency?.symbol ?? quote.currency.symbol}
+                      label={formatTokenAmount(
+                        quote.estimatedGasWei,
+                        nativeCurrency?.decimals ?? quote.currency.decimals,
+                        nativeCurrency?.symbol ?? quote.currency.symbol,
+                      )}
+                      detail={`Estimated network fee for ${quote.estimatedGasUnits} gas units.`}
+                    />
                   </dd>
                 </div>
-                <div className="mt-1 flex justify-between gap-3 border-t-2 border-dashed border-[var(--border-soft)] pt-2 font-semibold">
-                  <dt>Total estimate</dt>
-                  <dd className="tabular m-0 font-mono font-bold">
-                    {formatWei(
-                      quote.estimatedTotalWei,
-                      quote.currency.decimals,
-                      quote.currency.symbol,
-                    )}
-                  </dd>
-                </div>
+                {isTokenCurrency(quote.currency) ? null : (
+                  <div className="mt-1 flex justify-between gap-3 border-t-2 border-dashed border-[var(--border-soft)] pt-2 font-semibold">
+                    <dt>Total estimate</dt>
+                    <dd className="tabular m-0 font-mono font-bold">
+                      <PriceValue
+                        wei={quote.estimatedTotalWei}
+                        decimals={quote.currency.decimals}
+                        symbol={quote.currency.symbol}
+                        label={formatTokenAmount(
+                          quote.estimatedTotalWei,
+                          quote.currency.decimals,
+                          quote.currency.symbol,
+                        )}
+                        detail="Mint value plus the estimated gas fee."
+                      />
+                    </dd>
+                  </div>
+                )}
               </dl>
               {quote.prepared.approvalRequired && quote.prepared.approval ? (
                 <Note tone="warning" className="mt-3 text-[11px]">
                   This mint needs an ERC-20 approval for{' '}
-                  {formatWei(
-                    quote.prepared.approval.amount,
-                    quote.currency.decimals,
-                    quote.currency.symbol,
-                  )}{' '}
+                  <PriceValue
+                    wei={quote.prepared.approval.amount}
+                    decimals={quote.currency.decimals}
+                    symbol={quote.currency.symbol}
+                    label={formatTokenAmount(
+                      quote.prepared.approval.amount,
+                      quote.currency.decimals,
+                      quote.currency.symbol,
+                    )}
+                    detail="Token allowance required before the mint can be sent."
+                  />{' '}
                   before you can mint.
                 </Note>
               ) : null}
@@ -455,11 +549,6 @@ export function MintPanel({
       )}
 
       {execution ? <ReceiptSummary execution={execution} /> : null}
-      {error ? (
-        <Note tone="danger" role="alert" className="mt-3">
-          {error}
-        </Note>
-      ) : null}
     </div>
   );
 }
@@ -509,16 +598,17 @@ function ReceiptSummary({ execution }: { execution: MintExecution }) {
   );
 }
 
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
 function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-function formatWei(value: string, decimals: number, symbol: string): string {
-  try {
-    const amount = formatUnits(BigInt(value), decimals);
-    const trimmed = amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount;
-    return `${trimmed || '0'} ${symbol}`;
-  } catch {
-    return `${value} wei`;
-  }
+/**
+ * True when a stage is priced in an ERC-20 token rather than the chain's
+ * native currency. The quote total adds the mint price to the native gas
+ * estimate, so it is only meaningful when both legs are the native currency.
+ */
+function isTokenCurrency(currency: { address?: string }): boolean {
+  return Boolean(currency.address && currency.address.toLowerCase() !== ZERO_ADDRESS);
 }

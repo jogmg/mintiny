@@ -14,6 +14,8 @@ import { RedisModule } from './redis/redis.module';
 import { MintsModule } from './mints/mints.module';
 import { JobsModule } from './jobs/jobs.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PricesModule } from './prices/prices.module';
+import { GasModule } from './gas/gas.module';
 import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
@@ -52,6 +54,8 @@ import { WalletsModule } from './wallets/wallets.module';
     JobsModule,
     NotificationsModule,
     WalletsModule,
+    PricesModule,
+    GasModule,
   ],
 })
 export class AppModule {}

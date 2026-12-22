@@ -87,13 +87,25 @@ export function refreshUnreadNotificationCount(): Promise<number | null> {
       return unreadCount;
     } catch {
       return unreadCount;
-    } finally {
-      inFlight = null;
     }
   })();
 
   inFlight = request;
+  void request.finally(() => {
+    if (inFlight === request) inFlight = null;
+  });
   return request;
+}
+
+/**
+ * Drop the unread badge on sign-out or account switch. Bumping the version
+ * makes any in-flight response for the previous account settle without
+ * overwriting the cleared state.
+ */
+export function resetUnreadNotificationCount(): void {
+  inFlight = null;
+  version += 1;
+  applyCount(null);
 }
 
 /** Shared unread count used by the header badge in both desktop and mobile nav. */

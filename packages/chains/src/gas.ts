@@ -1,6 +1,8 @@
 import { decodeErrorResult, type PublicClient } from 'viem';
 
-export type GasPreset = 'low' | 'standard' | 'fast';
+export type GasPreset = 'low' | 'standard' | 'fast' | 'aggressive';
+
+export const GAS_PRESETS: readonly GasPreset[] = ['low', 'standard', 'fast', 'aggressive'];
 
 export interface MintTransaction {
   account: `0x${string}`;
@@ -12,6 +14,7 @@ export interface MintTransaction {
 export type MintSimulationCode =
   | 'SIMULATION_REVERTED'
   | 'INSUFFICIENT_FUNDS'
+  | 'RATE_LIMITED'
   | 'RPC_TIMEOUT'
   | 'STAGE_NOT_OPEN'
   | 'STAGE_CLOSED'
@@ -48,6 +51,21 @@ export interface MintGasEstimate {
 export interface MintFeeEstimateOptions {
   preset?: GasPreset;
   feeCeilingWei?: bigint;
+}
+
+export interface GasFeeEstimate {
+  preset: GasPreset;
+  mode: 'eip1559' | 'legacy';
+  maxFeePerGas?: bigint;
+  maxPriorityFeePerGas?: bigint;
+  gasPrice?: bigint;
+  /** All-in fee per unit of gas used to price a mint at this preset. */
+  feePerGas: bigint;
+}
+
+export interface GasPresetClient {
+  estimateFeesPerGas: PublicClient['estimateFeesPerGas'];
+  getGasPrice: PublicClient['getGasPrice'];
 }
 
 export interface MintGasOptions extends MintFeeEstimateOptions {
@@ -99,16 +117,14 @@ export async function estimateMintGas(
   });
 
   const preset = options.preset ?? 'standard';
-  const fees = await client.estimateFeesPerGas().catch(async () => ({
-    gasPrice: await client.getGasPrice(),
-    maxFeePerGas: undefined,
-    maxPriorityFeePerGas: undefined,
-  }));
+  const fees = await readBaseFees(client);
 
   if (fees.maxFeePerGas !== undefined && fees.maxPriorityFeePerGas !== undefined) {
-    const multiplier = presetMultiplier(preset);
-    const maxFeePerGas = scaleFee(fees.maxFeePerGas, multiplier);
-    const maxPriorityFeePerGas = scaleFee(fees.maxPriorityFeePerGas, multiplier);
+    const { maxFeePerGas, maxPriorityFeePerGas } = scaleEip1559Fees(
+      fees.maxFeePerGas,
+      fees.maxPriorityFeePerGas,
+      preset,
+    );
 
     if (options.feeCeilingWei !== undefined && maxFeePerGas > options.feeCeilingWei) {
       throw new MintFeeCeilingExceededError(maxFeePerGas, options.feeCeilingWei);
@@ -138,6 +154,76 @@ export async function estimateMintGas(
     gasLimit,
     gasPrice,
     estimatedCostWei: gasPrice * gasLimit,
+  };
+}
+
+/**
+ * Read the network fee for every preset without a transaction. The UI uses
+ * these to label gas choices in gwei and to explain how each choice scales the
+ * network estimate.
+ */
+export async function estimateGasFeePresets(
+  client: GasPresetClient,
+  options: Pick<MintFeeEstimateOptions, 'feeCeilingWei'> = {},
+): Promise<GasFeeEstimate[]> {
+  const fees = await readBaseFees(client);
+
+  return GAS_PRESETS.map((preset) => {
+    if (fees.maxFeePerGas !== undefined && fees.maxPriorityFeePerGas !== undefined) {
+      const { maxFeePerGas, maxPriorityFeePerGas } = scaleEip1559Fees(
+        fees.maxFeePerGas,
+        fees.maxPriorityFeePerGas,
+        preset,
+      );
+      if (options.feeCeilingWei !== undefined && maxFeePerGas > options.feeCeilingWei) {
+        throw new MintFeeCeilingExceededError(maxFeePerGas, options.feeCeilingWei);
+      }
+      return {
+        preset,
+        mode: 'eip1559' as const,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
+        feePerGas: maxFeePerGas,
+      };
+    }
+
+    const baseGasPrice = fees.gasPrice ?? 0n;
+    const gasPrice = scaleFee(baseGasPrice, presetMultiplier(preset));
+    if (options.feeCeilingWei !== undefined && gasPrice > options.feeCeilingWei) {
+      throw new MintFeeCeilingExceededError(gasPrice, options.feeCeilingWei);
+    }
+    return {
+      preset,
+      mode: 'legacy' as const,
+      gasPrice,
+      feePerGas: gasPrice,
+    };
+  });
+}
+
+async function readBaseFees(
+  client: Pick<GasPresetClient, 'estimateFeesPerGas' | 'getGasPrice'>,
+): Promise<{
+  maxFeePerGas?: bigint;
+  maxPriorityFeePerGas?: bigint;
+  gasPrice?: bigint;
+}> {
+  return client.estimateFeesPerGas().catch(async () => ({
+    gasPrice: await client.getGasPrice(),
+    maxFeePerGas: undefined,
+    maxPriorityFeePerGas: undefined,
+  }));
+}
+
+function scaleEip1559Fees(
+  baseMaxFeePerGas: bigint,
+  baseMaxPriorityFeePerGas: bigint,
+  preset: GasPreset,
+): { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } {
+  const multiplier = presetMultiplier(preset);
+  return {
+    maxFeePerGas: scaleFee(baseMaxFeePerGas, multiplier),
+    maxPriorityFeePerGas: scaleFee(baseMaxPriorityFeePerGas, multiplier),
   };
 }
 
@@ -218,6 +304,16 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
     };
   }
 
+  if (isRateLimitError(combined)) {
+    return {
+      ok: false,
+      code: 'RATE_LIMITED',
+      message:
+        'The public RPC is rate-limiting requests right now. Wait a moment and try again. No transaction was sent.',
+      retryable: true,
+    };
+  }
+
   if (/insufficient funds|not enough funds|exceeds the balance/i.test(combined)) {
     return {
       ok: false,
@@ -252,6 +348,7 @@ export function classifyMintSimulationError(error: unknown): MintSimulationFailu
 export type MintBroadcastCode =
   | 'INSUFFICIENT_FUNDS'
   | 'NONCE_CONFLICT'
+  | 'RATE_LIMITED'
   | 'RPC_TIMEOUT'
   | 'SIMULATION_REVERTED'
   | 'CONFLICT';
@@ -313,6 +410,12 @@ export function errorReason(error: unknown): string {
  * RPC timeout) is lost. Returns `undefined` for anything unrecognised so the
  * caller can fall back to a generic message that still includes `errorReason`.
  */
+function isRateLimitError(text: string): boolean {
+  return /\b429\b|too many requests|rate.?limit|compute units per second|exceeded.*capacity/i.test(
+    text,
+  );
+}
+
 export function classifyBroadcastError(error: unknown): MintBroadcastFailure | undefined {
   const { names, text } = errorFacts(error);
   const reason = errorReason(error);
@@ -369,6 +472,16 @@ export function classifyBroadcastError(error: unknown): MintBroadcastFailure | u
       code: 'CONFLICT',
       message:
         'Network fees changed before the mint was broadcast. Retry to rebuild the transaction with current fees.',
+      retryable: true,
+      reason,
+    };
+  }
+
+  if (isRateLimitError(text)) {
+    return {
+      code: 'RATE_LIMITED',
+      message:
+        'The public RPC is rate-limiting requests right now. Wait a moment and try again. No transaction was sent.',
       retryable: true,
       reason,
     };
@@ -439,6 +552,7 @@ function decodeKnownRevertName(error: unknown): string | undefined {
 function presetMultiplier(preset: GasPreset): bigint {
   if (preset === 'low') return 80n;
   if (preset === 'fast') return 125n;
+  if (preset === 'aggressive') return 150n;
   return 100n;
 }
 

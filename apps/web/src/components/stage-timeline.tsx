@@ -1,38 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useAccount, useSignMessage } from 'wagmi';
 import { formatUnits } from 'viem';
+import { toast } from 'sonner';
+import { formatErrorMessage } from '@/lib/errors';
 import { apiFetch } from '@/lib/api';
-import {
-  isSessionActiveForWallet,
-  normalizeWallet,
-  WalletRequestEpoch,
-  type WalletRequestToken,
-} from '@/lib/opensea-session';
+import { isSessionActiveForWallet, normalizeWallet } from '@/lib/opensea-session';
 import type { StageStatus, StageView } from '@/lib/collections';
+import { isPositiveWei } from '@/lib/prices';
+import {
+  qk,
+  useEligibility,
+  useMe,
+  useOpenSeaSession,
+  type EligibilityResult,
+  type OpenSeaSessionStatus,
+} from '@/lib/queries';
 import { Countdown } from './countdown';
 import { InfoTip } from './info-tip';
+import { PriceValue } from './price-value';
 import { Note, WarningHint } from './ui';
-
-interface EligibilityResult {
-  wallet: `0x${string}`;
-  stageId: string;
-  stage: string;
-  result: 'eligible' | 'ineligible' | 'unknown' | 'entitlement_required';
-  priceWei: string;
-  maxMintable?: number;
-  reason: string;
-  confidence: 'on-chain' | 'authenticated' | 'inferred';
-  publicFallback: boolean;
-  checkedAt: string;
-}
-
-interface EligibilityResponse {
-  dropId: string;
-  wallets: number;
-  results: EligibilityResult[];
-}
 
 interface OpenSeaChallenge {
   nonce: string;
@@ -51,17 +40,8 @@ interface OpenSeaChallenge {
   };
 }
 
-interface OpenSeaSessionStatus {
-  verified: boolean;
-  address: string;
-  scopes?: string[];
-  verifiedAt?: string;
-  expiresAt?: string;
-  error?: { code: string; message: string };
-}
-
 function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'Something went wrong. Please try again.';
+  return formatErrorMessage(cause, 'Something went wrong. Please try again.');
 }
 
 /**
@@ -70,133 +50,102 @@ function errorMessage(cause: unknown): string {
  * OpenSea when needed, then checks every stage.
  */
 export function StageTimeline({ dropId, stages }: { dropId: string; stages: StageView[] }) {
-  const [data, setData] = useState<EligibilityResponse | null>(null);
-  const [session, setSession] = useState<OpenSeaSessionStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
 
+  const queryClient = useQueryClient();
   const { address } = useAccount();
   const { signMessageAsync, isPending: signing } = useSignMessage();
 
-  // Every wallet gets a fresh epoch. A response from a previous wallet (or an
-  // older request for the same wallet) is stale and is dropped on arrival.
-  const epoch = useRef(new WalletRequestEpoch());
   const activeWallet = normalizeWallet(address);
-
-  const load = useCallback(
-    async (wallet: string): Promise<void> => {
-      const token = epoch.current.begin(wallet);
-      setLoading(true);
-      setError(null);
-
-      try {
-        // Status and eligibility are requested for the same wallet, so a
-        // previously verified wallet restores its own label while an
-        // unverified one can be verified from the check button.
-        const [statusResult, eligibilityResult] = await Promise.allSettled([
-          apiFetch<OpenSeaSessionStatus>(
-            `/v1/opensea/session?address=${encodeURIComponent(wallet)}`,
-          ),
-          apiFetch<EligibilityResponse>(`/v1/drops/${dropId}/eligibility`, {
-            method: 'POST',
-            body: JSON.stringify({ wallets: [wallet] }),
-          }),
-        ]);
-
-        if (!epoch.current.isCurrent(token, wallet)) return;
-
-        setSession(statusResult.status === 'fulfilled' ? statusResult.value : null);
-
-        if (eligibilityResult.status === 'fulfilled') {
-          setData(eligibilityResult.value);
-        } else {
-          setData(null);
-          setError(errorMessage(eligibilityResult.reason));
-        }
-      } finally {
-        if (epoch.current.isCurrent(token, wallet)) setLoading(false);
-      }
-    },
-    [dropId],
-  );
-
+  const walletRef = useRef(activeWallet);
   useEffect(() => {
-    // Clear the rendered state before any request resolves so the previous
-    // wallet's verified label, results, and errors can never linger.
-    setData(null);
-    setSession(null);
-    setError(null);
-    setLoading(false);
+    walletRef.current = activeWallet;
     setVerifying(false);
+  }, [activeWallet]);
 
-    if (!activeWallet) {
-      epoch.current.begin(null);
-      return;
-    }
+  const { data: me = null } = useMe();
+  const signedIn = Boolean(me);
+  // Both OpenSea reads need the Mintiny session. Keeping them disabled while
+  // signed out avoids 401 noise; signing in enables them and refetches.
+  const sessionQuery = useOpenSeaSession(activeWallet, signedIn);
+  const eligibilityQuery = useEligibility(dropId, activeWallet, signedIn);
 
-    void load(activeWallet);
-  }, [activeWallet, load]);
+  const session = sessionQuery.data ?? null;
+  const data = eligibilityQuery.data ?? null;
+  const loading = eligibilityQuery.isFetching || sessionQuery.isFetching;
+  const error = eligibilityQuery.error ? errorMessage(eligibilityQuery.error) : null;
+
+  const verifiedForActiveWallet = isSessionActiveForWallet(session, activeWallet);
+  // Wallet-scoped keys normally guarantee this, but keep the guard so another
+  // wallet's rows can never render under the connected wallet.
+  const results = (data?.results ?? []).filter(
+    (item) => normalizeWallet(item.wallet) === activeWallet,
+  );
+  const resultsByStage = new Map(results.map((item) => [item.stageId, item]));
 
   async function checkEligibility() {
-    if (!activeWallet) {
-      setError('Connect the wallet you use for this drop, then check eligibility.');
+    const wallet = activeWallet;
+    if (!wallet) {
+      toast.error('Connect a wallet', {
+        description: 'Connect the wallet you use for this drop, then check eligibility.',
+      });
       return;
     }
-
-    setError(null);
 
     // A verified wallet goes straight to the eligibility check. Otherwise the
     // same button first verifies the wallet with OpenSea, then checks.
     if (!verifiedForActiveWallet) {
-      const token: WalletRequestToken = epoch.current.begin(activeWallet);
       setVerifying(true);
-
       try {
         const challenge = await apiFetch<OpenSeaChallenge>('/v1/opensea/session/challenge', {
           method: 'POST',
-          body: JSON.stringify({ address: activeWallet }),
+          body: JSON.stringify({ address: wallet }),
         });
-        if (!epoch.current.isCurrent(token, activeWallet)) return;
+        if (walletRef.current !== wallet) return;
 
-        if (normalizeWallet(challenge.message.address) !== activeWallet) {
+        if (normalizeWallet(challenge.message.address) !== wallet) {
           throw new Error(
             `Switch your connected wallet to ${shortAddress(challenge.message.address)}, then check eligibility again.`,
           );
         }
 
         const signature = await signMessageAsync({ message: challenge.text });
-        if (!epoch.current.isCurrent(token, activeWallet)) return;
+        if (walletRef.current !== wallet) return;
 
         const status = await apiFetch<OpenSeaSessionStatus>('/v1/opensea/session/verify', {
           method: 'POST',
           body: JSON.stringify({
-            address: activeWallet,
+            address: wallet,
             message: challenge.message,
             signature,
           }),
         });
-        if (!epoch.current.isCurrent(token, activeWallet)) return;
+        if (walletRef.current !== wallet) return;
 
-        setSession(status);
+        queryClient.setQueryData(qk.openSeaSession(wallet), status);
       } catch (cause) {
-        if (epoch.current.isCurrent(token, activeWallet)) setError(errorMessage(cause));
+        if (walletRef.current === wallet) {
+          toast.error('Could not verify wallet with OpenSea', {
+            description: errorMessage(cause),
+          });
+        }
         return;
       } finally {
-        if (epoch.current.isCurrent(token, activeWallet)) setVerifying(false);
+        if (walletRef.current === wallet) setVerifying(false);
       }
     }
 
-    await load(activeWallet);
+    // Recheck every stage against the newly verified session (or the existing
+    // one) so the badges update in place.
+    const result = await eligibilityQuery.refetch();
+    if (result.isError && walletRef.current === wallet) {
+      toast.error('Could not check eligibility', {
+        description: errorMessage(result.error),
+      });
+    }
   }
 
   const busy = loading || verifying || signing;
-  const verifiedForActiveWallet = isSessionActiveForWallet(session, activeWallet);
-  // Never render another wallet's rows, even if a response slipped through.
-  const results = (data?.results ?? []).filter(
-    (item) => normalizeWallet(item.wallet) === activeWallet,
-  );
-  const resultsByStage = new Map(results.map((item) => [item.stageId, item]));
   const buttonLabel = signing
     ? 'Confirm in wallet…'
     : verifying
@@ -310,7 +259,19 @@ function StageRow({
       </div>
 
       <div className="stage-row-price">
-        <p className="tabular m-0 text-sm font-bold">{formatPrice(stage)}</p>
+        <p className="tabular m-0 text-sm font-bold">
+          {isPositiveWei(stage.priceWei) ? (
+            <PriceValue
+              wei={stage.priceWei}
+              decimals={stage.currency.decimals ?? 18}
+              symbol={stage.currency.symbol}
+              label={formatPrice(stage)}
+              detail={`Mint price for ${stage.label}.`}
+            />
+          ) : (
+            formatPrice(stage)
+          )}
+        </p>
         {stage.maxPerWallet ? (
           <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--text-muted)] uppercase">
             Max {stage.maxPerWallet} per wallet

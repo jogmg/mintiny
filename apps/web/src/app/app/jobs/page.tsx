@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/app-header';
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Countdown } from '@/components/countdown';
@@ -21,9 +22,11 @@ import {
   type JobStatus,
   type JobView,
 } from '@/lib/jobs';
+import { qk, useJobs } from '@/lib/queries';
 import { useRealtimeEvents } from '@/lib/use-realtime';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 type JobFilter = 'all' | 'active';
 
@@ -72,25 +75,11 @@ function sortJobs(rows: JobView[]): JobView[] {
 }
 
 export default function JobsPage() {
-  const [jobs, setJobs] = useState<JobView[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState<JobFilter>('all');
   const [outcome, setOutcome] = useState<JobOutcome>('any');
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const jobsRef = useRef<JobView[] | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
-
-  const refresh = useCallback(async () => {
-    try {
-      const rows = await apiFetch<JobView[]>('/v1/jobs');
-      setJobs(rows);
-      setError(null);
-      setUpdatedAt(Date.now());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load scheduled mints');
-    }
-  }, []);
 
   // Coalesce refreshes triggered by frames for jobs that are not in the list
   // yet (for example a job created from another tab or the bots).
@@ -98,20 +87,9 @@ export default function JobsPage() {
     if (refreshTimer.current !== undefined) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = undefined;
-      void refresh();
+      void queryClient.invalidateQueries({ queryKey: qk.jobs });
     }, 800);
-  }, [refresh]);
-
-  useEffect(() => {
-    void refresh();
-    // Worker-side expiry cannot push frames, so keep a slow polling fallback.
-    const timer = window.setInterval(() => void refresh(), 15_000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  useEffect(() => {
-    jobsRef.current = jobs;
-  }, [jobs]);
+  }, [queryClient]);
 
   useEffect(
     () => () => {
@@ -120,26 +98,45 @@ export default function JobsPage() {
     [],
   );
 
-  const { status: realtimeStatus } = useRealtimeEvents((event) => {
-    if (event.type === 'notification') {
-      void refreshUnreadNotificationCount();
-      return;
-    }
-    if (event.type !== 'job.updated') return;
-    const update = parseJobUpdate(event.job);
-    if (!update) return;
+  const { status: realtimeStatus } = useRealtimeEvents(
+    (event) => {
+      if (event.type === 'notification') {
+        void refreshUnreadNotificationCount();
+        return;
+      }
+      if (event.type !== 'job.updated') return;
+      const update = parseJobUpdate(event.job);
+      if (!update) return;
 
-    setUpdatedAt(Date.now());
-    setJobs((current) => {
-      if (!current) return current;
-      const index = current.findIndex((job) => job.id === update.id);
-      if (index === -1) return current;
-      const next = current.slice();
-      next[index] = mergeJobUpdate(next[index], update);
-      return next;
-    });
-    if (!jobsRef.current?.some((job) => job.id === update.id)) scheduleRefresh();
-  });
+      const rows = queryClient.getQueryData<JobView[]>(qk.jobs);
+      if (rows?.some((job) => job.id === update.id)) {
+        queryClient.setQueryData<JobView[]>(qk.jobs, (current) => {
+          if (!current) return current;
+          const index = current.findIndex((job) => job.id === update.id);
+          if (index === -1) return current;
+          const next = current.slice();
+          next[index] = mergeJobUpdate(next[index], update);
+          return next;
+        });
+      } else {
+        scheduleRefresh();
+      }
+    },
+    {
+      onReconnect: () => {
+        void queryClient.invalidateQueries({ queryKey: qk.jobs });
+      },
+    },
+  );
+
+  const jobsQuery = useJobs(realtimeStatus);
+  const jobs = jobsQuery.data ?? null;
+  const error = jobsQuery.error
+    ? jobsQuery.error instanceof Error
+      ? jobsQuery.error.message
+      : 'Could not load scheduled mints'
+    : null;
+  const updatedAt = jobsQuery.dataUpdatedAt || null;
 
   const counts = useMemo(() => {
     const rows = jobs ?? [];
@@ -166,20 +163,27 @@ export default function JobsPage() {
   const outcomeLabel = OUTCOME_FILTERS.find((option) => option.value === outcome)?.label ?? 'All';
 
   async function cancelJob(jobId: string) {
+    const job = jobs?.find((row) => row.id === jobId);
     setBusy(jobId);
-    setError(null);
-    setJobs(
+    queryClient.setQueryData<JobView[]>(
+      qk.jobs,
       (current) =>
-        current?.map((job) =>
-          job.id === jobId ? { ...job, status: 'cancelled' as const } : job,
+        current?.map((row) =>
+          row.id === jobId ? { ...row, status: 'cancelled' as const } : row,
         ) ?? current,
     );
     try {
       await apiFetch(`/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
-      await refresh();
+      await queryClient.invalidateQueries({ queryKey: qk.jobs });
+      toast.success('Mint cancelled', {
+        description: job ? targetLabel(job.target) : undefined,
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not cancel this scheduled mint');
-      await refresh();
+      await queryClient.invalidateQueries({ queryKey: qk.jobs });
+      toast.error('Could not cancel mint', {
+        description:
+          cause instanceof Error ? cause.message : 'Could not cancel this scheduled mint',
+      });
     } finally {
       setBusy(null);
     }

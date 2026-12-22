@@ -21,6 +21,11 @@ export interface RealtimeResume {
 
 export interface RealtimeOptions {
   resume?: RealtimeResume;
+  /**
+   * Called when the socket opens again after a previous connection, so pages
+   * can refetch anything missed while the connection was down.
+   */
+  onReconnect?: () => void;
 }
 
 const MAX_RETRY_MS = 30_000;
@@ -43,6 +48,8 @@ export function useRealtimeEvents(
   handler.current = onEvent;
   const resume = useRef(options.resume);
   resume.current = options.resume;
+  const reconnectHandler = useRef(options.onReconnect);
+  reconnectHandler.current = options.onReconnect;
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [lastEventAt, setLastEventAt] = useState<number | null>(null);
 
@@ -53,6 +60,7 @@ export function useRealtimeEvents(
     let closed = false;
     let retries = 0;
     let authRetry = false;
+    let hasConnected = false;
 
     function schedule(): void {
       if (closed) return;
@@ -79,6 +87,8 @@ export function useRealtimeEvents(
         retries = 0;
         authRetry = false;
         setStatus('live');
+        if (hasConnected) reconnectHandler.current?.();
+        hasConnected = true;
         const target = resume.current;
         if (!target) return;
         try {

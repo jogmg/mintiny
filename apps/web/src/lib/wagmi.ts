@@ -1,5 +1,5 @@
-import { createConfig, http, injected } from 'wagmi';
-import { CHAINS } from '@mintiny/chains';
+import { createConfig, fallback, http, injected } from 'wagmi';
+import { CHAINS, resolveRpcUrls, type ChainKey } from '@mintiny/chains';
 
 const chains = [
   CHAINS.ethereum,
@@ -16,23 +16,33 @@ const chains = [
   CHAINS.arc,
 ] as const;
 
+function transportFor(key: ChainKey) {
+  const urls = resolveRpcUrls(key);
+  return urls.length > 1
+    ? fallback(
+        urls.map((url) => http(url)),
+        { retryCount: 1, retryDelay: 200 },
+      )
+    : http(urls[0]);
+}
+
 export const wagmiConfig = createConfig({
   chains,
   connectors: [injected()],
   ssr: true,
   transports: {
-    [CHAINS.ethereum.id]: http(),
-    [CHAINS.base.id]: http(),
-    [CHAINS.polygon.id]: http(),
-    [CHAINS.arbitrum.id]: http(),
-    [CHAINS.optimism.id]: http(),
-    [CHAINS.zora.id]: http(),
-    [CHAINS.bsc.id]: http(),
-    [CHAINS.avalanche.id]: http(),
-    [CHAINS.bera.id]: http(),
-    [CHAINS.ink.id]: http(),
-    [CHAINS.robinhood.id]: http(),
-    [CHAINS.arc.id]: http(),
+    [CHAINS.ethereum.id]: transportFor('ethereum'),
+    [CHAINS.base.id]: transportFor('base'),
+    [CHAINS.polygon.id]: transportFor('polygon'),
+    [CHAINS.arbitrum.id]: transportFor('arbitrum'),
+    [CHAINS.optimism.id]: transportFor('optimism'),
+    [CHAINS.zora.id]: transportFor('zora'),
+    [CHAINS.bsc.id]: transportFor('bsc'),
+    [CHAINS.avalanche.id]: transportFor('avalanche'),
+    [CHAINS.bera.id]: transportFor('bera'),
+    [CHAINS.ink.id]: transportFor('ink'),
+    [CHAINS.robinhood.id]: transportFor('robinhood'),
+    [CHAINS.arc.id]: transportFor('arc'),
   },
 });
 

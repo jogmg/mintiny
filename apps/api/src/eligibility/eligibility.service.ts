@@ -380,7 +380,7 @@ export class EligibilityService {
         priceWei: stage.priceWei,
         ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
         reason: publicFallback
-          ? 'Wallet is not in the allowlist; the public stage may still be available'
+          ? 'Wallet is not in the allowlist'
           : 'Wallet is not in the allowlist and no public fallback stage is available',
         confidence: 'on-chain',
         publicFallback,
@@ -465,7 +465,7 @@ export class EligibilityService {
       priceWei: stage.priceWei,
       ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
       reason: publicFallback
-        ? `${resolution.reason}; the public stage may still be available`
+        ? resolution.reason
         : `${resolution.reason}; no public fallback stage is available`,
       confidence: 'inferred',
       publicFallback,
@@ -533,10 +533,7 @@ export class EligibilityService {
           : stage.maxPerWallet !== undefined
             ? { maxMintable: stage.maxPerWallet }
             : {}),
-        reason:
-          publicFallback && !resolution.eligible
-            ? `${resolution.reason}; the public stage may still be available`
-            : resolution.reason,
+        reason: resolution.reason,
         confidence: 'authenticated',
         publicFallback,
         checkedAt,
@@ -555,9 +552,7 @@ export class EligibilityService {
         ...(stage.maxPerWallet !== undefined ? { maxMintable: stage.maxPerWallet } : {}),
         reason: entitlementRequired
           ? 'This OpenSea account is not entitled to read drop eligibility'
-          : publicFallback
-            ? `${message}; the public stage may still be available`
-            : message,
+          : message,
         confidence: 'authenticated',
         publicFallback,
         checkedAt,

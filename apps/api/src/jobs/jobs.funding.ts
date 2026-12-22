@@ -132,8 +132,7 @@ export function summarizeFunding(wallets: WalletFundingView[], gasKnown: boolean
 /** Map the scheduler's preset names onto the gas estimator's presets. */
 export function toChainGasPreset(
   preset: 'calm' | 'standard' | 'fast' | 'aggressive',
-): 'low' | 'standard' | 'fast' {
+): 'low' | 'standard' | 'fast' | 'aggressive' {
   if (preset === 'calm') return 'low';
-  if (preset === 'aggressive') return 'fast';
   return preset;
 }

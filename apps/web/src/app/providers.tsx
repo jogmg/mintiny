@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { WagmiProvider } from 'wagmi';
 import { ConnectWalletProvider } from '@/components/connect-wallet';
 import { SessionKeepalive } from '@/components/session-keepalive';
+import { Toaster } from '@/components/toaster';
 import { wagmiConfig } from '@/lib/wagmi';
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -26,6 +27,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ConnectWalletProvider>
           <SessionKeepalive />
           {children}
+          <Toaster />
         </ConnectWalletProvider>
       </QueryClientProvider>
     </WagmiProvider>

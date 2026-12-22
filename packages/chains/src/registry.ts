@@ -5,35 +5,75 @@ export const CHAINS = {
     id: 1,
     name: 'Ethereum',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://eth-mainnet.public.blastapi.io'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://ethereum-rpc.publicnode.com',
+          'https://cloudflare-eth.com',
+          'https://eth.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Etherscan', url: 'https://etherscan.io' } },
   }),
   base: defineChain({
     id: 8453,
     name: 'Base',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://mainnet.base.org'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://mainnet.base.org',
+          'https://base-rpc.publicnode.com',
+          'https://base.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Basescan', url: 'https://basescan.org' } },
   }),
   polygon: defineChain({
     id: 137,
     name: 'Polygon',
     nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
-    rpcUrls: { default: { http: ['https://polygon-rpc.com'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://polygon-bor-rpc.publicnode.com',
+          'https://polygon.drpc.org',
+          'https://1rpc.io/matic',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Polygonscan', url: 'https://polygonscan.com' } },
   }),
   arbitrum: defineChain({
     id: 42161,
     name: 'Arbitrum One',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://arb1.arbitrum.io/rpc'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://arb1.arbitrum.io/rpc',
+          'https://arbitrum-one-rpc.publicnode.com',
+          'https://arbitrum.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Arbiscan', url: 'https://arbiscan.io' } },
   }),
   optimism: defineChain({
     id: 10,
     name: 'OP Mainnet',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://mainnet.optimism.io'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://mainnet.optimism.io',
+          'https://optimism-rpc.publicnode.com',
+          'https://optimism.drpc.org',
+        ],
+      },
+    },
     blockExplorers: {
       default: { name: 'Optimism Explorer', url: 'https://optimistic.etherscan.io' },
     },
@@ -42,42 +82,82 @@ export const CHAINS = {
     id: 7777777,
     name: 'Zora',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://rpc.zora.energy'] } },
+    rpcUrls: {
+      default: {
+        http: ['https://rpc.zora.energy', 'https://zora.drpc.org'],
+      },
+    },
     blockExplorers: { default: { name: 'Zora Explorer', url: 'https://explorer.zora.energy' } },
   }),
   bsc: defineChain({
     id: 56,
     name: 'BNB Smart Chain',
     nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 },
-    rpcUrls: { default: { http: ['https://bsc-dataseed.binance.org'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://1rpc.io/bnb',
+          'https://bsc-rpc.publicnode.com',
+          'https://bsc.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'BscScan', url: 'https://bscscan.com' } },
   }),
   avalanche: defineChain({
     id: 43114,
     name: 'Avalanche C-Chain',
     nativeCurrency: { name: 'Avalanche', symbol: 'AVAX', decimals: 18 },
-    rpcUrls: { default: { http: ['https://api.avax.network/ext/bc/C/rpc'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://api.avax.network/ext/bc/C/rpc',
+          'https://avalanche-c-chain-rpc.publicnode.com',
+          'https://avalanche.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Snowtrace', url: 'https://snowtrace.io' } },
   }),
   bera: defineChain({
     id: 80094,
     name: 'Berachain',
     nativeCurrency: { name: 'BERA', symbol: 'BERA', decimals: 18 },
-    rpcUrls: { default: { http: ['https://rpc.berachain.com'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://rpc.berachain.com',
+          'https://berachain-rpc.publicnode.com',
+          'https://berachain.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Berascan', url: 'https://berascan.com' } },
   }),
   ink: defineChain({
     id: 57073,
     name: 'Ink',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://rpc-gel.inkonchain.com'] } },
+    rpcUrls: {
+      default: {
+        http: [
+          'https://rpc-gel.inkonchain.com',
+          'https://ink-rpc.publicnode.com',
+          'https://ink.drpc.org',
+        ],
+      },
+    },
     blockExplorers: { default: { name: 'Ink Explorer', url: 'https://explorer.inkonchain.com' } },
   }),
   robinhood: defineChain({
     id: 4663,
     name: 'Robinhood Chain',
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: ['https://rpc.mainnet.chain.robinhood.com'] } },
+    rpcUrls: {
+      default: {
+        http: ['https://rpc.mainnet.chain.robinhood.com', 'https://robinhood.drpc.org'],
+      },
+    },
     blockExplorers: {
       default: { name: 'Robinhood Chain Blockscout', url: 'https://robinhoodchain.blockscout.com' },
     },
@@ -88,7 +168,7 @@ export const CHAINS = {
     nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
     rpcUrls: {
       default: {
-        http: ['https://rpc.mainnet.arc.io'],
+        http: ['https://rpc.mainnet.arc.io', 'https://arc.drpc.org'],
         webSocket: ['wss://rpc.mainnet.arc.io'],
       },
     },
@@ -117,6 +197,7 @@ export interface ChainDefinition {
   chain: Chain;
   rpcEnvKey: RpcEnvKey;
   defaultRpcUrl: string;
+  defaultRpcUrls: string[];
   explorerUrl: string;
 }
 
@@ -126,6 +207,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.ethereum,
     rpcEnvKey: 'RPC_ETHEREUM',
     defaultRpcUrl: CHAINS.ethereum.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.ethereum.rpcUrls.default.http],
     explorerUrl: 'https://etherscan.io',
   },
   base: {
@@ -133,6 +215,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.base,
     rpcEnvKey: 'RPC_BASE',
     defaultRpcUrl: CHAINS.base.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.base.rpcUrls.default.http],
     explorerUrl: 'https://basescan.org',
   },
   polygon: {
@@ -140,6 +223,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.polygon,
     rpcEnvKey: 'RPC_POLYGON',
     defaultRpcUrl: CHAINS.polygon.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.polygon.rpcUrls.default.http],
     explorerUrl: 'https://polygonscan.com',
   },
   arbitrum: {
@@ -147,6 +231,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.arbitrum,
     rpcEnvKey: 'RPC_ARBITRUM',
     defaultRpcUrl: CHAINS.arbitrum.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.arbitrum.rpcUrls.default.http],
     explorerUrl: 'https://arbiscan.io',
   },
   optimism: {
@@ -154,6 +239,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.optimism,
     rpcEnvKey: 'RPC_OPTIMISM',
     defaultRpcUrl: CHAINS.optimism.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.optimism.rpcUrls.default.http],
     explorerUrl: 'https://optimistic.etherscan.io',
   },
   zora: {
@@ -161,6 +247,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.zora,
     rpcEnvKey: 'RPC_ZORA',
     defaultRpcUrl: CHAINS.zora.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.zora.rpcUrls.default.http],
     explorerUrl: 'https://explorer.zora.energy',
   },
   bsc: {
@@ -168,6 +255,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.bsc,
     rpcEnvKey: 'RPC_BSC',
     defaultRpcUrl: CHAINS.bsc.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.bsc.rpcUrls.default.http],
     explorerUrl: 'https://bscscan.com',
   },
   avalanche: {
@@ -175,6 +263,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.avalanche,
     rpcEnvKey: 'RPC_AVALANCHE',
     defaultRpcUrl: CHAINS.avalanche.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.avalanche.rpcUrls.default.http],
     explorerUrl: 'https://snowtrace.io',
   },
   bera: {
@@ -182,6 +271,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.bera,
     rpcEnvKey: 'RPC_BERA',
     defaultRpcUrl: CHAINS.bera.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.bera.rpcUrls.default.http],
     explorerUrl: 'https://berascan.com',
   },
   ink: {
@@ -189,6 +279,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.ink,
     rpcEnvKey: 'RPC_INK',
     defaultRpcUrl: CHAINS.ink.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.ink.rpcUrls.default.http],
     explorerUrl: 'https://explorer.inkonchain.com',
   },
   robinhood: {
@@ -196,6 +287,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.robinhood,
     rpcEnvKey: 'RPC_ROBINHOOD',
     defaultRpcUrl: CHAINS.robinhood.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.robinhood.rpcUrls.default.http],
     explorerUrl: 'https://robinhoodchain.blockscout.com',
   },
   arc: {
@@ -203,6 +295,7 @@ export const CHAIN_REGISTRY: Record<ChainKey, ChainDefinition> = {
     chain: CHAINS.arc,
     rpcEnvKey: 'RPC_ARC',
     defaultRpcUrl: CHAINS.arc.rpcUrls.default.http[0] ?? '',
+    defaultRpcUrls: [...CHAINS.arc.rpcUrls.default.http],
     explorerUrl: 'https://explorer.arc.io',
   },
 };
@@ -221,13 +314,23 @@ export function listChains(): ChainDefinition[] {
   return CHAIN_KEYS.map((key) => CHAIN_REGISTRY[key]);
 }
 
+export function resolveRpcUrls(
+  key: ChainKey,
+  env: Partial<Record<RpcEnvKey, string | undefined>> = {},
+): string[] {
+  const definition = CHAIN_REGISTRY[key];
+  const override = env[definition.rpcEnvKey];
+  if (override && override.length > 0) return [override];
+  return definition.defaultRpcUrls.length > 0
+    ? [...definition.defaultRpcUrls]
+    : [definition.defaultRpcUrl];
+}
+
 export function resolveRpcUrl(
   key: ChainKey,
   env: Partial<Record<RpcEnvKey, string | undefined>> = {},
 ): string {
-  const definition = CHAIN_REGISTRY[key];
-  const override = env[definition.rpcEnvKey];
-  return override && override.length > 0 ? override : definition.defaultRpcUrl;
+  return resolveRpcUrls(key, env)[0] ?? CHAIN_REGISTRY[key].defaultRpcUrl;
 }
 
 export function explorerTxUrl(key: ChainKey, txHash: string): string {

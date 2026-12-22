@@ -14,8 +14,10 @@ import { SiOpensea } from 'react-icons/si';
 import { LuArrowLeft, LuGlobe } from 'react-icons/lu';
 import { AppHeader } from '@/components/app-header';
 import type { CollectionResponse } from '@/lib/collections';
+import { formatCompactAmount } from '@/lib/prices';
 import { getDropForRef, ServerApiError } from '@/lib/server-collections';
 import { MintActions } from '@/components/mint-actions';
+import { PriceValue } from '@/components/price-value';
 import { StageTimeline } from '@/components/stage-timeline';
 import { AppShell, EmptyState, Note, StatStrip, Window } from '@/components/ui';
 import { notFound } from 'next/navigation';
@@ -113,14 +115,12 @@ export default async function DropPage({ params }: PageProps) {
     ? `https://opensea.io/collection/${encodeURIComponent(collection.slug)}`
     : `https://opensea.io/assets/${openseaChainSlug(collection.chain)}/${collection.contract}`;
   const floor = collection.floorPrice;
-  const floorLabel = floor ? `${floor.amount} ${floor.symbol}` : undefined;
-  const floorTitle = floor
-    ? `${floorLabel} · ${
-        floor.confidence === 'verified'
-          ? 'Lowest active listing on OpenSea'
-          : 'Floor reported by OpenSea'
-      }`
-    : 'Floor unavailable';
+  const floorLabel = floor ? formatCompactAmount(floor.amount, floor.symbol) : undefined;
+  const floorDetail = floor
+    ? floor.confidence === 'verified'
+      ? 'Lowest active listing on OpenSea.'
+      : 'Floor reported by OpenSea.'
+    : undefined;
 
   return (
     <main className="min-h-screen">
@@ -254,8 +254,16 @@ export default async function DropPage({ params }: PageProps) {
                   { label: 'Stages', value: String(drop.stages.length) },
                   {
                     label: 'Floor',
-                    value: floorLabel ?? '—',
-                    title: floorTitle,
+                    value: floor ? (
+                      <PriceValue
+                        symbol={floor.symbol}
+                        amount={floor.amount}
+                        label={floorLabel}
+                        detail={floorDetail}
+                      />
+                    ) : (
+                      '—'
+                    ),
                   },
                 ]}
               />

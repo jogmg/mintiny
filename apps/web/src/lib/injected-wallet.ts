@@ -2,14 +2,15 @@
 
 import { useCallback, useState } from 'react';
 import { ConnectorAlreadyConnectedError, useConnect, useDisconnect } from 'wagmi';
+import { formatErrorMessage } from './errors';
 import { wagmiConfig } from './wagmi';
 
 function errorMessage(cause: unknown): string {
-  if (!(cause instanceof Error)) return 'Something went wrong while connecting your wallet.';
-  if (/provider not found/i.test(cause.message)) {
+  const message = formatErrorMessage(cause, 'Something went wrong while connecting your wallet.');
+  if (/provider not found/i.test(message)) {
     return 'No browser wallet found. Install MetaMask, Rabby, or another browser wallet, then try again.';
   }
-  return cause.message;
+  return message;
 }
 
 /**

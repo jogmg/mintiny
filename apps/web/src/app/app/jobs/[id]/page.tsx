@@ -1,14 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { isChainKey, nativeCurrencyFor } from '@mintiny/chains';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { LuArrowLeft } from 'react-icons/lu';
 import { AppHeader } from '@/components/app-header';
 import { LiveStatusBadge } from '@/components/live-status';
 import { Countdown } from '@/components/countdown';
+import { PriceValue } from '@/components/price-value';
 import { AppShell, EmptyState, Note, Window } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
+import { formatTokenAmount, isValidWei } from '@/lib/prices';
 import { refreshUnreadNotificationCount } from '@/lib/notifications';
 import {
   formatWhen,
@@ -33,36 +37,25 @@ import {
   type JobView,
   type WalletFundingStatus,
 } from '@/lib/jobs';
+import { qk, useJob } from '@/lib/queries';
 import { useRealtimeEvents } from '@/lib/use-realtime';
+import { toast } from 'sonner';
 
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const [job, setJob] = useState<JobView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState<'cancel' | 'retry' | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const lastSeq = useRef(0);
   const refreshTimer = useRef<number | undefined>(undefined);
-
-  const refresh = useCallback(async () => {
-    try {
-      const result = await apiFetch<JobView>(`/v1/jobs/${encodeURIComponent(params.id)}`);
-      setJob(result);
-      setError(null);
-      setUpdatedAt(Date.now());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load this scheduled mint');
-    }
-  }, [params.id]);
 
   const scheduleRefresh = useCallback(() => {
     if (refreshTimer.current !== undefined) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = undefined;
-      void refresh();
+      void queryClient.invalidateQueries({ queryKey: qk.job(params.id) });
     }, 400);
-  }, [refresh]);
+  }, [params.id, queryClient]);
 
   useEffect(() => {
     if (refreshTimer.current !== undefined) {
@@ -70,23 +63,7 @@ export default function JobDetailPage() {
       refreshTimer.current = undefined;
     }
     lastSeq.current = 0;
-    setJob(null);
-    setError(null);
-    setUpdatedAt(null);
   }, [params.id]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const status = job?.status;
-  useEffect(() => {
-    if (!status || isTerminalJob(status)) return;
-    // The socket carries status frames; polling fills in timeline events and
-    // covers worker-side changes that cannot push.
-    const timer = window.setInterval(() => void refresh(), 5_000);
-    return () => window.clearInterval(timer);
-  }, [status, refresh]);
 
   useEffect(
     () => () => {
@@ -95,18 +72,19 @@ export default function JobDetailPage() {
     [],
   );
 
-  useEffect(() => {
-    lastSeq.current = Math.max(lastSeq.current, maxEventSeq(job));
-  }, [job]);
+  const applyReplayedEvents = useCallback(
+    (raw: unknown) => {
+      if (!Array.isArray(raw)) return;
+      const incoming = raw.filter(isJobEvent);
+      if (incoming.length === 0) return;
 
-  const applyReplayedEvents = useCallback((raw: unknown) => {
-    if (!Array.isArray(raw)) return;
-    const incoming = raw.filter(isJobEvent);
-    if (incoming.length === 0) return;
-
-    lastSeq.current = Math.max(lastSeq.current, ...incoming.map((event) => event.seq));
-    setJob((current) => (current ? mergeJobEvents(current, incoming) : current));
-  }, []);
+      lastSeq.current = Math.max(lastSeq.current, ...incoming.map((event) => event.seq));
+      queryClient.setQueryData<JobView>(qk.job(params.id), (current) =>
+        current && current.id === params.id ? mergeJobEvents(current, incoming) : current,
+      );
+    },
+    [params.id, queryClient],
+  );
 
   const { status: realtimeStatus } = useRealtimeEvents(
     (event) => {
@@ -119,42 +97,68 @@ export default function JobDetailPage() {
         // Frames are per-user, so a retry or another tab can deliver updates
         // for a different job. Ignore those instead of merging them here.
         if (!update || update.id !== params.id) return;
-        setJob((current) =>
+        queryClient.setQueryData<JobView>(qk.job(params.id), (current) =>
           current && current.id === update.id ? mergeJobUpdate(current, update) : current,
         );
-        setUpdatedAt(Date.now());
         // Pull the persisted event so the timeline keeps pace with the badge.
         scheduleRefresh();
         return;
       }
       if (event.type === 'job.events') applyReplayedEvents(event.events);
     },
-    { resume: { jobId: params.id, lastEventId: () => lastSeq.current } },
+    {
+      resume: { jobId: params.id, lastEventId: () => lastSeq.current },
+      onReconnect: () => {
+        void queryClient.invalidateQueries({ queryKey: qk.job(params.id) });
+      },
+    },
   );
+
+  const jobQuery = useJob(params.id, realtimeStatus);
+  const job = jobQuery.data ?? null;
+  const error = jobQuery.error
+    ? jobQuery.error instanceof Error
+      ? jobQuery.error.message
+      : 'Could not load this scheduled mint'
+    : null;
+  const updatedAt = jobQuery.dataUpdatedAt || null;
+
+  useEffect(() => {
+    lastSeq.current = Math.max(lastSeq.current, maxEventSeq(job));
+  }, [job]);
 
   async function act(action: 'cancel' | 'retry') {
     if (!job) return;
     setBusy(action);
-    setError(null);
     try {
       const result = await apiFetch<JobView>(`/v1/jobs/${encodeURIComponent(job.id)}/${action}`, {
         method: 'POST',
       });
       if (action === 'retry') {
+        toast.success('Mint retried', {
+          description: `Started a new attempt for ${targetLabel(job.target)}.`,
+        });
         // Retry creates a new job; follow it so the user lands on the attempt.
         router.push(`/app/jobs/${encodeURIComponent(result.id)}`);
         return;
       }
-      setJob((current) => (current ? { ...current, ...result } : result));
-      await refresh();
+      queryClient.setQueryData<JobView>(qk.job(job.id), (current) =>
+        current ? { ...current, ...result } : result,
+      );
+      await queryClient.invalidateQueries({ queryKey: qk.job(job.id) });
+      toast.success('Mint cancelled', {
+        description: targetLabel(job.target),
+      });
     } catch (cause) {
-      setError(
+      const message =
         cause instanceof Error
           ? cause.message
           : action === 'retry'
             ? 'Could not retry this mint'
-            : 'Could not cancel this mint',
-      );
+            : 'Could not cancel this mint';
+      toast.error(action === 'retry' ? 'Could not retry mint' : 'Could not cancel mint', {
+        description: message,
+      });
     } finally {
       setBusy(null);
     }
@@ -171,7 +175,7 @@ export default function JobDetailPage() {
       <AppShell>
         <div className="page-enter flex flex-wrap items-center justify-between gap-3">
           <Link className="back-link" href="/app/jobs">
-            <LuArrowLeft aria-hidden="true" /> All scheduled mints
+            <LuArrowLeft aria-hidden="true" /> All jobs
           </Link>
           <div className="flex flex-wrap items-center gap-3">
             <LiveStatusBadge status={realtimeStatus} />
@@ -274,7 +278,7 @@ export default function JobDetailPage() {
                   <Row label="Finished" value={formatWhen(job.finishedAt)} />
                   <Row label="Gas speed" value={gasPresetLabel(job.gasPreset)} />
                   <Row label="Attempts" value={String(job.attempts)} />
-                  <Row label="Price protection" value={protectionLabel(job)} />
+                  <Row label="Price protection" value={protectionValue(job)} />
                 </dl>
                 {job.errorMessage ? (
                   <Note tone="danger" className="mt-4">
@@ -380,7 +384,7 @@ function fundingBadgeClass(status: WalletFundingStatus): string {
   return 'badge-warning';
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
       <dt className="meta-label">{label}</dt>
@@ -432,17 +436,43 @@ function eventDetail(event: JobEventView): string | null {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-function protectionLabel(job: JobView): string {
-  if (job.protection.mode === 'max-unit') {
-    return `Max ${job.protection.maxPriceWei ?? '—'} wei per NFT`;
-  }
-  if (job.protection.mode === 'max-total') {
-    return `Max ${job.protection.maxTotalWei ?? '—'} wei total`;
+function protectionValue(job: JobView): ReactNode {
+  if (job.protection.mode === 'max-unit' || job.protection.mode === 'max-total') {
+    const perUnit = job.protection.mode === 'max-unit';
+    const raw = perUnit ? job.protection.maxPriceWei : job.protection.maxTotalWei;
+    const currency = jobNativeCurrency(job);
+    const suffix = perUnit ? 'per NFT' : 'total';
+
+    if (!raw) return `Max — wei ${suffix}`;
+    if (currency && isValidWei(raw)) {
+      const label = formatTokenAmount(raw, currency.decimals, currency.symbol);
+      return (
+        <PriceValue
+          wei={raw}
+          decimals={currency.decimals}
+          symbol={currency.symbol}
+          label={`Max ${label} ${suffix}`}
+          detail={
+            perUnit
+              ? 'Highest price per NFT this job will pay.'
+              : 'Highest total price this job will pay.'
+          }
+        />
+      );
+    }
+    return `Max ${raw} wei ${suffix}`;
   }
   if (job.protection.mode === 'auto') return 'Automatic';
   if (job.protection.mode === 'free') return 'Free mints only';
   if (job.protection.mode === 'off') return 'Off';
   return job.protection.mode;
+}
+
+function jobNativeCurrency(job: JobView): { symbol: string; decimals: number } | undefined {
+  const chain = job.target?.chain ?? job.funding?.chain;
+  if (chain && isChainKey(chain)) return nativeCurrencyFor(chain);
+  if (job.funding) return { symbol: job.funding.symbol, decimals: job.funding.decimals };
+  return undefined;
 }
 
 function gasPresetLabel(preset: string): string {

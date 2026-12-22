@@ -6,6 +6,7 @@ export {
   isChainKey,
   listChains,
   resolveRpcUrl,
+  resolveRpcUrls,
   explorerTxUrl,
   type ChainKey,
   type ChainDefinition,
@@ -15,13 +16,17 @@ export { createChainClient, createAllClients, type RpcConfig } from './client';
 export { formatNativeAmount, nativeCurrencyFor, readNativeBalance } from './balance';
 export { checkChainHealth, checkChains, type ChainHealth } from './health';
 export {
+  GAS_PRESETS,
   MintFeeCeilingExceededError,
   classifyBroadcastError,
   classifyMintSimulationError,
   errorReason,
+  estimateGasFeePresets,
   estimateMintGas,
   simulateMintTransaction,
+  type GasFeeEstimate,
   type GasPreset,
+  type GasPresetClient,
   type MintBroadcastCode,
   type MintBroadcastFailure,
   type MintFeeEstimateOptions,

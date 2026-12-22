@@ -4,6 +4,8 @@ import { LuArrowRight } from 'react-icons/lu';
 import { formatUnits } from 'viem';
 import type { CollectionResponse } from '@/lib/collections';
 import { getDropForRef } from '@/lib/server-collections';
+import { PriceValue } from '@/components/price-value';
+import { isPositiveWei } from '@/lib/prices';
 import { ShareCardActions } from '@/components/share-card-actions';
 import { EmptyState, StatStrip } from '@/components/ui';
 
@@ -81,6 +83,11 @@ export default async function PublicShareCard({ params }: PageProps) {
         ? 'Next stage'
         : 'Stage';
 
+  const stagePrice = liveStage
+    ? formatSharePrice(liveStage.priceWei, liveStage.currency.decimals, liveStage.currency.symbol)
+    : null;
+  const stagePriceHasUsd = liveStage ? isPositiveWei(liveStage.priceWei) : false;
+
   const fileSlug =
     data.collection.name
       .toLowerCase()
@@ -138,11 +145,18 @@ export default async function PublicShareCard({ params }: PageProps) {
                   { label: stageLabel, value: liveStage.label },
                   {
                     label: 'Price',
-                    value: formatSharePrice(
-                      liveStage.priceWei,
-                      liveStage.currency.decimals,
-                      liveStage.currency.symbol,
-                    ),
+                    value:
+                      stagePriceHasUsd && stagePrice ? (
+                        <PriceValue
+                          wei={liveStage.priceWei}
+                          decimals={liveStage.currency.decimals}
+                          symbol={liveStage.currency.symbol}
+                          label={stagePrice}
+                          detail="Mint price for this stage."
+                        />
+                      ) : (
+                        stagePrice
+                      ),
                   },
                   ...(liveStage.maxPerWallet
                     ? [{ label: 'Max per wallet', value: String(liveStage.maxPerWallet) }]

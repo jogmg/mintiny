@@ -1,13 +1,24 @@
 'use client';
 
+import { formatErrorMessage } from '@/lib/errors';
 import { apiFetch } from '@/lib/api';
 import { sealPrivateKey, type ImportIntent } from '@/lib/import-envelope';
 import { disconnectInjectedWallet } from '@/lib/injected-wallet';
+import { refreshUnreadNotificationCount, resetUnreadNotificationCount } from '@/lib/notifications';
+import {
+  clearAuthState,
+  refreshAuthState,
+  refreshMe,
+  useMe,
+  type WalletSummary,
+} from '@/lib/queries';
 import { resolveImportKey } from '@/lib/seed-phrase';
 import { CHAINS } from '@mintiny/chains';
-import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { LuX } from 'react-icons/lu';
 import { SiweMessage } from 'siwe';
+import { toast } from 'sonner';
 import { useAccount, useChainId, useDisconnect, useSignMessage } from 'wagmi';
 import { ChainScopeInput } from './chain-scope-input';
 import { ConfirmDialog } from './confirm-dialog';
@@ -20,28 +31,6 @@ interface NonceResponse {
   uri: string;
   issuedAt: string;
   statement: string;
-}
-
-interface WalletSummary {
-  id: string;
-  address: string;
-  label?: string;
-  custody?: string;
-  chainScope?: string[];
-  ephemeral?: boolean;
-  burnAfterMint?: boolean;
-  keyVersion?: number;
-  ephemeralExpiresAt?: string;
-  lastUsedAt?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-interface MeResponse {
-  user: { id: string; displayName?: string };
-  wallets: WalletSummary[];
-  identities: unknown[];
-  session?: { address: string };
 }
 
 type WalletTab = 'manage' | 'generate' | 'import';
@@ -61,7 +50,7 @@ function walletDisplayName(wallet: WalletSummary): string {
 }
 
 function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'Something went wrong';
+  return formatErrorMessage(cause, 'Something went wrong');
 }
 
 function isVaultWallet(wallet: WalletSummary): boolean {
@@ -108,12 +97,11 @@ export function WalletPanel({
   embedded?: boolean;
 } = {}) {
   const [mounted, setMounted] = useState(false);
-  const [me, setMe] = useState<MeResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const { data: me = null, isPending: loading } = useMe();
   const [signingIn, setSigningIn] = useState(false);
   const [tab, setTab] = useState<WalletTab>('manage');
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [createLabel, setCreateLabel] = useState('');
   const [createScope, setCreateScope] = useState<string[]>([]);
@@ -147,27 +135,9 @@ export function WalletPanel({
   const matchesSession = Boolean(me && sessionAddress && sessionAddress === connectedAddress);
   const vaultWallets = (me?.wallets ?? []).filter(isVaultWallet);
 
-  const loadMe = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const response = await apiFetch<MeResponse>('/v1/auth/me');
-      setMe(response);
-      setError(null);
-    } catch (cause) {
-      if (silent) {
-        setError(errorMessage(cause));
-      } else {
-        setMe(null);
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     setMounted(true);
-    void loadMe();
-  }, [loadMe]);
+  }, []);
 
   async function hardDisconnect() {
     await disconnectInjectedWallet(disconnectAsync);
@@ -177,7 +147,6 @@ export function WalletPanel({
     if (!address) return;
     setSigningIn(true);
     setError(null);
-    setNotice(null);
 
     try {
       const nonce = await apiFetch<NonceResponse>('/v1/auth/nonce', {
@@ -204,9 +173,14 @@ export function WalletPanel({
         body: JSON.stringify({ message: prepared, signature }),
       });
 
-      await loadMe();
+      resetUnreadNotificationCount();
+      await refreshAuthState(queryClient);
+      void refreshUnreadNotificationCount();
+      toast.success('Signed in', {
+        description: `Signed in as ${shortAddress(address)}.`,
+      });
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not sign in', { description: errorMessage(cause) });
     } finally {
       setSigningIn(false);
     }
@@ -214,7 +188,6 @@ export function WalletPanel({
 
   async function signOut() {
     setError(null);
-    setNotice(null);
     try {
       if (me) {
         await apiFetch('/v1/auth/logout', { method: 'POST' });
@@ -222,17 +195,18 @@ export function WalletPanel({
     } catch {
       // Clearing local state still signs this browser out.
     } finally {
-      setMe(null);
       setEditingId(null);
       setTab('manage');
+      resetUnreadNotificationCount();
+      clearAuthState(queryClient);
       await hardDisconnect();
     }
+    toast.success(me ? 'Signed out' : 'Disconnected');
   }
 
   async function generateVaultWallet() {
     setCreating(true);
     setError(null);
-    setNotice(null);
     try {
       const label = createLabel.trim();
       const response = await apiFetch<{ wallets: WalletSummary[] }>('/v1/wallets', {
@@ -248,15 +222,15 @@ export function WalletPanel({
       setCreateLabel('');
       setCreateScope([]);
       setCreateBurnAfterMint(false);
-      setNotice(
-        created
-          ? `Generated vault wallet ${shortAddress(created.address)}.`
+      toast.success('Vault wallet generated', {
+        description: created
+          ? `Generated ${shortAddress(created.address)}.`
           : 'Generated a new vault wallet.',
-      );
+      });
       setTab('manage');
-      await loadMe(true);
+      await refreshMe(queryClient);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not generate wallet', { description: errorMessage(cause) });
     } finally {
       setCreating(false);
     }
@@ -265,7 +239,6 @@ export function WalletPanel({
   async function importVaultWallet() {
     setImporting(true);
     setError(null);
-    setNotice(null);
     try {
       const privateKey = await resolveImportKey(importKey);
       if (!privateKey) {
@@ -296,11 +269,13 @@ export function WalletPanel({
       setImportScope([]);
       setImportBurnAfterMint(false);
       setImportDeleteImmediately(false);
-      setNotice('Imported the wallet into your vault.');
+      toast.success('Wallet imported', {
+        description: 'The wallet is now in your vault.',
+      });
       setTab('manage');
-      await loadMe(true);
+      await refreshMe(queryClient);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not import wallet', { description: errorMessage(cause) });
     } finally {
       setImporting(false);
     }
@@ -310,7 +285,6 @@ export function WalletPanel({
     if (!address) return;
     setExportingId(wallet.id);
     setError(null);
-    setNotice(null);
 
     try {
       const nonce = await apiFetch<NonceResponse>(
@@ -341,7 +315,7 @@ export function WalletPanel({
 
       window.location.assign(`/app/export/${encodeURIComponent(grant.token)}`);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not start export', { description: errorMessage(cause) });
       setExportingId(null);
     }
   }
@@ -349,16 +323,17 @@ export function WalletPanel({
   async function rotateVaultWallet(wallet: WalletSummary) {
     setRotatingId(wallet.id);
     setError(null);
-    setNotice(null);
 
     try {
       await apiFetch(`/v1/wallets/${encodeURIComponent(wallet.id)}/rotate`, {
         method: 'POST',
       });
-      setNotice(`Rotated the encryption key for ${shortAddress(wallet.address)}.`);
-      await loadMe(true);
+      toast.success('Encryption key rotated', {
+        description: `Rotated the encryption key for ${shortAddress(wallet.address)}.`,
+      });
+      await refreshMe(queryClient);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not rotate encryption key', { description: errorMessage(cause) });
     } finally {
       setRotatingId(null);
     }
@@ -370,13 +345,11 @@ export function WalletPanel({
     setEditScope([...(wallet.chainScope ?? [])]);
     setEditBurnAfterMint(Boolean(wallet.burnAfterMint));
     setError(null);
-    setNotice(null);
   }
 
   async function saveWalletEdit(wallet: WalletSummary) {
     setSavingEdit(true);
     setError(null);
-    setNotice(null);
 
     try {
       const label = editLabel.trim();
@@ -389,10 +362,12 @@ export function WalletPanel({
         }),
       });
       setEditingId(null);
-      setNotice(`Updated ${label || shortAddress(wallet.address)}.`);
-      await loadMe(true);
+      toast.success('Wallet updated', {
+        description: `Updated ${label || shortAddress(wallet.address)}.`,
+      });
+      await refreshMe(queryClient);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not update wallet', { description: errorMessage(cause) });
     } finally {
       setSavingEdit(false);
     }
@@ -403,15 +378,14 @@ export function WalletPanel({
 
     setDeletingId(wallet.id);
     setError(null);
-    setNotice(null);
 
     try {
       await apiFetch(`/v1/wallets/${encodeURIComponent(wallet.id)}`, { method: 'DELETE' });
       if (editingId === wallet.id) setEditingId(null);
-      setNotice(`Deleted ${name}.`);
-      await loadMe(true);
+      toast.success('Wallet deleted', { description: `Deleted ${name}.` });
+      await refreshMe(queryClient);
     } catch (cause) {
-      setError(errorMessage(cause));
+      toast.error('Could not delete wallet', { description: errorMessage(cause) });
     } finally {
       setDeletingId(null);
     }
@@ -419,7 +393,6 @@ export function WalletPanel({
 
   function requestConfirmation(action: PendingConfirmation) {
     setError(null);
-    setNotice(null);
     setConfirmation(action);
   }
 
@@ -575,11 +548,6 @@ export function WalletPanel({
         {error ? (
           <Note tone="danger" role="alert" className="mt-4">
             {error}
-          </Note>
-        ) : null}
-        {notice ? (
-          <Note tone="success" role="status" className="mt-4">
-            {notice}
           </Note>
         ) : null}
 

@@ -1,5 +1,5 @@
-import { createPublicClient, http, type PublicClient } from 'viem';
-import { CHAIN_REGISTRY, resolveRpcUrl, type ChainKey } from './registry';
+import { createPublicClient, fallback, http, type PublicClient } from 'viem';
+import { CHAIN_REGISTRY, resolveRpcUrls, type ChainKey } from './registry';
 
 export type RpcConfig = Partial<Record<string, string | undefined>>;
 
@@ -9,13 +9,21 @@ export function createChainClient(
   options: { timeoutMs?: number; retryCount?: number } = {},
 ): PublicClient {
   const definition = CHAIN_REGISTRY[key];
-  const url = resolveRpcUrl(key, env);
+  const urls = resolveRpcUrls(key, env);
+  const timeout = options.timeoutMs ?? 15_000;
+  const retryCount = options.retryCount ?? 1;
+
+  const transport =
+    urls.length > 1
+      ? fallback(
+          urls.map((url) => http(url, { timeout })),
+          { retryCount, retryDelay: 200 },
+        )
+      : http(urls[0] ?? definition.defaultRpcUrl, { timeout, retryCount });
+
   return createPublicClient({
     chain: definition.chain,
-    transport: http(url, {
-      timeout: options.timeoutMs ?? 15_000,
-      retryCount: options.retryCount ?? 1,
-    }),
+    transport,
   });
 }
 

@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/api';
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { InfoTip } from '@/components/info-tip';
 import { EmptyState, Note } from '@/components/ui';
+import { toast } from 'sonner';
 
 interface ExportResult {
   walletId: string;
@@ -91,6 +92,9 @@ export function ExportReveal() {
     setCopied(false);
     setError(null);
     setSeconds(0);
+    toast.success('Private key cleared', {
+      description: 'The key was removed from this page.',
+    });
   }, []);
 
   async function copyKey() {
@@ -98,12 +102,14 @@ export function ExportReveal() {
     try {
       await navigator.clipboard.writeText(result.privateKey);
       setCopied(true);
-      setError(null);
+      toast.success('Private key copied', {
+        description: 'The key is on your clipboard and clears from this page when the timer ends.',
+      });
     } catch {
       setCopied(false);
-      setError(
-        'Your browser could not copy the key automatically. Select the key above and copy it manually.',
-      );
+      toast.error('Could not copy private key', {
+        description: 'Select the key above and copy it manually.',
+      });
     }
   }
 

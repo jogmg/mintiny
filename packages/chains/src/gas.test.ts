@@ -5,6 +5,7 @@ import {
   classifyBroadcastError,
   classifyMintSimulationError,
   errorReason,
+  estimateGasFeePresets,
   estimateMintGas,
   simulateMintTransaction,
   type MintTransaction,
@@ -69,6 +70,18 @@ describe('mint simulation', () => {
     const result = classifyMintSimulationError(new Error('network timeout'));
     expect(result.code).toBe('RPC_TIMEOUT');
     expect(result.retryable).toBe(true);
+  });
+
+  it('classifies rate-limited RPC responses as retryable without leaking raw call dumps', () => {
+    const result = classifyMintSimulationError(
+      new Error(
+        'RPC Request failed. Status: 429 URL: https://rpc.example Details: Your app has exceeded its compute units per second capacity. Raw Call Arguments: everything',
+      ),
+    );
+    expect(result.code).toBe('RATE_LIMITED');
+    expect(result.retryable).toBe(true);
+    expect(result.message).toContain('rate-limiting');
+    expect(result.message).not.toContain('Raw Call Arguments');
   });
 
   it('replaces raw unknown-revert dumps with actionable guidance', () => {
@@ -185,6 +198,20 @@ describe('broadcast error classification', () => {
     });
   });
 
+  it('surfaces RPC rate limits cleanly during broadcast', () => {
+    const error = Object.assign(
+      new Error(
+        'RPC Request failed. Status: 429 URL: https://rpc.example Details: Your app has exceeded its compute units per second capacity.',
+      ),
+      { name: 'HttpRequestError' },
+    );
+
+    expect(classifyBroadcastError(error)).toMatchObject({
+      code: 'RATE_LIMITED',
+      retryable: true,
+    });
+  });
+
   it('returns undefined for errors it cannot name', () => {
     expect(classifyBroadcastError(new Error('kaboom'))).toBeUndefined();
   });
@@ -226,6 +253,47 @@ describe('mint gas estimation', () => {
 
     await expect(
       estimateMintGas(client, transaction, { feeCeilingWei: 10n }),
+    ).rejects.toBeInstanceOf(MintFeeCeilingExceededError);
+  });
+
+  it('prices aggressive higher than fast', async () => {
+    const client = mockClient();
+    const result = await estimateMintGas(client, transaction, { preset: 'aggressive' });
+
+    expect(result.maxFeePerGas).toBe(30n);
+    expect(result.maxPriorityFeePerGas).toBe(3n);
+    expect(result.estimatedCostWei).toBe(3_000_000n);
+  });
+});
+
+describe('gas fee presets', () => {
+  it('returns every preset scaled from the EIP-1559 network estimate', async () => {
+    const client = mockClient();
+    const presets = await estimateGasFeePresets(client);
+
+    expect(presets.map((item) => [item.preset, item.mode, item.feePerGas])).toEqual([
+      ['low', 'eip1559', 16n],
+      ['standard', 'eip1559', 20n],
+      ['fast', 'eip1559', 25n],
+      ['aggressive', 'eip1559', 30n],
+    ]);
+    expect(presets[3]?.maxPriorityFeePerGas).toBe(3n);
+  });
+
+  it('falls back to legacy gas price for every preset', async () => {
+    const client = mockClient({
+      estimateFeesPerGas: vi.fn().mockRejectedValue(new Error('unsupported')),
+    });
+    const presets = await estimateGasFeePresets(client);
+
+    expect(presets.every((item) => item.mode === 'legacy')).toBe(true);
+    expect(presets.map((item) => item.gasPrice)).toEqual([8n, 10n, 12n, 15n]);
+    expect(presets.map((item) => item.feePerGas)).toEqual([8n, 10n, 12n, 15n]);
+  });
+
+  it('enforces the configured fee ceiling', async () => {
+    await expect(
+      estimateGasFeePresets(mockClient(), { feeCeilingWei: 10n }),
     ).rejects.toBeInstanceOf(MintFeeCeilingExceededError);
   });
 });

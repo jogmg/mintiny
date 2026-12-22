@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAccount } from 'wagmi';
-import { LuOctagonAlert, LuX } from 'react-icons/lu';
+import { toast } from 'sonner';
 import { useInjectedWallet } from '@/lib/injected-wallet';
 
 const WalletPanel = dynamic(() => import('./wallet-panel').then((module) => module.WalletPanel), {
@@ -58,6 +58,15 @@ export function ConnectWalletProvider({ children }: { children: ReactNode }) {
     if (connected) setOpen(true);
   }, [clearConnectError, connect, connecting, isConnected]);
 
+  useEffect(() => {
+    if (!connectError) return;
+    toast.error('Could not connect wallet', {
+      id: 'wallet-connect-error',
+      description: connectError,
+    });
+    clearConnectError();
+  }, [connectError, clearConnectError]);
+
   // If the wallet disconnects (extension, Disconnect, or Sign out), hide the
   // dialog so it only ever shows connected wallet states. Only react to a
   // true -> false transition so the post-connect open is never clobbered while
@@ -72,23 +81,6 @@ export function ConnectWalletProvider({ children }: { children: ReactNode }) {
     <ConnectWalletContext.Provider value={{ isConnected, connecting, connectOrOpenWallet }}>
       {children}
       <ConnectWalletDialog open={open && isConnected} onClose={closeConnectWallet} />
-      {connectError ? (
-        <div className="connect-toast">
-          <div className="note note-danger" role="alert">
-            <LuOctagonAlert className="note-icon" aria-hidden="true" />
-            <span className="connect-toast-copy">{connectError}</span>
-            <button
-              type="button"
-              className="window-close"
-              aria-label="Dismiss connection error"
-              title="Dismiss connection error"
-              onClick={clearConnectError}
-            >
-              <LuX aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
     </ConnectWalletContext.Provider>
   );
 }

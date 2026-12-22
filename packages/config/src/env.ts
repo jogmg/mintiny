@@ -133,6 +133,18 @@ export const envSchema = z
     OTEL_EXPORTER_OTLP_ENDPOINT: optionalUrl,
     METRICS_ENABLED: boolWithDefault(true),
 
+    /** Base URL for the USD price source (CoinGecko-compatible simple price API). */
+    PRICE_API_URL: z.string().url().default('https://api.coingecko.com/api/v3'),
+    /** How long a fetched USD price set is served before a refresh is attempted. */
+    PRICE_CACHE_TTL_SEC: intWithDefault(60, 5, 3_600),
+    /** How long the last good USD price set is retained for fallback. */
+    PRICE_STALE_TTL_SEC: intWithDefault(86_400, 60),
+    PRICE_TIMEOUT_MS: intWithDefault(5_000, 500, 60_000),
+    /** How long a chain gas read is served before a refresh is attempted. */
+    GAS_CACHE_TTL_SEC: intWithDefault(15, 2, 600),
+    /** How long the last good chain gas estimate is retained for fallback. */
+    GAS_STALE_TTL_SEC: intWithDefault(300, 30),
+
     FEATURE_OPENSEA_ADAPTER: boolWithDefault(true),
     FEATURE_SCATTER_ADAPTER: boolWithDefault(true),
     FEATURE_MULTI_WALLET: boolWithDefault(true),

@@ -3,50 +3,48 @@
 import { ConnectWalletButton } from '@/components/connect-wallet';
 import { Countdown } from '@/components/countdown';
 import { InfoTip } from '@/components/info-tip';
+import { PriceValue } from '@/components/price-value';
 import { Loader, Note, WarningHint } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import type { StageView } from '@/lib/collections';
+import {
+  formatCompactAmount,
+  formatGweiAmount,
+  formatTokenAmount,
+  SCHEDULE_GAS_OPTIONS,
+  totalGasWei,
+  type ScheduleGasPreset,
+} from '@/lib/prices';
+import { useChainGas, useMe, type WalletSummary } from '@/lib/queries';
 import {
   formatWhen,
   fundingStatusClass,
   fundingStatusLabel,
   jobDeadline,
-  modeLabel,
   targetLabel,
   windowLabel,
   type JobFundingView,
   type JobMode,
   type JobView,
 } from '@/lib/jobs';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { formatUnits, parseUnits } from 'viem';
 
-interface WalletSummary {
-  id: string;
-  address: string;
-  label?: string;
-  custody: 'generated' | 'imported' | 'external';
-  chainScope: string[];
-}
-
-interface MeResponse {
-  user: { id: string };
-  wallets: WalletSummary[];
-  session?: { address: string };
-}
-
 type ProtectionMode = 'auto' | 'free' | 'off';
-type GasPreset = 'calm' | 'standard' | 'fast' | 'aggressive';
 type LoadStatus = 'loading' | 'ready' | 'signed-out';
 
+interface MintEstimate {
+  label: string;
+  wei: bigint;
+  decimals: number;
+  symbol: string;
+}
+
 const WATCH_WINDOWS = [60, 300, 600, 900, 1_800, 3_600];
-const GAS_PRESETS: { value: GasPreset; label: string }[] = [
-  { value: 'calm', label: 'Calm' },
-  { value: 'standard', label: 'Standard' },
-  { value: 'fast', label: 'Fast' },
-  { value: 'aggressive', label: 'Aggressive' },
-];
+/** Fallback gas limit when the stage is not open enough to simulate exactly. */
+const TYPICAL_MINT_GAS_UNITS = 150_000n;
 
 function isVaultWallet(wallet: WalletSummary): boolean {
   return wallet.custody === 'generated' || wallet.custody === 'imported';
@@ -54,7 +52,8 @@ function isVaultWallet(wallet: WalletSummary): boolean {
 
 function eligibleForChain(wallet: WalletSummary, chain: string): boolean {
   if (!isVaultWallet(wallet)) return false;
-  return wallet.chainScope.length === 0 || wallet.chainScope.includes(chain);
+  const scope = wallet.chainScope ?? [];
+  return scope.length === 0 || scope.includes(chain);
 }
 
 function toLocalInput(date: Date): string {
@@ -110,8 +109,10 @@ export function SchedulePanel({
   collectionChain: string;
   stages: StageView[];
 }) {
-  const [status, setStatus] = useState<LoadStatus>('loading');
-  const [me, setMe] = useState<MeResponse | null>(null);
+  const { data: me = null, isPending: meLoading } = useMe();
+  const { data: chainGas } = useChainGas(collectionChain);
+  const router = useRouter();
+  const status: LoadStatus = meLoading ? 'loading' : me ? 'ready' : 'signed-out';
   const [stageId, setStageId] = useState(stages[0]?.id ?? '');
   const [mode, setMode] = useState<JobMode>('open');
   // The datetime-local value depends on the viewer's timezone, so fill it in
@@ -122,36 +123,12 @@ export function SchedulePanel({
   const [quantity, setQuantity] = useState(1);
   const [protection, setProtection] = useState<ProtectionMode>('auto');
   const [maxPrice, setMaxPrice] = useState('');
-  const [gasPreset, setGasPreset] = useState<GasPreset>('standard');
+  const [gasPreset, setGasPreset] = useState<ScheduleGasPreset>('standard');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<JobView | null>(null);
   const [funding, setFunding] = useState<JobFundingView | null>(null);
   const [fundingState, setFundingState] = useState<'idle' | 'checking' | 'ready' | 'error'>('idle');
   const [requireFunded, setRequireFunded] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setStatus('loading');
-    void apiFetch<MeResponse>('/v1/auth/me')
-      .then((response) => {
-        if (!active) return;
-        setMe(response);
-        setStatus('ready');
-        const eligible = response.wallets.filter((wallet) =>
-          eligibleForChain(wallet, collectionChain),
-        );
-        setSelectedWalletIds(eligible[0] ? [eligible[0].id] : []);
-      })
-      .catch(() => {
-        if (!active) return;
-        setMe(null);
-        setStatus('signed-out');
-      });
-    return () => {
-      active = false;
-    };
-  }, [collectionChain]);
 
   const selectedStage = stages.find((stage) => stage.id === stageId) ?? stages[0];
 
@@ -159,7 +136,6 @@ export function SchedulePanel({
     const stage = stages.find((item) => item.id === stageId) ?? stages[0];
     setMode('open');
     setRunAt(defaultRunAt(stage));
-    setCreated(null);
     setError(null);
   }, [stageId, stages]);
 
@@ -168,22 +144,60 @@ export function SchedulePanel({
     [me, collectionChain],
   );
 
-  const estimate = useMemo(() => {
+  // Seed the default vault wallet and keep the selection valid when the
+  // shared account query refreshes (for example right after sign-in).
+  useEffect(() => {
+    setSelectedWalletIds((current) => {
+      const valid = current.filter((id) => eligibleWallets.some((wallet) => wallet.id === id));
+      if (valid.length > 0) return valid;
+      return eligibleWallets[0] ? [eligibleWallets[0].id] : [];
+    });
+  }, [eligibleWallets]);
+
+  const estimate = useMemo<MintEstimate | null>(() => {
     if (!selectedStage) return null;
     try {
       const total =
         BigInt(selectedStage.priceWei || '0') *
         BigInt(Math.max(1, quantity)) *
         BigInt(Math.max(1, selectedWalletIds.length));
-      if (total === 0n) return 'Free';
       const decimals = selectedStage.currency.decimals ?? 18;
-      const amount = formatUnits(total, decimals);
-      const trimmed = amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount;
-      return `${trimmed || '0'} ${selectedStage.currency.symbol}`;
+      const symbol = selectedStage.currency.symbol;
+      return {
+        wei: total,
+        decimals,
+        symbol,
+        label: total === 0n ? 'Free' : formatTokenAmount(total, decimals, symbol),
+      };
     } catch {
       return null;
     }
   }, [selectedStage, quantity, selectedWalletIds.length]);
+
+  const selectedGasOption = SCHEDULE_GAS_OPTIONS.find((option) => option.value === gasPreset);
+  const gasPresetLabel = selectedGasOption?.label ?? 'Standard';
+  const gasEstimateWei = funding?.gasKnown ? totalGasWei(funding.wallets) : undefined;
+  const selectedPresetFeeWei = (() => {
+    const feeWei = chainGas?.presets?.[selectedGasOption?.api ?? 'standard']?.feePerGasWei;
+    if (!feeWei) return undefined;
+    try {
+      return BigInt(feeWei);
+    } catch {
+      return undefined;
+    }
+  })();
+  // Prefer the exact funding-preview estimate; otherwise approximate from the
+  // live chain gas preset so the field still shows a native token cost before
+  // the stage is simulatable.
+  const fallbackGasWei =
+    selectedPresetFeeWei !== undefined
+      ? selectedPresetFeeWei *
+        TYPICAL_MINT_GAS_UNITS *
+        BigInt(Math.max(1, selectedWalletIds.length))
+      : undefined;
+  const displayedGasWei = gasEstimateWei ?? fallbackGasWei;
+  const displayedGasSymbol = funding?.symbol ?? chainGas?.symbol;
+  const displayedGasDecimals = funding?.decimals ?? chainGas?.decimals;
 
   // Ask the engine whether the selected wallets can pay before the job is
   // queued. The read is advisory, so a failed check never blocks scheduling.
@@ -243,7 +257,6 @@ export function SchedulePanel({
   ]);
 
   function toggleWallet(walletId: string) {
-    setCreated(null);
     setSelectedWalletIds((current) => {
       if (current.includes(walletId)) return current.filter((id) => id !== walletId);
       if (current.length >= 50) return current;
@@ -252,18 +265,15 @@ export function SchedulePanel({
   }
 
   function selectAllWallets() {
-    setCreated(null);
     setSelectedWalletIds(eligibleWallets.slice(0, 50).map((wallet) => wallet.id));
   }
 
   function clearWallets() {
-    setCreated(null);
     setSelectedWalletIds([]);
   }
 
   function changeMode(next: JobMode) {
     setMode(next);
-    setCreated(null);
     setError(null);
   }
 
@@ -297,7 +307,7 @@ export function SchedulePanel({
         return;
       }
       if (date.getTime() > Date.now() + 30 * 24 * 60 * 60_000) {
-        setError('Scheduled jobs must run within 30 days.');
+        setError('Scheduled mints must run within 30 days.');
         return;
       }
       runAtIso = date.toISOString();
@@ -305,7 +315,6 @@ export function SchedulePanel({
 
     setBusy(true);
     setError(null);
-    setCreated(null);
     try {
       const job = await apiFetch<JobView>('/v1/jobs', {
         method: 'POST',
@@ -322,9 +331,27 @@ export function SchedulePanel({
           ...(requireFunded ? { requireFunded: true } : {}),
         }),
       });
-      setCreated(job);
+      toast.success('Mint scheduled', {
+        description: (
+          <>
+            <span className="block font-bold text-[var(--text)]">{targetLabel(job.target)}</span>
+            <span className="mt-0.5 block font-mono text-[10.5px] text-[var(--text-muted)]">
+              {job.quantity} × {job.walletIds.length} wallet
+              {job.walletIds.length === 1 ? '' : 's'} ·{' '}
+              {job.mode === 'open'
+                ? `Watching until ${formatWhen(jobDeadline(job))} (${windowLabel(job.watchWindowSec)})`
+                : `Runs ${formatWhen(job.runAt)}`}
+            </span>
+          </>
+        ),
+        action: {
+          label: 'Open mint',
+          onClick: () => router.push(`/app/jobs/${encodeURIComponent(job.id)}`),
+        },
+        duration: 8000,
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create the job');
+      setError(cause instanceof Error ? cause.message : 'Could not schedule the mint');
     } finally {
       setBusy(false);
     }
@@ -352,8 +379,8 @@ export function SchedulePanel({
       <div className="empty-state">
         <p className="empty-state-title">Schedule a mint</p>
         <p className="empty-state-copy">
-          Sign in before scheduling. Scheduled and watch jobs sign server-side with a vault wallet;
-          the browser does not need to stay open.
+          Sign in before scheduling. Scheduled mints run server-side with a vault wallet; the
+          browser does not need to stay open.
         </p>
         <ConnectWalletButton className="btn btn-primary mt-1">
           Connect and sign in
@@ -388,13 +415,12 @@ export function SchedulePanel({
     <div>
       <div className="panel-heading">
         <h2 className="panel-heading-title">Schedule a mint</h2>
+        <span className="panel-heading-meta">Quote → schedule</span>
       </div>
       <p className="body-copy text-[13px]">
         Pick a stage and the wallets you want to mint with, then choose when Mintiny should start.
         It runs automatically in the background, so you don&apos;t need to keep this page open.
       </p>
-
-      {created ? <CreatedJob job={created} onAnother={() => setCreated(null)} /> : null}
 
       <div className="form-stack mt-4">
         <div className="field">
@@ -478,7 +504,6 @@ export function SchedulePanel({
                   value={watchWindowSec}
                   onChange={(event) => {
                     setWatchWindowSec(Number(event.target.value));
-                    setCreated(null);
                   }}
                 >
                   {WATCH_WINDOWS.map((seconds) => (
@@ -509,7 +534,6 @@ export function SchedulePanel({
                 value={runAt}
                 onChange={(event) => {
                   setRunAt(event.target.value);
-                  setCreated(null);
                 }}
               />
             </div>
@@ -576,7 +600,6 @@ export function SchedulePanel({
               value={quantity}
               onChange={(event) => {
                 setQuantity(Math.max(1, Math.min(100, Number(event.target.value) || 1)));
-                setCreated(null);
               }}
             />
           </div>
@@ -592,21 +615,42 @@ export function SchedulePanel({
                   is picked up sooner.
                 </p>
               </InfoTip>
+              {displayedGasWei !== undefined &&
+              displayedGasSymbol !== undefined &&
+              displayedGasDecimals !== undefined ? (
+                <PriceValue
+                  className="ml-auto font-mono text-[11px] font-semibold text-[var(--text-muted)]"
+                  wei={displayedGasWei}
+                  decimals={displayedGasDecimals}
+                  symbol={displayedGasSymbol}
+                  label={formatCompactAmount(
+                    formatUnits(displayedGasWei, displayedGasDecimals),
+                    displayedGasSymbol,
+                  )}
+                  detail={`Estimated network fee for the selected wallets at the ${gasPresetLabel.toLowerCase()} preset${
+                    gasEstimateWei === undefined ? ' (typical mint gas limit)' : ''
+                  }.`}
+                />
+              ) : null}
             </div>
             <select
               id="schedule-gas-preset"
               className="select"
               value={gasPreset}
               onChange={(event) => {
-                setGasPreset(event.target.value as GasPreset);
-                setCreated(null);
+                setGasPreset(event.target.value as ScheduleGasPreset);
               }}
             >
-              {GAS_PRESETS.map((preset) => (
-                <option key={preset.value} value={preset.value}>
-                  {preset.label}
-                </option>
-              ))}
+              {SCHEDULE_GAS_OPTIONS.map((preset) => {
+                const gwei = chainGas?.presets?.[preset.api]?.gwei;
+                return (
+                  <option key={preset.value} value={preset.value}>
+                    {gwei === undefined
+                      ? preset.label
+                      : `${preset.label} · ${formatGweiAmount(gwei)} gwei`}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -633,7 +677,6 @@ export function SchedulePanel({
                 const next = event.target.value as ProtectionMode;
                 setProtection(next);
                 if (next !== 'auto') setMaxPrice('');
-                setCreated(null);
               }}
             >
               <option value="auto">Auto-lock</option>
@@ -650,7 +693,7 @@ export function SchedulePanel({
           <div className="field">
             <div className="flex min-h-[22px] items-center gap-1">
               <label className="field-label" htmlFor="schedule-max-price">
-                Max price per NFT
+                Max price
               </label>
               <InfoTip label="About the max price">
                 <p>
@@ -670,16 +713,63 @@ export function SchedulePanel({
               value={maxPrice}
               onChange={(event) => {
                 setMaxPrice(event.target.value);
-                setCreated(null);
               }}
             />
           </div>
         </div>
 
-        {estimate ? (
-          <div className="surface flex items-center justify-between gap-3 px-3 py-2 text-xs">
-            <span className="text-[var(--text-muted)]">Mint value at the current stage price</span>
-            <span className="tabular font-mono font-semibold">{estimate}</span>
+        {estimate || (funding && gasEstimateWei !== undefined) ? (
+          <div className="surface grid gap-2 px-3 py-2 text-xs">
+            {estimate ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1">
+                  <span className="text-[var(--text-muted)]">Mint price</span>
+                  <InfoTip label="About the mint price">
+                    <p>
+                      The total mint price for the selected quantity and wallets at the current
+                      stage price. Gas fees are not included.
+                    </p>
+                  </InfoTip>
+                </div>
+                <span className="tabular font-mono font-semibold">
+                  {estimate.wei > 0n ? (
+                    <PriceValue
+                      wei={estimate.wei}
+                      decimals={estimate.decimals}
+                      symbol={estimate.symbol}
+                      label={estimate.label}
+                      detail="Mint price for the selected quantity and wallets. Gas fees are not included."
+                    />
+                  ) : (
+                    estimate.label
+                  )}
+                </span>
+              </div>
+            ) : null}
+            {funding && gasEstimateWei !== undefined ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1">
+                  <span className="text-[var(--text-muted)]">Est. gas ({gasPresetLabel})</span>
+                  <InfoTip label="About the estimated gas">
+                    <p>
+                      Estimated network fee for the selected wallets at the {gasPresetLabel} preset.
+                      The final cost depends on network conditions when each mint is sent.
+                    </p>
+                  </InfoTip>
+                </div>
+                <span className="tabular font-mono font-semibold">
+                  <PriceValue
+                    wei={gasEstimateWei}
+                    decimals={funding.decimals}
+                    symbol={funding.symbol}
+                    label={formatTokenAmount(gasEstimateWei, funding.decimals, funding.symbol)}
+                    detail={`Network fee for ${selectedWalletIds.length} wallet${
+                      selectedWalletIds.length === 1 ? '' : 's'
+                    } at the ${gasPresetLabel.toLowerCase()} preset.`}
+                  />
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -698,12 +788,10 @@ export function SchedulePanel({
         >
           {busy ? (
             <>
-              <Loader /> Creating job…
+              <Loader /> Scheduling…
             </>
-          ) : mode === 'open' ? (
-            'Watch for open'
           ) : (
-            'Schedule job'
+            'Schedule now'
           )}
         </button>
       </div>
@@ -714,43 +802,6 @@ export function SchedulePanel({
         </Note>
       ) : null}
     </div>
-  );
-}
-
-function CreatedJob({ job, onAnother }: { job: JobView; onAnother: () => void }) {
-  const deadline = jobDeadline(job);
-  return (
-    <Note tone="success" role="status" className="mt-4">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="m-0 text-[13px] font-bold text-[var(--text)]">Job created</p>
-          <span className="badge badge-success">{modeLabel(job.mode)}</span>
-        </div>
-        <p className="mt-1.5 mb-0 text-sm font-bold text-[var(--text)]">
-          {targetLabel(job.target)}
-        </p>
-        <p className="m-0 mt-1 text-xs text-[var(--text-muted)]">
-          {job.quantity} × {job.walletIds.length} wallet
-          {job.walletIds.length === 1 ? '' : 's'}
-        </p>
-        <p className="m-0 mt-1 font-mono text-[10.5px] text-[var(--text-muted)]">
-          {job.mode === 'open'
-            ? `Watching until ${formatWhen(deadline)} (${windowLabel(job.watchWindowSec)})`
-            : `Runs ${formatWhen(job.runAt)}`}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Link className="btn btn-primary btn-sm" href={`/app/jobs/${encodeURIComponent(job.id)}`}>
-            Open job
-          </Link>
-          <Link className="btn btn-secondary btn-sm" href="/app/jobs">
-            All jobs
-          </Link>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={onAnother}>
-            Schedule another
-          </button>
-        </div>
-      </div>
-    </Note>
   );
 }
 
@@ -836,7 +887,7 @@ function FundingPreview({
           <span>
             <span className="font-semibold">Do not schedule unless every wallet is funded</span>
             <span className="mt-0.5 block text-[var(--text-muted)]">
-              Otherwise the job is still created and you are warned again at prewarm.
+              Otherwise the mint is still scheduled and you are warned again at prewarm.
             </span>
           </span>
         </label>

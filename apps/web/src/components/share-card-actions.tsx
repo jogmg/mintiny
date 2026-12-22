@@ -3,6 +3,7 @@
 import { toBlob } from 'html-to-image';
 import { useState, type ReactNode } from 'react';
 import { LuDownload } from 'react-icons/lu';
+import { toast } from 'sonner';
 import { Loader } from './ui';
 
 interface ShareCardActionsProps {
@@ -20,17 +21,15 @@ function nextPaint(): Promise<void> {
 export function ShareCardActions({ cardId, fileName, children }: ShareCardActionsProps) {
   const [saving, setSaving] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function saveCard() {
     const card = document.getElementById(cardId);
     if (!card) {
-      setError('Could not find the card to save.');
+      toast.error('Could not save card', { description: 'Could not find the card to save.' });
       return;
     }
 
     setSaving(true);
-    setError(null);
     setHidden(true);
 
     try {
@@ -47,8 +46,9 @@ export function ShareCardActions({ cardId, fileName, children }: ShareCardAction
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      toast.success('Card saved', { description: `Downloaded ${fileName}.` });
     } catch {
-      setError('Could not save the card. Please try again.');
+      toast.error('Could not save card', { description: 'Please try again.' });
     } finally {
       setHidden(false);
       setSaving(false);
@@ -60,11 +60,6 @@ export function ShareCardActions({ cardId, fileName, children }: ShareCardAction
       className="flex flex-wrap items-center justify-end gap-2"
       style={hidden ? { display: 'none' } : undefined}
     >
-      {error ? (
-        <span role="alert" className="text-xs font-semibold text-[var(--danger)]">
-          {error}
-        </span>
-      ) : null}
       <button
         type="button"
         className="btn btn-secondary btn-sm"
