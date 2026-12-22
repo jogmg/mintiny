@@ -40,9 +40,6 @@ export default function AppError({
           <Link className="btn btn-secondary" href="/app">
             Resolve a drop
           </Link>
-          <Link className="btn btn-ghost" href="/app/jobs">
-            Scheduled mints
-          </Link>
         </div>
       </Window>
     </AppShell>
